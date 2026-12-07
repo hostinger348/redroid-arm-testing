@@ -1,0 +1,33 @@
+name: ARM64 Feasibility Test
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/arm-test.yml'
+permissions:
+  contents: read
+jobs:
+  arm-test:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    steps:
+      - name: Verify ARM64 and resources
+        run: |
+          uname -a
+          test "$(uname -m)" = aarch64
+          lscpu
+          free -h
+          df -h
+      - name: Verify Docker
+        run: docker version
+      - name: Verify Binder
+        run: |
+          grep -E 'CONFIG_ANDROID_BINDER|CONFIG_ANDROID_BINDERFS' /boot/config-$(uname -r) || true
+          modinfo binder_linux || true
+          sudo modprobe binder_linux || true
+          grep -w binder /proc/filesystems
+          sudo mkdir -p /dev/binderfs
+          sudo mount -t binder binder /dev/binderfs
+          ls -l /dev/binderfs
+          test -c /dev/binderfs/binder-control
+          sudo umount /dev/binderfs
