@@ -65,7 +65,10 @@ jobs:
           mkdir -p "$HOME/.ssh"
           curl -fsSL "https://github.com/${GITHUB_ACTOR}.keys" -o "$HOME/.ssh/redroid_debug_keys"
           grep -Eq '^ssh-(ed25519|rsa) |^ecdsa-' "$HOME/.ssh/redroid_debug_keys"
+          chmod 700 "$HOME/.ssh"
           chmod 600 "$HOME/.ssh/redroid_debug_keys"
+          ssh-keygen -lf "$HOME/.ssh/redroid_debug_keys"
+          ssh-keygen -lf "$HOME/.ssh/redroid_debug_keys" | grep -F "SHA256:iZiGDtrOEXznO/pQ5wsHgAFegO/guG8vtDHndjzaqkA"
           sudo mkdir -p /run/sshd
           sudo ssh-keygen -A
           cat > "$RUNNER_TEMP/redroid-sshd.conf" <<EOF
@@ -74,6 +77,8 @@ jobs:
           HostKey /etc/ssh/ssh_host_ed25519_key
           AuthorizedKeysFile $HOME/.ssh/redroid_debug_keys
           PubkeyAuthentication yes
+          UsePAM yes
+          LogLevel VERBOSE
           PasswordAuthentication no
           KbdInteractiveAuthentication no
           PermitRootLogin no
@@ -87,15 +92,19 @@ jobs:
           MaxSessions 0
           EOF
           sudo /usr/sbin/sshd -t -f "$RUNNER_TEMP/redroid-sshd.conf"
-          sudo /usr/sbin/sshd -f "$RUNNER_TEMP/redroid-sshd.conf"
+          sudo /usr/sbin/sshd -E "$RUNNER_TEMP/redroid-sshd.log" -f "$RUNNER_TEMP/redroid-sshd.conf"
           sudo tailscale serve --bg --tcp 2222 2223
           echo "Connect from your private Tailscale network:"
           echo "ssh -N -L 5555:127.0.0.1:5555 -p 2222 $(id -un)@$(tailscale ip -4)"
           sudo ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
           sleep 600
+          sudo cat "$RUNNER_TEMP/redroid-sshd.log"
       - name: Stop private forwarding
         if: always() && github.event_name == 'workflow_dispatch' && inputs.debug
-        run: sudo tailscale serve reset || true
+        run: |
+          mkdir -p evidence
+          sudo cat "$RUNNER_TEMP/redroid-sshd.log" > evidence/ssh.log 2>/dev/null || true
+          sudo tailscale serve reset || true
       - name: Cleanup
         if: always()
         run: |
