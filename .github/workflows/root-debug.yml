@@ -1,0 +1,64 @@
+name: Redroid root and interactive debugging
+on:
+  push:
+    paths:
+      - '.github/workflows/root-debug.yml'
+  workflow_dispatch:
+    inputs:
+      debug:
+        description: Open SSH debugging session (requires GitHub SSH key)
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  root-test:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    steps:
+      - name: Boot Redroid
+        run: |
+          sudo modprobe binder_linux devices=binder,hwbinder,vndbinder
+          sudo apt-get update
+          sudo apt-get install -y adb
+          docker run -d --privileged --name rd-debug -p 127.0.0.1:5555:5555 -v rd-debug-data:/data redroid/redroid@sha256:a6c464bbedcf1dcb67dbf91f329fbb19bee5b50631f0ca6bda6ed7c41b0e64e2 androidboot.use_memfd=true androidboot.redroid_gpu_mode=guest androidboot.redroid_width=720 androidboot.redroid_height=1280 androidboot.redroid_fps=15
+          for attempt in $(seq 1 40); do
+            timeout 5 adb connect 127.0.0.1:5555 || true
+            if [ "$(timeout 5 adb -s 127.0.0.1:5555 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; then exit 0; fi
+            sleep 3
+          done
+          exit 1
+      - name: Verify Android root
+        run: |
+          mkdir -p evidence
+          adb -s 127.0.0.1:5555 root
+          for attempt in $(seq 1 20); do
+            adb connect 127.0.0.1:5555 || true
+            if [ "$(timeout 5 adb -s 127.0.0.1:5555 shell id -u 2>/dev/null | tr -d '\r')" = 0 ]; then
+              adb -s 127.0.0.1:5555 shell id | tee evidence/root.txt
+              adb -s 127.0.0.1:5555 exec-out screencap -p > evidence/screen.png
+              exit 0
+            fi
+            sleep 2
+          done
+          exit 1
+      - name: Authenticated manual debugging
+        if: github.event_name == 'workflow_dispatch' && inputs.debug
+        uses: mxschmitt/action-tmate@v3
+        timeout-minutes: 10
+        with:
+          limit-access-to-actor: true
+      - name: Cleanup
+        if: always()
+        run: |
+          mkdir -p evidence
+          docker logs --tail 100 rd-debug > evidence/container.log 2>&1 || true
+          docker rm -f rd-debug || true
+          docker volume rm rd-debug-data || true
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: root-evidence
+          path: evidence/
+          retention-days: 7
