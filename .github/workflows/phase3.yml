@@ -1,0 +1,103 @@
+name: Phase 3 Android Integration Benchmark
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/phase3.yml'
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 25
+    env:
+      IMAGE: redroid/redroid@sha256:a6c464bbedcf1dcb67dbf91f329fbb19bee5b50631f0ca6bda6ed7c41b0e64e2
+    steps:
+      - name: Prepare test tools
+        run: |
+          sudo modprobe binder_linux devices=binder,hwbinder,vndbinder
+          sudo apt-get update
+          sudo apt-get install -y adb aapt apksigner default-jdk-headless android-sdk-build-tools
+          docker pull "$IMAGE"
+          mkdir -p evidence
+      - name: Build self-contained test APK
+        run: |
+          mkdir -p fixture/res/values
+          printf '<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.redroid.smoke"><uses-sdk android:minSdkVersion="23" android:targetSdkVersion="28"/><application android:label="Redroid Smoke Test" android:hasCode="false"><activity android:name="android.app.Activity" android:exported="true"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity></application></manifest>' > fixture/AndroidManifest.xml
+          framework=$(find /usr/share -name android.jar -print -quit)
+          if [ -z "$framework" ]; then
+            sudo apt-get install -y android-framework-res
+            framework=$(dpkg -L android-framework-res | grep '/framework-res.apk$' | head -1)
+          fi
+          aapt package -f -M fixture/AndroidManifest.xml -I "$framework" -F fixture/unsigned.apk
+          keytool -genkeypair -keystore fixture/test.jks -storepass testonly -keypass testonly -alias smoke -keyalg RSA -keysize 2048 -validity 2 -dname CN=CI-Test
+          apksigner sign --ks fixture/test.jks --ks-pass pass:testonly --key-pass pass:testonly --out fixture/smoke.apk fixture/unsigned.apk
+          apksigner verify fixture/smoke.apk
+      - name: Benchmark 1 2 3 and 5 devices
+        shell: bash
+        run: |
+          set -euo pipefail
+          for n in 1 2 3 5; do
+            start=$SECONDS
+            for i in $(seq 1 "$n"); do
+              if ! docker inspect "rd-$i" >/dev/null 2>&1; then
+                docker run -d --privileged --name "rd-$i" -v "rd-data-$i:/data" -p "127.0.0.1:$((5554+i)):5555" "$IMAGE" androidboot.use_memfd=true androidboot.redroid_gpu_mode=guest androidboot.redroid_width=720 androidboot.redroid_height=1280 androidboot.redroid_fps=15
+              fi
+            done
+            for i in $(seq 1 "$n"); do
+              serial="127.0.0.1:$((5554+i))"
+              ready=0
+              for attempt in $(seq 1 40); do
+                timeout 5 adb connect "$serial" || true
+                if [ "$(timeout 5 adb -s "$serial" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)" = 1 ]; then ready=1; break; fi
+                sleep 3
+              done
+              test "$ready" = 1
+              adb -s "$serial" install -r fixture/smoke.apk
+              adb -s "$serial" shell am start -W -n org.redroid.smoke/android.app.Activity | tee "evidence/launch-$n-$i.txt"
+              grep -q 'Status: ok' "evidence/launch-$n-$i.txt"
+              adb -s "$serial" shell input tap 200 300
+              adb -s "$serial" shell input swipe 200 900 200 300 300
+              adb -s "$serial" shell "echo device-$i > /data/local/tmp/ci-marker"
+            done
+            for i in $(seq 1 "$n"); do
+              serial="127.0.0.1:$((5554+i))"
+              test "$(adb -s "$serial" shell cat /data/local/tmp/ci-marker | tr -d '\r')" = "device-$i"
+            done
+            echo "stage=$n elapsed_seconds=$((SECONDS-start))" | tee -a evidence/timing.txt
+            for sample in 1 2 3; do
+              docker stats --no-stream $(seq -f 'rd-%g' 1 "$n") | tee -a "evidence/stats-$n.txt"
+              free -m | tee -a "evidence/host-$n.txt"
+              sleep 2
+            done
+          done
+      - name: Verify restart persistence
+        run: |
+          docker restart rd-1
+          for i in $(seq 1 40); do
+            adb connect 127.0.0.1:5555 || true
+            if [ "$(timeout 5 adb -s 127.0.0.1:5555 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; then
+              test "$(adb -s 127.0.0.1:5555 shell cat /data/local/tmp/ci-marker | tr -d '\r')" = device-1
+              adb -s 127.0.0.1:5555 shell pm path org.redroid.smoke
+              adb -s 127.0.0.1:5555 exec-out screencap -p > evidence/restart.png
+              exit 0
+            fi
+            sleep 3
+          done
+          exit 1
+      - name: Collect diagnostics and cleanup
+        if: always()
+        run: |
+          mkdir -p evidence
+          for i in $(seq 1 5); do
+            docker logs --tail 100 "rd-$i" > "evidence/container-$i.log" 2>&1 || true
+            docker rm -f "rd-$i" || true
+            docker volume rm "rd-data-$i" || true
+          done
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: phase3-evidence
+          path: evidence/
+          retention-days: 7
