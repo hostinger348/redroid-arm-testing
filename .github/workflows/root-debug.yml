@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       debug:
-        description: Open SSH debugging session (requires GitHub SSH key)
+        description: Open private Android debugging session (requires Tailscale and GitHub SSH key)
         type: boolean
         default: false
 permissions:
@@ -42,12 +42,60 @@ jobs:
             sleep 2
           done
           exit 1
-      - name: Authenticated manual debugging
+      - name: Check private network credential
         if: github.event_name == 'workflow_dispatch' && inputs.debug
-        uses: mxschmitt/action-tmate@v3
-        timeout-minutes: 10
+        env:
+          TS_KEY: ${{ secrets.TAILSCALE_AUTHKEY }}
+        run: |
+          if [ -z "$TS_KEY" ]; then
+            echo "::error::Set the TAILSCALE_AUTHKEY repository secret before enabling debug."
+            exit 1
+          fi
+      - name: Join private Tailscale network
+        if: github.event_name == 'workflow_dispatch' && inputs.debug
+        uses: tailscale/github-action@v4
         with:
-          limit-access-to-actor: true
+          authkey: ${{ secrets.TAILSCALE_AUTHKEY }}
+      - name: Authenticated Android port forwarding
+        if: github.event_name == 'workflow_dispatch' && inputs.debug
+        timeout-minutes: 12
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y openssh-server
+          mkdir -p "$HOME/.ssh"
+          curl -fsSL "https://github.com/${GITHUB_ACTOR}.keys" -o "$HOME/.ssh/redroid_debug_keys"
+          grep -Eq '^ssh-(ed25519|rsa) |^ecdsa-' "$HOME/.ssh/redroid_debug_keys"
+          chmod 600 "$HOME/.ssh/redroid_debug_keys"
+          sudo mkdir -p /run/sshd
+          sudo ssh-keygen -A
+          cat > "$RUNNER_TEMP/redroid-sshd.conf" <<EOF
+          Port 2223
+          ListenAddress 127.0.0.1
+          HostKey /etc/ssh/ssh_host_ed25519_key
+          AuthorizedKeysFile $HOME/.ssh/redroid_debug_keys
+          PubkeyAuthentication yes
+          PasswordAuthentication no
+          KbdInteractiveAuthentication no
+          PermitRootLogin no
+          AllowUsers $(id -un)
+          AllowTcpForwarding local
+          PermitOpen 127.0.0.1:5555
+          GatewayPorts no
+          PermitTTY no
+          X11Forwarding no
+          AllowAgentForwarding no
+          MaxSessions 0
+          EOF
+          sudo /usr/sbin/sshd -t -f "$RUNNER_TEMP/redroid-sshd.conf"
+          sudo /usr/sbin/sshd -f "$RUNNER_TEMP/redroid-sshd.conf"
+          sudo tailscale serve --bg --tcp 2222 2223
+          echo "Connect from your private Tailscale network:"
+          echo "ssh -N -L 5555:127.0.0.1:5555 -p 2222 $(id -un)@$(tailscale ip -4)"
+          sudo ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
+          sleep 600
+      - name: Stop private forwarding
+        if: always() && github.event_name == 'workflow_dispatch' && inputs.debug
+        run: sudo tailscale serve reset || true
       - name: Cleanup
         if: always()
         run: |
