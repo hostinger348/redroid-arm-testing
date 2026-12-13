@@ -59,10 +59,6 @@ jobs:
           # The 'onlink' flag is required for the point-to-point /30 nexthop.
           sudo nsenter -t "$PHONE_PID" -n ip route add default via 10.0.1.1 dev eth0 onlink
 
-          # Gateway health endpoint (host stands in for the gateway container).
-          nohup python3 -m http.server 8080 --bind 10.0.1.1 > evidence/gateway.log 2>&1 &
-          sleep 2
-
       - name: Apply fail-closed iptables inside the phone namespace
         run: |
           set -euo pipefail
@@ -93,6 +89,11 @@ jobs:
           set -uo pipefail
           report() { echo "$1" | tee -a evidence/checks.txt; }
           ok=1
+
+          # The gateway health endpoint must live in THIS step: GitHub Actions
+          # reaps background processes when a step exits.
+          nohup python3 -m http.server 8080 --bind 10.0.1.1 > evidence/gateway.log 2>&1 &
+          sleep 2
 
           # 1. Gateway is reachable.
           if sudo nsenter -t "$PHONE_PID" -n curl -fsS -m 5 http://10.0.1.1:8080/ >/dev/null 2>&1; then
