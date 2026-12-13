@@ -1,0 +1,155 @@
+name: ZeloDroid Phase 5 — Fail-closed network isolation
+
+# Verifies the Fleet Engineering Addendum Part 3.4 requirement: a profile
+# (phone container) receives its own network namespace, its own 10.0.N.0/30
+# veth subnet back to the gateway, and a fail-closed iptables ruleset where
+# the direct internet is NOT reachable and DNS resolves only via the gateway.
+#
+# The host end of the veth pair stands in for the per-profile gateway container
+# (the gateway itself is phase-8 hardening; what matters here is the phone-side
+# fail-closed behavior).
+
+on:
+  push:
+    paths:
+      - '.github/workflows/phase5-network.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  network-isolation:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 25
+    env:
+      REDROID_IMAGE: redroid/redroid@sha256:a6c464bbedcf1dcb67dbf91f329fbb19bee5b50631f0ca6bda6ed7c41b0e64e2
+    steps:
+      - name: Prepare kernel, tools and evidence directory
+        run: |
+          sudo modprobe binder_linux devices=binder,hwbinder,vndbinder
+          sudo apt-get update
+          sudo apt-get install -y iptables iproute2 curl dnsutils util-linux
+          mkdir -p evidence
+
+      - name: Boot the phone container with no network
+        run: |
+          docker pull "$REDROID_IMAGE"
+          docker run -d --privileged --network none --name phone \
+            -v phone-data:/data \
+            "$REDROID_IMAGE" \
+            androidboot.use_memfd=true \
+            androidboot.redroid_gpu_mode=guest \
+            androidboot.redroid_width=720 \
+            androidboot.redroid_height=1280 \
+            androidboot.redroid_fps=15
+          # Android boot/ADB/root are already proven in phase3.yml. This job only
+          # needs the container's network namespace, which exists immediately.
+          sleep 5
+          docker inspect -f 'phone container pid={{.State.Pid}}' phone
+
+      - name: Wire the point-to-point veth pair and the gateway
+        run: |
+          set -euo pipefail
+          PHONE_PID="$(docker inspect -f '{{.State.Pid}}' phone)"
+          echo "PHONE_PID=${PHONE_PID}" >> "$GITHUB_ENV"
+
+          # Host end of the veth is the profile gateway (10.0.1.1/30).
+          sudo ip link add vethg1 type veth peer name vethp1
+          sudo ip addr add 10.0.1.1/30 dev vethg1
+          sudo ip link set vethg1 up
+
+          # Phone end moves into the container's network namespace as eth0.
+          sudo ip link set vethp1 netns "$PHONE_PID"
+          sudo nsenter -t "$PHONE_PID" -n ip link set vethp1 name eth0
+          sudo nsenter -t "$PHONE_PID" -n ip addr add 10.0.1.2/30 dev eth0
+          sudo nsenter -t "$PHONE_PID" -n ip link set eth0 up
+          sudo nsenter -t "$PHONE_PID" -n ip route add default via 10.0.1.1
+
+          # Gateway health endpoint (host stands in for the gateway container).
+          nohup python3 -m http.server 8080 --bind 10.0.1.1 > evidence/gateway.log 2>&1 &
+          sleep 2
+
+      - name: Apply fail-closed iptables inside the phone namespace
+        run: |
+          set -euo pipefail
+          # The veth we injected is the only non-loopback interface.
+          IFACE="$(sudo nsenter -t "$PHONE_PID" -n ip -o link show | awk -F': ' '$2 != "lo" {print $2; exit}')"
+          GATEWAY=10.0.1.1
+
+          sudo nsenter -t "$PHONE_PID" -n iptables -F
+          sudo nsenter -t "$PHONE_PID" -n iptables -X
+          sudo nsenter -t "$PHONE_PID" -n iptables -P INPUT DROP
+          sudo nsenter -t "$PHONE_PID" -n iptables -P FORWARD DROP
+          sudo nsenter -t "$PHONE_PID" -n iptables -P OUTPUT DROP
+          sudo nsenter -t "$PHONE_PID" -n iptables -A INPUT -i lo -j ACCEPT
+          sudo nsenter -t "$PHONE_PID" -n iptables -A OUTPUT -o lo -j ACCEPT
+          sudo nsenter -t "$PHONE_PID" -n iptables -A INPUT -i "$IFACE" -s "$GATEWAY" -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+          sudo nsenter -t "$PHONE_PID" -n iptables -A OUTPUT -o "$IFACE" -d "$GATEWAY" -j ACCEPT
+          sudo nsenter -t "$PHONE_PID" -n iptables -A OUTPUT -o "$IFACE" -d "$GATEWAY" -p udp --dport 53 -j ACCEPT
+          sudo nsenter -t "$PHONE_PID" -n iptables -A OUTPUT -o "$IFACE" -d "$GATEWAY" -p tcp --dport 53 -j ACCEPT
+          sudo nsenter -t "$PHONE_PID" -n iptables -A OUTPUT -o "$IFACE" -p udp --dport 53 -j DROP
+          sudo nsenter -t "$PHONE_PID" -n iptables -A OUTPUT -o "$IFACE" -p tcp --dport 53 -j DROP
+          sudo nsenter -t "$PHONE_PID" -n ip6tables -P INPUT DROP
+          sudo nsenter -t "$PHONE_PID" -n ip6tables -P FORWARD DROP
+          sudo nsenter -t "$PHONE_PID" -n ip6tables -P OUTPUT DROP
+          sudo nsenter -t "$PHONE_PID" -n sysctl -w net.ipv6.conf.all.disable_ipv6=1
+
+      - name: Verify fail-closed behavior
+        run: |
+          set -uo pipefail
+          report() { echo "$1" | tee -a evidence/checks.txt; }
+          ok=1
+
+          # 1. Gateway is reachable.
+          if sudo nsenter -t "$PHONE_PID" -n curl -fsS -m 5 http://10.0.1.1:8080/ >/dev/null 2>&1; then
+            report "PASS gateway_reachable"
+          else
+            report "FAIL gateway_reachable"; ok=0
+          fi
+
+          # 2. Direct internet is NOT reachable.
+          if sudo nsenter -t "$PHONE_PID" -n curl -sS -m 5 http://1.1.1.1/ >/dev/null 2>&1; then
+            report "FAIL direct_internet_blocked (unexpectedly reachable)"; ok=0
+          else
+            report "PASS direct_internet_blocked"
+          fi
+
+          # 3. External DNS is NOT reachable (DNS only via the gateway).
+          if sudo nsenter -t "$PHONE_PID" -n nslookup -timeout=5 example.com 8.8.8.8 >/dev/null 2>&1; then
+            report "FAIL external_dns_blocked (resolver reachable)"; ok=0
+          else
+            report "PASS external_dns_blocked"
+          fi
+
+          # 4. IPv6 is disabled (empty route table).
+          if [ -z "$(sudo nsenter -t "$PHONE_PID" -n ip -6 route 2>/dev/null)" ]; then
+            report "PASS ipv6_disabled"
+          else
+            report "FAIL ipv6_disabled"; ok=0
+          fi
+
+          # Record the actual namespace state for evidence.
+          sudo nsenter -t "$PHONE_PID" -n ip addr | tee -a evidence/phone-ip.txt
+          sudo nsenter -t "$PHONE_PID" -n ip route | tee -a evidence/phone-route.txt
+          sudo nsenter -t "$PHONE_PID" -n iptables -S | tee -a evidence/phone-iptables.txt
+
+          test "$ok" = 1
+
+      - name: Collect diagnostics and cleanup
+        if: always()
+        run: |
+          mkdir -p evidence
+          docker logs --tail 60 phone > evidence/phone.log 2>&1 || true
+          sudo nsenter -t "$PHONE_PID" -n ip addr > evidence/phone-ip-final.txt 2>&1 || true
+          docker rm -f phone || true
+          docker volume rm phone-data || true
+          sudo ip link del vethg1 2>/dev/null || true
+
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: phase5-network-evidence
+          path: evidence/
+          retention-days: 7
