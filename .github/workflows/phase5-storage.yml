@@ -1,0 +1,86 @@
+name: ZeloDroid Phase 5 — Encrypted per-profile storage (LUKS2)
+
+# Verifies the per-profile encrypted-volume requirement (T-038): the volume is
+# LUKS2-encrypted, survives a close/reopen (data persistence), and rejects a
+# wrong passphrase. Runs on a file-backed loop device because GitHub's ephemeral
+# runner has no persistent LVM volume group; the encryption mechanics are
+# identical to the private-server post-install step.
+
+on:
+  push:
+    paths:
+      - '.github/workflows/phase5-storage.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  encrypted-storage:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    steps:
+      - name: Install and prepare
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cryptsetup
+          mkdir -p evidence
+
+      - name: Encrypt, format, mount and verify a per-profile volume
+        run: |
+          set -euo pipefail
+          report() { echo "$1" | tee -a evidence/checks.txt; }
+
+          # A per-profile key file and a file-backed block device (no LVM on the
+          # runner, so a loop device stands in for the profile LV).
+          dd if=/dev/zero of=/tmp/profile.raw bs=1M count=64 status=none
+          printf 'profile-secret-123456' > /tmp/profile.key
+          echo 'wrong-passphrase' > /tmp/wrong.key
+          LOOP="$(sudo losetup -f --show /tmp/profile.raw)"
+          echo "loop device=${LOOP}"
+
+          # 1. LUKS2 format and open.
+          sudo cryptsetup luksFormat --type luks2 --key-file /tmp/profile.key -q "$LOOP"
+          sudo cryptsetup open --key-file /tmp/profile.key "$LOOP" profile-sealed
+          report "PASS luks2_format_and_open"
+
+          # 2. Filesystem + a per-profile marker.
+          sudo mkfs.ext4 -q /dev/mapper/profile-sealed
+          sudo mkdir -p /mnt/profile
+          sudo mount /dev/mapper/profile-sealed /mnt/profile
+          echo 'profile-marker-123' | sudo tee /mnt/profile/marker.txt >/dev/null
+          report "PASS volume_mount_and_write"
+
+          # 3. Persistence: close, reopen, marker must survive.
+          sudo umount /mnt/profile
+          sudo cryptsetup close profile-sealed
+          sudo cryptsetup open --key-file /tmp/profile.key "$LOOP" profile-sealed
+          sudo mount /dev/mapper/profile-sealed /mnt/profile
+          if [ "$(sudo cat /mnt/profile/marker.txt)" = 'profile-marker-123' ]; then
+            report "PASS encrypted_volume_persistence"
+          else
+            report "FAIL encrypted_volume_persistence"; exit 1
+          fi
+
+          # 4. A wrong passphrase must be rejected (the volume is actually sealed).
+          sudo umount /mnt/profile
+          sudo cryptsetup close profile-sealed
+          if sudo cryptsetup open --key-file /tmp/wrong.key "$LOOP" should-fail 2>/dev/null; then
+            report "FAIL wrong_passphrase_rejected"; exit 1
+          else
+            report "PASS wrong_passphrase_rejected"
+          fi
+
+          # Evidence: confirm LUKS1 vs LUKS2 header metadata.
+          sudo cryptsetup luksDump "$LOOP" | tee evidence/luksdump.txt
+
+          sudo cryptsetup close should-fail 2>/dev/null || true
+          sudo losetup -d "$LOOP" || true
+
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: phase5-storage-evidence
+          path: evidence/
+          retention-days: 7
