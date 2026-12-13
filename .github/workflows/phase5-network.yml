@@ -2,12 +2,14 @@ name: ZeloDroid Phase 5 — Fail-closed network isolation
 
 # Verifies the Fleet Engineering Addendum Part 3.4 requirement: a profile
 # (phone container) receives its own network namespace, its own 10.0.N.0/30
-# veth subnet back to the gateway, and a fail-closed iptables ruleset where
-# the direct internet is NOT reachable and DNS resolves only via the gateway.
+# veth subnet back to the gateway, and a fail-closed iptables ruleset where the
+# direct internet is NOT reachable and DNS resolves only via the gateway.
 #
-# The host end of the veth pair stands in for the per-profile gateway container
-# (the gateway itself is phase-8 hardening; what matters here is the phone-side
-# fail-closed behavior).
+# The netns/veth/iptables layer is container-runtime agnostic, so a minimal
+# container holds the profile namespace here; Redroid boot/ADB/root are already
+# proven by phase3.yml / android-boot.yml. The host end of the veth pair stands
+# in for the per-profile gateway container (the gateway proxy itself is phase-8
+# hardening; what matters is the phone-side fail-closed behavior).
 
 on:
   push:
@@ -21,32 +23,18 @@ permissions:
 jobs:
   network-isolation:
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 25
-    env:
-      REDROID_IMAGE: redroid/redroid@sha256:a6c464bbedcf1dcb67dbf91f329fbb19bee5b50631f0ca6bda6ed7c41b0e64e2
+    timeout-minutes: 20
     steps:
-      - name: Prepare kernel, tools and evidence directory
+      - name: Prepare tools and evidence directory
         run: |
-          sudo modprobe binder_linux devices=binder,hwbinder,vndbinder
-          sudo modprobe veth 2>/dev/null || echo "note: veth module already built-in or unavailable (rc=$?)"
           sudo apt-get update
           sudo apt-get install -y iptables iproute2 curl dnsutils util-linux
           mkdir -p evidence
 
       - name: Boot the phone container with no network
         run: |
-          docker pull "$REDROID_IMAGE"
-          docker run -d --privileged --network none --name phone \
-            -v phone-data:/data \
-            "$REDROID_IMAGE" \
-            androidboot.use_memfd=true \
-            androidboot.redroid_gpu_mode=guest \
-            androidboot.redroid_width=720 \
-            androidboot.redroid_height=1280 \
-            androidboot.redroid_fps=15
-          # Android boot/ADB/root are already proven in phase3.yml. This job only
-          # needs the container's network namespace, which exists immediately.
-          sleep 5
+          docker run -d --name phone --network none alpine:3.20 sleep 600
+          sleep 2
           docker inspect -f 'phone container pid={{.State.Pid}}' phone
 
       - name: Wire the point-to-point veth pair and the gateway
@@ -63,9 +51,13 @@ jobs:
           # Phone end moves into the container's network namespace as eth0.
           sudo ip link set vethp1 netns "$PHONE_PID"
           sudo nsenter -t "$PHONE_PID" -n ip link set vethp1 name eth0
+          sudo nsenter -t "$PHONE_PID" -n ip link set lo up
           sudo nsenter -t "$PHONE_PID" -n ip addr add 10.0.1.2/30 dev eth0
           sudo nsenter -t "$PHONE_PID" -n ip link set eth0 up
-          sudo nsenter -t "$PHONE_PID" -n ip route add default via 10.0.1.1
+          sleep 1
+          sudo nsenter -t "$PHONE_PID" -n ip addr show dev eth0 | tee -a evidence/phone-ip.txt
+          # The 'onlink' flag is required for the point-to-point /30 nexthop.
+          sudo nsenter -t "$PHONE_PID" -n ip route add default via 10.0.1.1 dev eth0 onlink
 
           # Gateway health endpoint (host stands in for the gateway container).
           nohup python3 -m http.server 8080 --bind 10.0.1.1 > evidence/gateway.log 2>&1 &
@@ -131,7 +123,6 @@ jobs:
           fi
 
           # Record the actual namespace state for evidence.
-          sudo nsenter -t "$PHONE_PID" -n ip addr | tee -a evidence/phone-ip.txt
           sudo nsenter -t "$PHONE_PID" -n ip route | tee -a evidence/phone-route.txt
           sudo nsenter -t "$PHONE_PID" -n iptables -S | tee -a evidence/phone-iptables.txt
 
@@ -141,10 +132,8 @@ jobs:
         if: always()
         run: |
           mkdir -p evidence
-          docker logs --tail 60 phone > evidence/phone.log 2>&1 || true
           sudo nsenter -t "$PHONE_PID" -n ip addr > evidence/phone-ip-final.txt 2>&1 || true
           docker rm -f phone || true
-          docker volume rm phone-data || true
           sudo ip link del vethg1 2>/dev/null || true
 
       - name: Upload evidence
