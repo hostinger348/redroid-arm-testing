@@ -28,7 +28,7 @@ jobs:
       - name: Prepare tools and evidence directory
         run: |
           sudo apt-get update
-          sudo apt-get install -y iptables iproute2 curl dnsutils util-linux
+          sudo apt-get install -y iptables iproute2 curl dnsutils util-linux tcpdump
           mkdir -p evidence
 
       - name: Boot the phone container with no network
@@ -101,14 +101,30 @@ jobs:
           ss -ltn | tee evidence/listen.txt
 
           # 1. Gateway is reachable (verbose output captured for diagnosis).
+          sudo timeout 12 tcpdump -i vethg1 -nn -c 20 > evidence/gateway-tcpdump.txt 2>&1 &
+          TCPDUMP_PID=$!
+          sleep 1
           sudo nsenter -t "$PHONE_PID" -n curl -svS -m 6 http://10.0.1.1:8080/ > evidence/gateway-curl.out 2> evidence/gateway-curl.err && GW_OK=1 || GW_OK=0
-          sudo nsenter -t "$PHONE_PID" -n ip neigh show | tee -a evidence/phone-neigh.txt
+          sleep 2
+          sudo kill "$TCPDUMP_PID" 2>/dev/null || wait "$TCPDUMP_PID" 2>/dev/null || true
+
+          # Diagnostics for the gateway path.
+          sudo ip addr show dev vethg1 | tee evidence/host-vethg1.txt
+          sudo nsenter -t "$PHONE_PID" -n ip route get 10.0.1.1 | tee evidence/phone-routeget.txt
+          sudo nsenter -t "$PHONE_PID" -n ip neigh show | tee evidence/phone-neigh.txt
+          sudo nsenter -t "$PHONE_PID" -n iptables -L OUTPUT -v -n | tee evidence/phone-output-rules.txt
+
           if [ "$GW_OK" = 1 ]; then
             report "PASS gateway_reachable"
           else
             report "FAIL gateway_reachable"
             echo "--- gateway.log ---"; cat evidence/gateway.log 2>/dev/null
             echo "--- gateway-curl.err ---"; cat evidence/gateway-curl.err 2>/dev/null
+            echo "--- host-vethg1 ---"; cat evidence/host-vethg1.txt 2>/dev/null
+            echo "--- phone-routeget ---"; cat evidence/phone-routeget.txt 2>/dev/null
+            echo "--- phone-neigh ---"; cat evidence/phone-neigh.txt 2>/dev/null
+            echo "--- phone-output-rules ---"; cat evidence/phone-output-rules.txt 2>/dev/null
+            echo "--- gateway-tcpdump ---"; cat evidence/gateway-tcpdump.txt 2>/dev/null
             ok=0
           fi
           kill "$GATEWAY_SERVER_PID" 2>/dev/null || true
