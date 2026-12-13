@@ -73,7 +73,9 @@ jobs:
           sudo nsenter -t "$PHONE_PID" -n iptables -P OUTPUT DROP
           sudo nsenter -t "$PHONE_PID" -n iptables -A INPUT -i lo -j ACCEPT
           sudo nsenter -t "$PHONE_PID" -n iptables -A OUTPUT -o lo -j ACCEPT
-          sudo nsenter -t "$PHONE_PID" -n iptables -A INPUT -i "$IFACE" -s "$GATEWAY" -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+          # The phone's only legitimate inbound peer is the gateway. Allow it without a
+          # conntrack dependency (netns-local conntrack is not guaranteed on the runner).
+          sudo nsenter -t "$PHONE_PID" -n iptables -A INPUT -i "$IFACE" -s "$GATEWAY" -j ACCEPT
           sudo nsenter -t "$PHONE_PID" -n iptables -A OUTPUT -o "$IFACE" -d "$GATEWAY" -j ACCEPT
           sudo nsenter -t "$PHONE_PID" -n iptables -A OUTPUT -o "$IFACE" -d "$GATEWAY" -p udp --dport 53 -j ACCEPT
           sudo nsenter -t "$PHONE_PID" -n iptables -A OUTPUT -o "$IFACE" -d "$GATEWAY" -p tcp --dport 53 -j ACCEPT
