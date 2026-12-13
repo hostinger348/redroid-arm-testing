@@ -62,8 +62,10 @@ jobs:
       - name: Apply fail-closed iptables inside the phone namespace
         run: |
           set -euo pipefail
-          # The veth we injected is the only non-loopback interface.
-          IFACE="$(sudo nsenter -t "$PHONE_PID" -n ip -o link show | awk -F': ' '$2 != "lo" {print $2; exit}')"
+          # The veth we injected is the only non-loopback interface. Strip the
+          # `@ifN` peer-index suffix that `ip -o link show` appends to the name.
+          IFACE="$(sudo nsenter -t "$PHONE_PID" -n ip -o link show | awk -F': ' '$2 != "lo" {name=$2; sub(/@.*/, "", name); print name; exit}')"
+          echo "detected IFACE=${IFACE}"
           GATEWAY=10.0.1.1
 
           sudo nsenter -t "$PHONE_PID" -n iptables -F
