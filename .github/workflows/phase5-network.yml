@@ -91,16 +91,25 @@ jobs:
           ok=1
 
           # The gateway health endpoint must live in THIS step: GitHub Actions
-          # reaps background processes when a step exits.
-          nohup python3 -m http.server 8080 --bind 10.0.1.1 > evidence/gateway.log 2>&1 &
+          # reaps background processes when a step exits. Bind 0.0.0.0 so the
+          # endpoint is also reachable at the gateway veth address 10.0.1.1.
+          python3 -u -m http.server 8080 --bind 0.0.0.0 > evidence/gateway.log 2>&1 &
+          GATEWAY_SERVER_PID=$!
           sleep 2
+          ss -ltn | tee evidence/listen.txt
 
-          # 1. Gateway is reachable.
-          if sudo nsenter -t "$PHONE_PID" -n curl -fsS -m 5 http://10.0.1.1:8080/ >/dev/null 2>&1; then
+          # 1. Gateway is reachable (verbose output captured for diagnosis).
+          sudo nsenter -t "$PHONE_PID" -n curl -svS -m 6 http://10.0.1.1:8080/ > evidence/gateway-curl.out 2> evidence/gateway-curl.err && GW_OK=1 || GW_OK=0
+          sudo nsenter -t "$PHONE_PID" -n ip neigh show | tee -a evidence/phone-neigh.txt
+          if [ "$GW_OK" = 1 ]; then
             report "PASS gateway_reachable"
           else
-            report "FAIL gateway_reachable"; ok=0
+            report "FAIL gateway_reachable"
+            echo "--- gateway.log ---"; cat evidence/gateway.log 2>/dev/null
+            echo "--- gateway-curl.err ---"; cat evidence/gateway-curl.err 2>/dev/null
+            ok=0
           fi
+          kill "$GATEWAY_SERVER_PID" 2>/dev/null || true
 
           # 2. Direct internet is NOT reachable.
           if sudo nsenter -t "$PHONE_PID" -n curl -sS -m 5 http://1.1.1.1/ >/dev/null 2>&1; then
