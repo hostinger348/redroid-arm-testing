@@ -28,6 +28,7 @@ jobs:
       - name: Prepare kernel, tools and evidence directory
         run: |
           sudo modprobe binder_linux devices=binder,hwbinder,vndbinder
+          sudo modprobe veth 2>/dev/null || echo "note: veth module already built-in or unavailable (rc=$?)"
           sudo apt-get update
           sudo apt-get install -y iptables iproute2 curl dnsutils util-linux
           mkdir -p evidence
@@ -50,7 +51,7 @@ jobs:
 
       - name: Wire the point-to-point veth pair and the gateway
         run: |
-          set -euo pipefail
+          set -euxo pipefail
           PHONE_PID="$(docker inspect -f '{{.State.Pid}}' phone)"
           echo "PHONE_PID=${PHONE_PID}" >> "$GITHUB_ENV"
 
