@@ -54,6 +54,7 @@ jobs:
       PROFILE: infra/profiles/pixel7-a14/profile.json
       ADB_SERIAL: 127.0.0.1:5555
       DATA_DIR: ${{ github.workspace }}/phase6-data
+      STAGE_DIR: ${{ github.workspace }}/phase6-stage
 
     steps:
       - uses: actions/checkout@v4
@@ -95,19 +96,20 @@ jobs:
       - name: Stage profile identity
         run: |
           set -euo pipefail
-          mkdir -p "$DATA_DIR"
+          mkdir -p "$STAGE_DIR"
           infra/identity/inject.sh \
             --profile "$PROFILE" \
-            --data "$DATA_DIR" \
-            --stage "$DATA_DIR/zelodroid/identity" \
-            --module-dir "$DATA_DIR/zelodroid/identity/module" \
+            --data "$STAGE_DIR" \
+            --stage "$STAGE_DIR/identity" \
+            --module-dir "$STAGE_DIR/identity/module" \
             --validator /tmp/profile-validate \
             --schema config/profile-schema.json
-          find "$DATA_DIR/zelodroid/identity/module" -maxdepth 1 -type f -print
+          find "$STAGE_DIR/identity/module" -maxdepth 1 -type f -print
 
       - name: Boot the golden image
         run: |
           set -euo pipefail
+          rm -rf "$DATA_DIR"
           mkdir -p "$DATA_DIR" evidence
           docker run -d --privileged --name rd-p6 \
             -p 127.0.0.1:5555:5555 \
@@ -170,7 +172,7 @@ jobs:
           infra/modules/install.sh \
             --serial "$ADB_SERIAL" \
             --android 14 \
-            --profile "$DATA_DIR/zelodroid/identity" \
+            --profile "$STAGE_DIR/identity" \
             --cache "$PWD/infra/modules/cache" || {
               echo "install failed; collecting logs"
               adb -s "$ADB_SERIAL" shell 'ls -la /data/adb/modules 2>/dev/null' || true
