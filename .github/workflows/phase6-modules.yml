@@ -118,11 +118,11 @@ jobs:
           for boot_attempt in 1 2; do
             echo "boot attempt ${boot_attempt}"
             docker rm -f rd-p6 >/dev/null 2>&1 || true
-            rm -rf "$DATA_DIR"
-            mkdir -p "$DATA_DIR"
+            docker volume rm -f rd-p6-data >/dev/null 2>&1 || true
+            docker volume create rd-p6-data >/dev/null
             docker run -d --privileged --name rd-p6 \
               -p 127.0.0.1:5555:5555 \
-              -v "$DATA_DIR":/data \
+              -v rd-p6-data:/data \
               zelodroid/redroid:14-p6 \
               androidboot.use_memfd=true \
               androidboot.redroid_gpu_mode=guest \
@@ -143,13 +143,8 @@ jobs:
             fi
             echo "boot attempt ${boot_attempt} failed"
             docker ps -a || true
-            docker exec rd-p6 /system/bin/sh -c 'ps -A' > "evidence/container-ps-${boot_attempt}.txt" 2>&1 || true
-            docker exec rd-p6 /system/bin/sh -c 'getprop sys.boot_completed; getprop init.svc.zygote; getprop init.svc.surfaceflinger; getprop init.svc.logd' > "evidence/container-boot-props-${boot_attempt}.txt" 2>&1 || true
-            docker exec rd-p6 /system/bin/sh -c 'ls -la /data /data/adb 2>&1' > "evidence/container-data-${boot_attempt}.txt" 2>&1 || true
-            docker exec rd-p6 /system/bin/sh -c 'logcat -d -t 300' > "evidence/container-logcat-${boot_attempt}.txt" 2>&1 || true
-            df -h > "evidence/df-${boot_attempt}.txt" 2>&1 || true
-            docker system df > "evidence/docker-df-${boot_attempt}.txt" 2>&1 || true
             if [ "$boot_attempt" -lt 2 ]; then
+              docker volume rm -f rd-p6-data >/dev/null 2>&1 || true
               docker rm -f rd-p6 >/dev/null 2>&1 || true
             fi
             sleep 5
