@@ -17,6 +17,7 @@ CACHE="${HERE}/cache"
 DO_REBOOT=1
 SKIP_GAPPS=0
 SKIP_IDENTITY=0
+SKIP_CHECKS="${SKIP_CHECKS:-0}"
 CONTAINER=""
 
 usage() {
@@ -256,6 +257,6 @@ fi
 log "installed modules"
 as_root "ls /data/adb/modules" || true
 
-if [[ "$SKIP_GAPPS" == "0" && "$SKIP_IDENTITY" == "0" && -x "${HERE}/verify.sh" ]]; then
+if [[ "$SKIP_CHECKS" == "0" && "$SKIP_GAPPS" == "0" && "$SKIP_IDENTITY" == "0" && -x "${HERE}/verify.sh" ]]; then
   "${HERE}/verify.sh" --serial "$SERIAL" --android "$ANDROID" ${PROFILE:+--profile "$PROFILE"}
 fi

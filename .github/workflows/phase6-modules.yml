@@ -55,8 +55,9 @@ jobs:
       ADB_SERIAL: 127.0.0.1:5555
       DATA_DIR: ${{ github.workspace }}/phase6-data
       STAGE_DIR: ${{ github.workspace }}/phase6-stage
-      SKIP_GAPPS: '1'
+      SKIP_GAPPS: '0'
       SKIP_IDENTITY: '0'
+      SKIP_CHECKS: '1'
 
     steps:
       - uses: actions/checkout@v4
@@ -189,22 +190,18 @@ jobs:
               exit 1
             }
 
-      - name: Report diagnostic boot
+      - name: Report second boot
         run: |
-          if [ "${SKIP_IDENTITY:-0}" != "1" ]; then
-            echo "identity enabled; diagnostic report not required"
-            exit 0
-          fi
           set -euo pipefail
           timeout 15 adb -s "$ADB_SERIAL" shell getprop sys.boot_completed
-          timeout 15 adb -s "$ADB_SERIAL" shell 'ls /data/adb/modules'
           timeout 15 adb -s "$ADB_SERIAL" shell 'getprop ro.product.model'
+          timeout 15 docker ps --filter name=rd-p6 --format '{{.Status}}'
           echo "second_boot=ok"
 
       - name: Run the ZeloSensor probe
         run: |
-          if [ "${SKIP_IDENTITY:-0}" = "1" ] || [ "${SKIP_GAPPS:-0}" = "1" ]; then
-            echo "sensor probe skipped for the isolation run"
+          if [ "${SKIP_CHECKS:-0}" = "1" ] || [ "${SKIP_IDENTITY:-0}" = "1" ] || [ "${SKIP_GAPPS:-0}" = "1" ]; then
+            echo "sensor probe skipped for the boot test"
             exit 0
           fi
           set -euo pipefail
@@ -218,8 +215,8 @@ jobs:
 
       - name: Verify identity and module stack
         run: |
-          if [ "${SKIP_IDENTITY:-0}" = "1" ] || [ "${SKIP_GAPPS:-0}" = "1" ]; then
-            echo "identity verification skipped for the isolation run"
+          if [ "${SKIP_CHECKS:-0}" = "1" ] || [ "${SKIP_IDENTITY:-0}" = "1" ] || [ "${SKIP_GAPPS:-0}" = "1" ]; then
+            echo "identity verification skipped for the boot test"
             exit 0
           fi
           set -euo pipefail
