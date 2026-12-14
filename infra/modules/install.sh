@@ -269,16 +269,6 @@ if [[ "$DO_REBOOT" == "1" ]]; then
   wait_for_boot
 fi
 
-if [[ "$SKIP_CHECKS" == "0" && "$SKIP_IDENTITY" == "0" && -n "$CONTAINER" ]]; then
-  if find "$CACHE" -maxdepth 1 -type f -name 'zelosensor-*.apk' | grep -q .; then
-    enable_lsposed_module com.zelodroid.zelosensor com.zelodroid.sensorprobe
-    log "docker restart for Vector module activation"
-    docker restart "$CONTAINER" >/dev/null
-    sleep 5
-    wait_for_boot
-  fi
-fi
-
 log "installed modules"
 as_root "ls /data/adb/modules" || true
 
