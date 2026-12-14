@@ -112,25 +112,39 @@ jobs:
       - name: Boot the golden image
         run: |
           set -euo pipefail
-          rm -rf "$DATA_DIR"
-          mkdir -p "$DATA_DIR" evidence
-          docker run -d --privileged --name rd-p6 \
-            -p 127.0.0.1:5555:5555 \
-            -v "$DATA_DIR":/data \
-            zelodroid/redroid:14-p6 \
-            androidboot.use_memfd=true \
-            androidboot.redroid_gpu_mode=guest \
-            androidboot.redroid_width=1080 \
-            androidboot.redroid_height=2400 \
-            androidboot.redroid_dpi=420
+          mkdir -p evidence
+          adb kill-server >/dev/null 2>&1 || true
           booted=0
-          for attempt in $(seq 1 60); do
-            timeout 5 adb connect "$ADB_SERIAL" >/dev/null 2>&1 || true
-            if [ "$(timeout 5 adb -s "$ADB_SERIAL" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ]; then
-              booted=1
+          for boot_attempt in 1 2; do
+            echo "boot attempt ${boot_attempt}"
+            docker rm -f rd-p6 >/dev/null 2>&1 || true
+            rm -rf "$DATA_DIR"
+            mkdir -p "$DATA_DIR"
+            docker run -d --privileged --name rd-p6 \
+              -p 127.0.0.1:5555:5555 \
+              -v "$DATA_DIR":/data \
+              zelodroid/redroid:14-p6 \
+              androidboot.use_memfd=true \
+              androidboot.redroid_gpu_mode=guest \
+              androidboot.redroid_width=1080 \
+              androidboot.redroid_height=2400 \
+              androidboot.redroid_dpi=420
+            booted=0
+            for attempt in $(seq 1 40); do
+              timeout 5 adb connect "$ADB_SERIAL" >/dev/null 2>&1 || true
+              if [ "$(timeout 5 adb -s "$ADB_SERIAL" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ]; then
+                booted=1
+                break
+              fi
+              sleep 3
+            done
+            if [ "$booted" = 1 ]; then
               break
             fi
-            sleep 3
+            echo "boot attempt ${boot_attempt} failed"
+            docker ps -a || true
+            docker rm -f rd-p6 >/dev/null 2>&1 || true
+            sleep 5
           done
           if [ "$booted" != 1 ]; then
             echo "redroid_boot=fail"
