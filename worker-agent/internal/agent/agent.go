@@ -77,11 +77,17 @@ func New(cfg Config) *Agent {
 	// Runtime architecture is a capability the control plane stores; it cannot
 	// be chosen by the operator.
 	cfg.Capabilities["architecture"] = runtime.GOARCH
-	return &Agent{
+	a := &Agent{
 		cfg:       cfg,
 		executors: NewExecutorRegistry(),
 		now:       time.Now,
 	}
+	// A `ping` health-check command is built in so an operator can confirm the
+	// agent is alive and responsive without a provisioned Redroid runtime.
+	a.RegisterExecutor("ping", func(_ context.Context, _ Command) (map[string]any, error) {
+		return map[string]any{"pong": true, "architecture": runtime.GOARCH}, nil
+	})
+	return a
 }
 
 // RegisterExecutor installs a host-specific command executor (e.g. the Redroid

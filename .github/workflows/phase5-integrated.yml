@@ -1,0 +1,162 @@
+name: ZeloDroid Phase 5 — Integrated runtime (Redroid + control plane + worker agent)
+
+# One run that ties the pieces together: Redroid boots on ARM64, the real
+# control plane starts against real PostgreSQL (auto-migrated), and the real
+# worker agent binary enrolls over mutual TLS, heartbeats, comes online in the
+# registry, and executes and reports a dispatched command.
+
+on:
+  push:
+    paths:
+      - '.github/workflows/phase5-integrated.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  integrated:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: zelo
+          POSTGRES_PASSWORD: zelo
+          POSTGRES_DB: zelodroid
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U zelo"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      ZELODROID_DATABASE_URL: postgres://zelo:zelo@127.0.0.1:5432/zelodroid?sslmode=disable
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.5'
+
+      - name: Build control plane and worker agent binaries
+        run: |
+          cd control-plane && go build -o /tmp/zelodroid-api ./cmd/api && cd ..
+          cd worker-agent && go build -o /tmp/zelodroid-agent ./cmd/agent && cd ..
+          ls -la /tmp/zelodroid-api /tmp/zelodroid-agent
+
+      - name: Boot Redroid on ARM64 (binder + ADB)
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          sudo modprobe binder_linux devices=binder,hwbinder,vndbinder
+          sudo apt-get update -y -qq
+          sudo apt-get install -y -qq adb >/dev/null
+          docker run -d --privileged --name rd-integrated -p 127.0.0.1:5555:5555 -v rd-integrated-data:/data \
+            redroid/redroid@sha256:a6c464bbedcf1dcb67dbf91f329fbb19bee5b50631f0ca6bda6ed7c41b0e64e2 \
+            androidboot.use_memfd=true androidboot.redroid_gpu_mode=guest \
+            androidboot.redroid_width=720 androidboot.redroid_height=1280 androidboot.redroid_fps=15
+          booted=0
+          for attempt in $(seq 1 40); do
+            timeout 5 adb connect 127.0.0.1:5555 >/dev/null 2>&1 || true
+            if [ "$(timeout 5 adb -s 127.0.0.1:5555 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ]; then
+              booted=1
+              break
+            fi
+            sleep 3
+          done
+          if [ "$booted" = 1 ]; then
+            adb -s 127.0.0.1:5555 shell getprop ro.product.model | tee evidence/android-model.txt
+            adb -s 127.0.0.1:5555 shell getprop ro.build.version.release | tee evidence/android-version.txt
+            echo "redroid_boot=ok" | tee evidence/redroid.txt
+          else
+            echo "redroid_boot=fail"; docker logs --tail 40 rd-integrated; exit 1
+          fi
+
+      - name: Control plane + live worker agent (mTLS enroll, heartbeat, command)
+        env:
+          ZELODROID_HTTP_ADDR: 127.0.0.1:8080
+          ZELODROID_FIREBASE_PROJECT_ID: zelodroid-ci
+          ZELODROID_JWT_PRIVATE_KEY_FILE: /tmp/jwt.pem
+          ZELODROID_AUTO_MIGRATE: 'true'
+          ZELODROID_WORKER_MTLS_ADDR: 127.0.0.1:8443
+          ZELODROID_WORKER_CA_CERT_FILE: /tmp/worker-ca.crt
+          ZELODROID_WORKER_CA_KEY_FILE: /tmp/worker-ca.key
+          ZELODROID_LOG_LEVEL: warn
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+
+          # --- JWT signing key (RSA, PKCS#1/PKCS#8 both accepted) ----------
+          openssl genrsa -out /tmp/jwt.pem 2048 2>/dev/null
+
+          # --- Start the control plane (auto-migrates the empty DB) --------
+          /tmp/zelodroid-api > evidence/control-plane.log 2>&1 &
+          CP_PID=$!
+          ready=0
+          for attempt in $(seq 1 40); do
+            if curl -fsS http://127.0.0.1:8080/health >/dev/null 2>&1; then ready=1; break; fi
+            sleep 1
+          done
+          if [ "$ready" != 1 ]; then echo "control plane did not become ready"; cat evidence/control-plane.log; exit 1; fi
+          echo "control_plane_ready=ok" | tee evidence/control-plane.txt
+
+          # --- One-time enrollment code (test setup: store its SHA-256) -----
+          sudo apt-get install -y -qq postgresql-client >/dev/null
+          CODE="zwe_integrated_test_code_123"
+          HASH="$(printf '%s' "$CODE" | sha256sum | awk '{print $1}')"
+          psql "$ZELODROID_DATABASE_URL" -c \
+            "INSERT INTO worker_enrollments (code_hash, name, capacity_profiles, expires_at)
+             VALUES ('$HASH', 'integrated-01', 2, now() + interval '15 minutes');" >/dev/null
+
+          # --- Run the real worker agent (enroll over mTLS, then heartbeat) -
+          /tmp/zelodroid-agent \
+            --control-plane https://127.0.0.1:8443 \
+            --ca-cert /tmp/worker-ca.crt \
+            --enroll-code "$CODE" \
+            --state-dir /tmp/agent-state \
+            --endpoint https://integrated-01:8787 \
+            --agent-version 0.1.0 \
+            --heartbeat-interval 5s > evidence/agent.log 2>&1 &
+          AGENT_PID=$!
+
+          # --- Verify enrollment + heartbeat made the worker online ---------
+          sleep 25
+          ONLINE="$(psql "$ZELODROID_DATABASE_URL" -tAc "SELECT COUNT(*) FROM workers WHERE name='integrated-01' AND status='online';")"
+          ARCH="$(psql "$ZELODROID_DATABASE_URL" -tAc "SELECT architecture FROM workers WHERE name='integrated-01';")"
+          if [ "$ONLINE" = "1" ]; then
+            echo "worker_enrolled_online=ok architecture=$ARCH" | tee evidence/worker.txt
+          else
+            echo "worker_enrolled_online=fail count=$ONLINE"; echo "--- agent.log ---"; cat evidence/agent.log; exit 1
+          fi
+
+          # --- Dispatch a command; the agent must execute and report it -----
+          psql "$ZELODROID_DATABASE_URL" -c \
+            "INSERT INTO worker_commands (worker_id, type, payload)
+             SELECT id, 'ping', '{}'::jsonb FROM workers WHERE name='integrated-01';" >/dev/null
+          sleep 12
+          STATE="$(psql "$ZELODROID_DATABASE_URL" -tAc "SELECT state FROM worker_commands WHERE type='ping' ORDER BY created_at DESC LIMIT 1;")"
+          RESULT="$(psql "$ZELODROID_DATABASE_URL" -tAc "SELECT result FROM worker_commands WHERE type='ping' ORDER BY created_at DESC LIMIT 1;")"
+          if [ "$STATE" = "succeeded" ] && echo "$RESULT" | grep -q 'arm64'; then
+            echo "command_dispatched_and_succeeded=ok result=$RESULT" | tee -a evidence/worker.txt
+          else
+            echo "command_dispatched_and_succeeded=fail state=$STATE result=$RESULT"; echo "--- agent.log ---"; cat evidence/agent.log; exit 1
+          fi
+
+          # --- Evidence ------------------------------------------------
+          psql "$ZELODROID_DATABASE_URL" -c "SELECT name, status, architecture, agent_version, enrolled_at FROM workers;" > evidence/workers.txt
+          psql "$ZELODROID_DATABASE_URL" -c "SELECT type, state, result FROM worker_commands ORDER BY created_at;" > evidence/commands.txt
+          echo "control_plane_log_tail:" >> evidence/control-plane.txt
+          tail -n 20 evidence/control-plane.log >> evidence/control-plane.txt
+
+          kill "$AGENT_PID" "$CP_PID" 2>/dev/null || true
+
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: phase5-integrated-evidence
+          path: evidence/
+          retention-days: 7
