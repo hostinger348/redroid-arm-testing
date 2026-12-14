@@ -90,6 +90,14 @@ cp "$MAGISK_APK" "${BUILD_DIR}/magisk/system/etc/init/magisk/magisk.apk"
 cp "${HERE}/Dockerfile" "${BUILD_DIR}/Dockerfile"
 cp "${HERE}/bootanim.rc" "${BUILD_DIR}/bootanim.rc"
 
+# The Redroid image has no /bin/sh, so the Dockerfile cannot run chmod/ln.
+# Prepare modes and the resetprop applet copy in the build context instead.
+chmod 0755 "${BUILD_DIR}"/magisk/system/etc/init/magisk/*
+cp "${BUILD_DIR}/magisk/system/etc/init/magisk/magisk" \
+   "${BUILD_DIR}/magisk/system/etc/init/magisk/resetprop"
+chmod 0755 "${BUILD_DIR}/magisk/system/etc/init/magisk/resetprop"
+chmod 0644 "${BUILD_DIR}/bootanim.rc"
+
 for required in magisk busybox magiskpolicy magiskinit magiskboot; do
   [[ -x "${BUILD_DIR}/magisk/system/etc/init/magisk/${required}" ]] || {
     echo "Magisk payload is missing ${required}" >&2

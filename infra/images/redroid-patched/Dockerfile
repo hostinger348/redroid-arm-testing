@@ -9,10 +9,9 @@ FROM ${BASE_IMAGE}
 COPY magisk/ /
 COPY bootanim.rc /system/etc/init/bootanim.rc
 
-RUN mkdir -p /sbin \
-    && chmod 0755 /system/etc/init/magisk/* \
-    && chmod 0644 /system/etc/init/bootanim.rc \
-    && ln -sf magisk /system/etc/init/magisk/resetprop
+# No RUN instruction: the Redroid image has no /bin/sh (the Android shell lives
+# at /system/bin/sh), so Docker's default shell cannot execute here. Permissions,
+# the resetprop copy and the empty /sbin directory are prepared by build.sh.
 
 # Redroid is normally started with --privileged. Phase 6 keeps that requirement
 # because Magisk performs mount and SELinux operations during post-fs-data.
