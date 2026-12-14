@@ -118,7 +118,7 @@ for pkg in com.google.android.gms com.android.vending; do
   fi
 done
 
-if shell "pm list packages icu.nullptr.hidemyapplist" | grep -q hidemyapplist; then
+if shell "pm list packages com.tsng.hidemyapplist" | grep -q com.tsng.hidemyapplist; then
   record "hma:package" true "installed" "installed"
 else
   record "hma:package" false "installed" "not installed"

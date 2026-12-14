@@ -165,6 +165,56 @@ enable_lsposed_module() {
   log "enabled $pkg for $scope_pkg in Vector"
 }
 
+# Vector creates its DB on first boot. Seeding the v5 schema before that boot
+# activates ZeloSensor without a second container restart (which Docker's
+# overlay2 cannot survive on the ARM64 runner).
+seed_vector_db() {
+  local pkg="$1" scope_pkg="$2" db tmp apk_path
+  db="/data/adb/lspd/config/modules_config.db"
+  [[ -n "$CONTAINER" ]] || return 0
+  if docker exec "$CONTAINER" test -f "$db" >/dev/null 2>&1; then
+    log "Vector database already exists; skipping seed"
+    return 0
+  fi
+  command -v sqlite3 >/dev/null || { log "warning: sqlite3 missing; cannot seed Vector DB"; return 0; }
+
+  apk_path="$(shell "pm path $pkg" | sed 's/^package://' | head -n1)"
+  tmp="$(mktemp)"
+  sqlite3 "$tmp" "
+    PRAGMA user_version=5;
+    CREATE TABLE IF NOT EXISTS modules (
+      mid integer PRIMARY KEY AUTOINCREMENT,
+      module_pkg_name text NOT NULL UNIQUE,
+      apk_path text NOT NULL,
+      enabled BOOLEAN DEFAULT 0 CHECK (enabled IN (0, 1)),
+      auto_include BOOLEAN DEFAULT 0 CHECK (auto_include IN (0, 1))
+    );
+    CREATE TABLE IF NOT EXISTS scope (
+      mid integer,
+      app_pkg_name text NOT NULL,
+      user_id integer NOT NULL,
+      PRIMARY KEY (mid, app_pkg_name, user_id),
+      CONSTRAINT scope_module_constraint FOREIGN KEY (mid) REFERENCES modules (mid) ON DELETE CASCADE
+    );
+    CREATE TABLE IF NOT EXISTS auto_include (
+      mid integer NOT NULL,
+      user_id integer NOT NULL,
+      PRIMARY KEY (mid, user_id),
+      CONSTRAINT auto_include_module_constraint FOREIGN KEY (mid) REFERENCES modules (mid) ON DELETE CASCADE
+    );
+    INSERT INTO modules (module_pkg_name, apk_path, enabled)
+      VALUES ('${pkg}', '${apk_path}', 1)
+      ON CONFLICT(module_pkg_name) DO UPDATE SET enabled=1, apk_path=excluded.apk_path;
+    INSERT OR IGNORE INTO scope (mid, app_pkg_name, user_id)
+      SELECT mid, '${scope_pkg}', 0 FROM modules WHERE module_pkg_name='${pkg}';"
+
+  docker exec "$CONTAINER" mkdir -p /data/adb/lspd/config >/dev/null 2>&1 || true
+  docker cp "$tmp" "${CONTAINER}:${db}" >/dev/null
+  docker exec "$CONTAINER" chmod 600 "$db" >/dev/null 2>&1 || true
+  rm -f "$tmp"
+  log "seeded Vector DB for $pkg (apk_path=${apk_path:-unresolved})"
+}
+
 wait_for_boot
 "${ADB[@]}" root >/dev/null 2>&1 || true
 sleep 2
@@ -247,6 +297,8 @@ while IFS= read -r SENSOR; do
 done < <(find "$CACHE" -maxdepth 1 -type f -name 'zelosensor-*.apk' | sort)
 if ! find "$CACHE" -maxdepth 1 -type f -name 'zelosensor-*.apk' | grep -q .; then
   log "zelosensor APKs not built yet; sensor layer will be reported as pending"
+else
+  seed_vector_db com.zelodroid.zelosensor com.zelodroid.sensorprobe
 fi
 
 authorize_adb_key() {
