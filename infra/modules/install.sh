@@ -217,6 +217,75 @@ seed_vector_db() {
   rm -f "$tmp"
 }
 
+authorize_adb_key() {
+  local pub="${HOME}/.android/adbkey.pub"
+  if [[ ! -f "$pub" ]]; then
+    log "warning: ${pub} is missing; adb may be unauthorized after restart"
+    return 0
+  fi
+  log "install host adb public key"
+  as_root "mkdir -p /data/misc/adb" >/dev/null 2>&1 || true
+  "${ADB[@]}" push "$pub" /data/misc/adb/adb_keys >/dev/null 2>&1 || true
+  as_root "chmod 640 /data/misc/adb/adb_keys" >/dev/null 2>&1 || true
+  as_root "chown system:shell /data/misc/adb/adb_keys" >/dev/null 2>&1 || true
+  as_root "restorecon -RF /data/misc/adb" >/dev/null 2>&1 || true
+}
+
+install_gpu_module() {
+  command -v python3 >/dev/null || { log "warning: python3 missing; GPU overlay skipped"; return 0; }
+  local tmpdir moddir paths remote localfile rel changed=0
+  tmpdir="$(mktemp -d)"
+  moddir="$tmpdir/zelodroid_gpu"
+  mkdir -p "$moddir"
+  cat > "$moddir/module.prop" <<EOF
+id=zelodroid_gpu
+name=ZeloDroid GPU Renderer
+version=1.0
+versionCode=1
+author=ZeloDroid
+description=SwiftShader renderer/vendor string overlay for this profile.
+EOF
+
+  paths="$(shell "find /system /vendor -type f \\( -iname '*swiftshader*.so' -o -iname 'libGLESv2*.so' -o -iname 'libEGL*.so' \\) 2>/dev/null")"
+  if [[ -z "$paths" ]]; then
+    log "warning: no SwiftShader/EGL libraries found; GPU overlay skipped"
+    rm -rf "$tmpdir"
+    return 0
+  fi
+
+  while IFS= read -r remote; do
+    [[ -n "$remote" ]] || continue
+    localfile="$tmpdir/lib-${RANDOM}.so"
+    timeout 60 "${ADB[@]}" pull "$remote" "$localfile" >/dev/null 2>&1 || continue
+    if python3 "${HERE}/../images/redroid-patched/patch_strings.py" \
+        --renderer "Mali-G710" --vendor ARM "$localfile" >/dev/null 2>&1; then
+      if [[ "$remote" == /system/* ]]; then
+        rel="system/${remote#/system/}"
+      elif [[ "$remote" == /vendor/* ]]; then
+        rel="system/vendor/${remote#/vendor/}"
+      else
+        rm -f "$localfile"
+        continue
+      fi
+      mkdir -p "$moddir/$(dirname "$rel")"
+      cp "$localfile" "$moddir/$rel"
+      changed=1
+      log "patched renderer strings in $remote"
+    fi
+    rm -f "$localfile"
+  done <<< "$paths"
+
+  if [[ "$changed" == "1" ]]; then
+    as_root "rm -rf /data/local/tmp/zelodroid_gpu" >/dev/null 2>&1 || true
+    timeout 120 "${ADB[@]}" push "$moddir" /data/local/tmp/zelodroid_gpu >/dev/null
+    as_root_long "rm -rf /data/adb/modules/zelodroid_gpu; cp -a /data/local/tmp/zelodroid_gpu /data/adb/modules/zelodroid_gpu; chmod -R 0755 /data/adb/modules/zelodroid_gpu" >/dev/null 2>&1 || true
+    log "GPU overlay module installed"
+  else
+    log "warning: no SwiftShader strings patched; GPU overlay skipped"
+  fi
+  rm -rf "$tmpdir"
+}
+
 wait_for_boot
 "${ADB[@]}" root >/dev/null 2>&1 || true
 sleep 2
@@ -303,8 +372,6 @@ else
   seed_vector_db com.zelodroid.zelosensor com.zelodroid.sensorprobe
 fi
 
-# Vector's ConfigCache logs "Manager is not installed" and skips module mapping
-# when the manager APK is absent. Install it from the pinned Vector zip.
 VECTOR_ZIP="$(find "$CACHE" -maxdepth 1 -type f -name 'lsposed-*.zip' | head -n1 || true)"
 if [[ -n "$VECTOR_ZIP" ]]; then
   log "install Vector manager"
@@ -321,19 +388,7 @@ if [[ -n "$VECTOR_ZIP" ]]; then
   fi
 fi
 
-authorize_adb_key() {
-  local pub="${HOME}/.android/adbkey.pub"
-  if [[ ! -f "$pub" ]]; then
-    log "warning: ${pub} is missing; adb may be unauthorized after restart"
-    return 0
-  fi
-  log "install host adb public key"
-  as_root "mkdir -p /data/misc/adb" >/dev/null 2>&1 || true
-  "${ADB[@]}" push "$pub" /data/misc/adb/adb_keys >/dev/null 2>&1 || true
-  as_root "chmod 640 /data/misc/adb/adb_keys" >/dev/null 2>&1 || true
-  as_root "chown system:shell /data/misc/adb/adb_keys" >/dev/null 2>&1 || true
-  as_root "restorecon -RF /data/misc/adb" >/dev/null 2>&1 || true
-}
+install_gpu_module
 
 if [[ "$DO_REBOOT" == "1" ]]; then
   authorize_adb_key
