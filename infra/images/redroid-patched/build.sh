@@ -151,6 +151,15 @@ if [[ "$WITH_GAPPS" == "1" ]]; then
   done
 fi
 
+mkdir -p "${BUILD_DIR}/sensors"
+touch "${BUILD_DIR}/sensors/.keep"
+if [[ -d "${HERE}/sensor-hal/vendor" ]]; then
+  cp -a "${HERE}/sensor-hal/vendor" "${BUILD_DIR}/sensors/"
+  chmod 0755 "${BUILD_DIR}"/sensors/vendor/bin/hw/*
+  chmod 0644 "${BUILD_DIR}"/sensors/vendor/etc/init/*.rc \
+             "${BUILD_DIR}"/sensors/vendor/etc/vintf/manifest/*.xml
+fi
+
 for required in magisk busybox magiskpolicy magiskinit magiskboot; do
   [[ -x "${BUILD_DIR}/magisk/system/etc/init/magisk/${required}" ]] || {
     echo "Magisk payload is missing ${required}" >&2

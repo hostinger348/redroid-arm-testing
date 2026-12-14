@@ -8,11 +8,14 @@ FROM ${BASE_IMAGE}
 
 COPY magisk/ /
 COPY gapps/ /
+COPY sensors/ /
 COPY bootanim.rc /system/etc/init/bootanim.rc
 
 # No RUN instruction: the Redroid image has no /bin/sh (the Android shell lives
 # at /system/bin/sh), so Docker's default shell cannot execute here. Permissions,
 # the resetprop copy and the empty /sbin directory are prepared by build.sh.
+# sensors/ carries the small Redroid 11 mock sensor HAL (Apache-2.0), see
+# sensor-hal/README.md for provenance and hashes.
 
 # Redroid is normally started with --privileged. Phase 6 keeps that requirement
 # because Magisk performs mount and SELinux operations during post-fs-data.
