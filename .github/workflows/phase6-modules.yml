@@ -253,6 +253,12 @@ jobs:
           cat evidence/sf-maps.txt
           echo ---EGL-DIRS---
           cat evidence/egl-dirs.txt
+          docker exec rd-p6 sh -c 'find /vendor /system -iname "*sensor*" 2>/dev/null | head -200' > evidence/sensor-files.txt 2>&1
+          docker exec rd-p6 sh -c 'ls -la /vendor/bin/hw /vendor/etc/init /vendor/lib64/hw 2>&1' > evidence/hal-files.txt 2>&1
+          echo ---SENSOR-FILES---
+          cat evidence/sensor-files.txt
+          echo ---HAL-FILES---
+          cat evidence/hal-files.txt
 
       - name: Run the ZeloSensor probe
         continue-on-error: true
