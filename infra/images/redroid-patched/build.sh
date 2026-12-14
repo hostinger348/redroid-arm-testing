@@ -3,12 +3,15 @@
 #
 # Usage:
 #   build.sh --android 14 [--tag zelodroid/redroid:14-p6] [--base-image IMAGE]
-#            [--magisk-apk FILE] [--no-cache]
+#            [--magisk-apk FILE] [--with-gapps] [--no-cache]
 #
 # The Magisk payload comes from the pinned APK in modules.lock.json. This script
 # reproduces the bootless Redroid install used by the community redroid-script:
 # native libs are staged under /system/etc/init/magisk and bootanim.rc starts
 # magiskd at post-fs-data.
+#
+# --with-gapps bakes the pinned LiteGapps system tree into the image. This avoids
+# the LiteGapps systemless limitation, which leaves GmsCore unmounted on Redroid.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -17,6 +20,7 @@ ANDROID=""
 TAG=""
 BASE_IMAGE=""
 MAGISK_APK=""
+WITH_GAPPS=0
 NO_CACHE=0
 
 usage() { sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'; }
@@ -27,6 +31,7 @@ while [[ $# -gt 0 ]]; do
     --tag) TAG="${2:?--tag needs an image name}"; shift 2 ;;
     --base-image) BASE_IMAGE="${2:?--base-image needs an image}"; shift 2 ;;
     --magisk-apk) MAGISK_APK="${2:?--magisk-apk needs a file}"; shift 2 ;;
+    --with-gapps) WITH_GAPPS=1; shift ;;
     --no-cache) NO_CACHE=1; shift ;;
     -h|--help) usage; exit 0 ;;
     *) echo "unknown argument: $1" >&2; usage >&2; exit 2 ;;
@@ -46,6 +51,9 @@ command -v docker >/dev/null || { echo "docker is required" >&2; exit 1; }
 command -v unzip >/dev/null || { echo "unzip is required" >&2; exit 1; }
 command -v jq >/dev/null || { echo "jq is required" >&2; exit 1; }
 command -v sha256sum >/dev/null || { echo "sha256sum is required" >&2; exit 1; }
+if [[ "$WITH_GAPPS" == "1" ]]; then
+  command -v brotli >/dev/null || { echo "brotli is required for --with-gapps" >&2; exit 1; }
+fi
 
 CACHE="${HERE}/cache"
 mkdir -p "$CACHE"
@@ -97,6 +105,51 @@ cp "${BUILD_DIR}/magisk/system/etc/init/magisk/magisk" \
    "${BUILD_DIR}/magisk/system/etc/init/magisk/resetprop"
 chmod 0755 "${BUILD_DIR}/magisk/system/etc/init/magisk/resetprop"
 chmod 0644 "${BUILD_DIR}/bootanim.rc"
+
+mkdir -p "${BUILD_DIR}/gapps"
+touch "${BUILD_DIR}/gapps/.keep"
+if [[ "$WITH_GAPPS" == "1" ]]; then
+  echo "== stage LiteGapps system tree =="
+  gapps_url="$(jq -r --arg v "$ANDROID" '.modules.litegapps.assets[$v].url // empty' "$LOCK")"
+  gapps_sha="$(jq -r --arg v "$ANDROID" '.modules.litegapps.assets[$v].sha256 // empty' "$LOCK")"
+  [[ -n "$gapps_url" && -n "$gapps_sha" ]] || {
+    echo "no LiteGapps asset pinned for Android ${ANDROID}" >&2
+    exit 1
+  }
+  gapps_zip="${CACHE}/litegapps-${ANDROID}.zip"
+  if [[ ! -f "$gapps_zip" ]] || ! echo "${gapps_sha}  ${gapps_zip}" | sha256sum -c --status -; then
+    echo "fetch LiteGapps: $gapps_url"
+    curl -fL --retry 3 -o "$gapps_zip" "$gapps_url"
+  fi
+  echo "${gapps_sha}  ${gapps_zip}" | sha256sum -c --status - || {
+    echo "LiteGapps SHA256 mismatch: $gapps_zip" >&2
+    exit 1
+  }
+
+  unzip -p "$gapps_zip" files/files.tar.br > "${BUILD_DIR}/litegapps.tar.br"
+  brotli -d -f "${BUILD_DIR}/litegapps.tar.br" -o "${BUILD_DIR}/litegapps.tar"
+  mkdir -p "${BUILD_DIR}/litegapps-extract"
+  tar -xf "${BUILD_DIR}/litegapps.tar" -C "${BUILD_DIR}/litegapps-extract" arm64
+
+  system_dir="$(find "${BUILD_DIR}/litegapps-extract/arm64" -maxdepth 2 -type d -name system | head -n1)"
+  [[ -n "$system_dir" ]] || {
+    echo "LiteGapps payload has no arm64 system tree" >&2
+    exit 1
+  }
+  rm -rf "${BUILD_DIR}/gapps/system"
+  cp -a "$system_dir" "${BUILD_DIR}/gapps/system"
+  find "${BUILD_DIR}/gapps" -type d -exec chmod 0755 {} +
+  find "${BUILD_DIR}/gapps" -type f -exec chmod 0644 {} +
+
+  for app in system/product/priv-app/GmsCore/GmsCore.apk \
+             system/product/priv-app/Phonesky/Phonesky.apk \
+             system/system_ext/priv-app/GoogleServicesFramework/GoogleServicesFramework.apk; do
+    [[ -f "${BUILD_DIR}/gapps/${app}" ]] || {
+      echo "LiteGapps payload is missing ${app}" >&2
+      exit 1
+    }
+  done
+fi
 
 for required in magisk busybox magiskpolicy magiskinit magiskboot; do
   [[ -x "${BUILD_DIR}/magisk/system/etc/init/magisk/${required}" ]] || {

@@ -55,7 +55,7 @@ jobs:
       ADB_SERIAL: 127.0.0.1:5555
       DATA_DIR: ${{ github.workspace }}/phase6-data
       STAGE_DIR: ${{ github.workspace }}/phase6-stage
-      SKIP_GAPPS: '0'
+      SKIP_GAPPS: '1'
       SKIP_IDENTITY: '0'
       SKIP_CHECKS: '1'
 
@@ -77,7 +77,7 @@ jobs:
       - name: Toolchain
         run: |
           sudo apt-get update -y -qq
-          sudo apt-get install -y -qq adb unzip jq sqlite3 >/dev/null
+          sudo apt-get install -y -qq adb unzip jq sqlite3 brotli >/dev/null
           sudo modprobe binder_linux devices=binder,hwbinder,vndbinder
           docker version --format '{{.Server.Arch}}'
 
@@ -85,7 +85,7 @@ jobs:
         run: |
           mkdir -p evidence
           set +e
-          bash infra/images/redroid-patched/build.sh --android 14 --tag zelodroid/redroid:14-p6 2>&1 | tee evidence/image-build.log
+          bash infra/images/redroid-patched/build.sh --android 14 --tag zelodroid/redroid:14-p6 --with-gapps 2>&1 | tee evidence/image-build.log
           status=${PIPESTATUS[0]}
           set -e
           if [ "$status" -ne 0 ]; then
@@ -197,6 +197,14 @@ jobs:
           timeout 15 adb -s "$ADB_SERIAL" shell 'getprop ro.product.model'
           timeout 15 docker ps --filter name=rd-p6 --format '{{.Status}}'
           echo "second_boot=ok"
+
+      - name: Collect GApps state
+        run: |
+          set +e
+          docker exec rd-p6 /system/bin/sh -c 'pm list packages | grep -E "com.google.android.gms|com.android.vending|com.google.android.gsf"' > evidence/gms-packages.txt 2>&1
+          docker exec rd-p6 /system/bin/sh -c 'ls -la /system/product/priv-app/GmsCore /system/product/priv-app/Phonesky /system/system_ext/priv-app/GoogleServicesFramework' > evidence/gapps-paths.txt 2>&1
+          cat evidence/gms-packages.txt
+          cat evidence/gapps-paths.txt
 
       - name: Run the ZeloSensor probe
         run: |

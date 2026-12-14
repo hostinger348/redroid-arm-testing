@@ -7,6 +7,7 @@ ARG BASE_IMAGE=redroid/redroid:14.0.0-latest
 FROM ${BASE_IMAGE}
 
 COPY magisk/ /
+COPY gapps/ /
 COPY bootanim.rc /system/etc/init/bootanim.rc
 
 # No RUN instruction: the Redroid image has no /bin/sh (the Android shell lives
