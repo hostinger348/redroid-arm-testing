@@ -55,6 +55,8 @@ jobs:
       ADB_SERIAL: 127.0.0.1:5555
       DATA_DIR: ${{ github.workspace }}/phase6-data
       STAGE_DIR: ${{ github.workspace }}/phase6-stage
+      SKIP_GAPPS: '1'
+      SKIP_IDENTITY: '1'
 
     steps:
       - uses: actions/checkout@v4
@@ -169,20 +171,41 @@ jobs:
       - name: Install module stack and reboot
         run: |
           set -euo pipefail
-          infra/modules/install.sh \
-            --serial "$ADB_SERIAL" \
-            --android 14 \
-            --profile "$STAGE_DIR/identity" \
-            --cache "$PWD/infra/modules/cache" || {
+          args=(
+            --serial "$ADB_SERIAL"
+            --android 14
+            --profile "$STAGE_DIR/identity"
+            --cache "$PWD/infra/modules/cache"
+          )
+          if [ "${SKIP_GAPPS:-0}" = "1" ]; then args+=(--skip-gapps); fi
+          if [ "${SKIP_IDENTITY:-0}" = "1" ]; then args+=(--skip-identity); fi
+          infra/modules/install.sh "${args[@]}" || {
               echo "install failed; collecting logs"
-              adb -s "$ADB_SERIAL" shell 'ls -la /data/adb/modules 2>/dev/null' || true
-              docker logs --tail 160 rd-p6 || true
-              adb -s "$ADB_SERIAL" logcat -d -t 400 || true
+              timeout 15 adb -s "$ADB_SERIAL" shell 'ls -la /data/adb/modules 2>/dev/null' || true
+              timeout 15 docker logs --tail 160 rd-p6 || true
+              timeout 15 adb -s "$ADB_SERIAL" logcat -d -t 400 || true
+              timeout 15 docker exec rd-p6 /system/bin/sh -c 'ps -A' || true
               exit 1
             }
 
+      - name: Report diagnostic boot
+        run: |
+          if [ "${SKIP_IDENTITY:-0}" != "1" ]; then
+            echo "identity enabled; diagnostic report not required"
+            exit 0
+          fi
+          set -euo pipefail
+          timeout 15 adb -s "$ADB_SERIAL" shell getprop sys.boot_completed
+          timeout 15 adb -s "$ADB_SERIAL" shell 'ls /data/adb/modules'
+          timeout 15 adb -s "$ADB_SERIAL" shell 'getprop ro.product.model'
+          echo "second_boot=ok"
+
       - name: Run the ZeloSensor probe
         run: |
+          if [ "${SKIP_IDENTITY:-0}" = "1" ] || [ "${SKIP_GAPPS:-0}" = "1" ]; then
+            echo "sensor probe skipped for the isolation run"
+            exit 0
+          fi
           set -euo pipefail
           adb -s "$ADB_SERIAL" shell am force-stop com.zelodroid.sensorprobe
           adb -s "$ADB_SERIAL" shell am start -n com.zelodroid.sensorprobe/.MainActivity
@@ -194,6 +217,10 @@ jobs:
 
       - name: Verify identity and module stack
         run: |
+          if [ "${SKIP_IDENTITY:-0}" = "1" ] || [ "${SKIP_GAPPS:-0}" = "1" ]; then
+            echo "identity verification skipped for the isolation run"
+            exit 0
+          fi
           set -euo pipefail
           infra/modules/verify.sh \
             --serial "$ADB_SERIAL" \

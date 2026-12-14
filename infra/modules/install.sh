@@ -16,6 +16,7 @@ PROFILE=""
 CACHE="${HERE}/cache"
 DO_REBOOT=1
 SKIP_GAPPS=0
+SKIP_IDENTITY=0
 
 usage() {
   sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'
@@ -29,6 +30,7 @@ while [[ $# -gt 0 ]]; do
     --cache) CACHE="${2:?--cache needs a directory}"; shift 2 ;;
     --no-reboot) DO_REBOOT=0; shift ;;
     --skip-gapps) SKIP_GAPPS=1; shift ;;
+    --skip-identity) SKIP_IDENTITY=1; shift ;;
     -h|--help) usage; exit 0 ;;
     *) echo "unknown argument: $1" >&2; usage >&2; exit 2 ;;
   esac
@@ -49,10 +51,13 @@ wait_for_boot() {
   local i value
   adb kill-server >/dev/null 2>&1 || true
   adb start-server >/dev/null 2>&1 || true
-  for i in $(seq 1 120); do
+  for i in $(seq 1 60); do
     timeout 8 "${ADB[@]}" connect "$SERIAL" >/dev/null 2>&1 || true
-    value="$(shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)"
+    value="$(timeout 5 "${ADB[@]}" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)"
     [[ "$value" == "1" ]] && return 0
+    if (( i % 10 == 0 )); then
+      log "waiting for boot (${i}/60)"
+    fi
     sleep 3
   done
   die "device ${SERIAL} did not reach sys.boot_completed=1"
@@ -186,7 +191,7 @@ fi
 
 # The identity module is staged on the host and pushed after the module stack is
 # installed, so the first (clean) boot is never blocked by identity scripts.
-if [[ -n "$PROFILE" && -d "${PROFILE}/module" ]]; then
+if [[ "$SKIP_IDENTITY" == "0" && -n "$PROFILE" && -d "${PROFILE}/module" ]]; then
   log "push identity module"
   as_root "rm -rf /data/adb/modules/zelodroid_identity" >/dev/null 2>&1 || true
   as_root "mkdir -p /data/adb/modules/zelodroid_identity" >/dev/null
