@@ -1,0 +1,81 @@
+// Command agent runs the ZeloDroid worker agent: it enrolls with the control
+// plane over mutual TLS, reports health and capabilities, and dispatches
+// commands against the local Redroid runtime.
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"syscall"
+	"time"
+
+	"github.com/zelodroid/android-fleet-worker/internal/agent"
+)
+
+func main() {
+	if err := run(); err != nil {
+		fmt.Fprintln(os.Stderr, "fatal:", err)
+		os.Exit(1)
+	}
+}
+
+func run() error {
+	var (
+		controlPlane      = flag.String("control-plane", "https://127.0.0.1:8443", "control-plane worker mTLS listener (URL)")
+		enrollmentCode    = flag.String("enroll-code", "", "one-time enrollment code from the operator console")
+		stateDir          = flag.String("state-dir", defaultStateDir(), "directory for the enrolled certificate, key and CA")
+		endpoint          = flag.String("endpoint", "", "this worker's own reachable endpoint (empty = pull-only)")
+		caCert            = flag.String("ca-cert", "", "bootstrap CA certificate used to verify the control plane before first enrollment")
+		capabilities      = flag.String("capabilities", "", "path to a JSON object describing worker capabilities")
+		agentVersion      = flag.String("agent-version", "0.1.0", "agent version reported to the control plane")
+		heartbeatInterval = flag.Duration("heartbeat-interval", 30*time.Second, "heartbeat/poll interval")
+	)
+	flag.Parse()
+
+	capabilitiesMap, err := loadCapabilities(*capabilities)
+	if err != nil {
+		return err
+	}
+	cfg := agent.Config{
+		ControlPlaneURL:   *controlPlane,
+		EnrollmentCode:    *enrollmentCode,
+		StateDir:          *stateDir,
+		Endpoint:          *endpoint,
+		CACertFile:        *caCert,
+		Capabilities:      capabilitiesMap,
+		AgentVersion:      *agentVersion,
+		HeartbeatInterval: *heartbeatInterval,
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	return agent.New(cfg).Run(ctx)
+}
+
+func defaultStateDir() string {
+	if dir, err := os.UserConfigDir(); err == nil {
+		return filepath.Join(dir, "ZeloDroid", "worker-agent")
+	}
+	return ".zelodroid-agent"
+}
+
+func loadCapabilities(path string) (map[string]any, error) {
+	if path == "" {
+		return map[string]any{}, nil
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("read capabilities file: %w", err)
+	}
+	var value map[string]any
+	if err := json.Unmarshal(raw, &value); err != nil {
+		return nil, fmt.Errorf("capabilities must be a JSON object: %w", err)
+	}
+	return value, nil
+}

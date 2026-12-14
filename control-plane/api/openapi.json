@@ -1,0 +1,580 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "ZeloDroid control plane API",
+    "version": "0.1.0",
+    "description": "Local Go/chi control-plane REST surface (Coding Guide Phase 2/3). This document is hand-authored to mirror the live chi router in internal/httpapi/api.go because the codebase uses chi without OpenAPI annotations. Firebase supplies human identity; PostgreSQL supplies tenant membership, role, sessions, service accounts, licenses, devices, leases and the durable event log. The HTTP listener is loopback-only."
+  },
+  "servers": [{ "url": "http://127.0.0.1:8080" }],
+  "security": [],
+  "tags": [
+    { "name": "Health" },
+    { "name": "Auth" },
+    { "name": "Activation" },
+    { "name": "Licenses" },
+    { "name": "Devices" },
+    { "name": "Workers" },
+    { "name": "Backups" },
+    { "name": "Realtime" }
+  ],
+  "paths": {
+    "/health": {
+      "get": { "tags": ["Health"], "summary": "Liveness/schema readiness probe", "operationId": "health", "responses": {
+        "200": { "$ref": "#/components/responses/Health" },
+        "503": { "$ref": "#/components/responses/Error" }
+      } }
+    },
+    "/v1/health": {
+      "get": { "tags": ["Health"], "summary": "Versioned liveness/schema readiness probe", "operationId": "v1Health", "responses": {
+        "200": { "$ref": "#/components/responses/Health" },
+        "503": { "$ref": "#/components/responses/Error" }
+      } }
+    },
+    "/.well-known/jwks.json": {
+      "get": { "tags": ["Auth"], "summary": "Public RS256 key set used to verify access tokens", "operationId": "jwks", "responses": {
+        "200": { "$ref": "#/components/responses/Jwks" }
+      } }
+    },
+    "/v1/auth/jwks.json": {
+      "get": { "tags": ["Auth"], "summary": "Public RS256 key set (versioned alias)", "operationId": "v1Jwks", "responses": {
+        "200": { "$ref": "#/components/responses/Jwks" }
+      } }
+    },
+    "/owner/licenses/machines": {
+      "get": { "tags": ["Auth"], "summary": "Loopback owner machine-transfer dashboard (HTML)", "operationId": "ownerMachinesDashboard", "responses": { "200": { "$ref": "#/components/responses/Html" } } }
+    },
+    "/owner/licenses/machines.js": {
+      "get": { "tags": ["Auth"], "summary": "Owner machine-transfer dashboard script", "operationId": "ownerMachinesScript", "responses": { "200": { "$ref": "#/components/responses/Javascript" } } }
+    },
+    "/v1/auth/firebase/exchange": {
+      "post": { "tags": ["Auth"], "summary": "Exchange a verified Firebase ID token for a control-plane session", "operationId": "exchangeFirebase",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["id_token"], "properties": {
+          "id_token": { "type": "string", "description": "Firebase ID token verified against Google public certificates" },
+          "tenant_id": { "type": "string", "format": "uuid", "description": "Required when membership selection is ambiguous" },
+          "mfa_code": { "type": "string", "description": "Required TOTP code when administrator MFA is enabled and the actor is an admin" }
+        }, "additionalProperties": false } } } },
+        "responses": {
+          "200": { "description": "Session with short-lived access token and refresh token", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Session" } } } },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "429": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Error" }
+        } }
+    },
+    "/v1/auth/refresh": {
+      "post": { "tags": ["Auth"], "summary": "Rotate a refresh token (single-use; reuse revokes the family)", "operationId": "refresh",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["refresh_token"], "properties": { "refresh_token": { "type": "string" } }, "additionalProperties": false } } } },
+        "responses": {
+          "200": { "description": "New access + refresh token pair", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Session" } } } },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "429": { "$ref": "#/components/responses/Error" }
+        } }
+    },
+    "/v1/activation/challenge": {
+      "post": { "tags": ["Activation"], "summary": "Create a single-use five-minute activation challenge", "operationId": "activationChallenge", "responses": {
+        "201": { "description": "Fresh challenge", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Challenge" } } } },
+        "429": { "$ref": "#/components/responses/Error" }
+      } }
+    },
+    "/v1/activation/submit": {
+      "post": { "tags": ["Activation"], "summary": "Activate a license on a proven machine identity", "operationId": "activationSubmit",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ActivateInput" } } } },
+        "responses": {
+          "200": { "description": "Signed activation certificate and current license", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Activation" } } } },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "429": { "$ref": "#/components/responses/Error" }
+        } }
+    },
+    "/v1/activation/verify": {
+      "post": { "tags": ["Activation"], "summary": "Revalidate a stored certificate with fresh proof of key possession", "operationId": "activationVerify",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/VerifyInput" } } } },
+        "responses": {
+          "200": { "description": "Current license if certificate + proof + binding all match", "content": { "application/json": { "schema": { "type": "object", "required": ["license"], "properties": { "license": { "$ref": "#/components/schemas/License" } }, "additionalProperties": false } } } },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "429": { "$ref": "#/components/responses/Error" }
+        } }
+    },
+    "/v1/auth/me": {
+      "get": { "tags": ["Auth"], "summary": "Current authenticated principal (optionally validates the client activation)", "operationId": "authMe",
+        "parameters": [ { "$ref": "#/components/parameters/ActivationHeader" } ],
+        "security": [{ "bearerAuth": [] }],
+        "responses": {
+          "200": { "description": "Current user, role, scopes and kind", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Me" } } } },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" }
+        } }
+    },
+    "/v1/auth/logout": {
+      "post": { "tags": ["Auth"], "summary": "Revoke the access token and optionally its refresh family", "operationId": "logout",
+        "security": [{ "bearerAuth": [] }],
+        "requestBody": { "content": { "application/json": { "schema": { "type": "object", "properties": { "refresh_token": { "type": "string" } }, "additionalProperties": false } } } },
+        "responses": {
+          "204": { "description": "Session revoked" },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" }
+        } }
+    },
+    "/v1/auth/mfa/status": {
+      "get": { "tags": ["Auth"], "summary": "Current TOTP enrollment state for the administrator", "operationId": "mfaStatus", "security": [{ "bearerAuth": [] }],
+        "responses": {
+          "200": { "description": "MFA status", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/MFAStatus" } } } },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" }
+        } }
+    },
+    "/v1/auth/mfa/totp/setup": {
+      "post": { "tags": ["Auth"], "summary": "Issue a new unconfirmed TOTP secret", "operationId": "totpSetup", "security": [{ "bearerAuth": [] }],
+        "responses": {
+          "200": { "description": "One-time secret and otpauth URL", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TOTPSetup" } } } },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" }
+        } }
+    },
+    "/v1/auth/mfa/totp/confirm": {
+      "post": { "tags": ["Auth"], "summary": "Confirm a TOTP code and activate the factor", "operationId": "totpConfirm", "security": [{ "bearerAuth": [] }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TOTPCodeInput" } } } },
+        "responses": {
+          "200": { "description": "Factor activated", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/MFAStatus" } } } },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" }
+        } }
+    },
+    "/v1/auth/mfa/totp/disable": {
+      "post": { "tags": ["Auth"], "summary": "Verify the current TOTP code and disable the factor", "operationId": "totpDisable", "security": [{ "bearerAuth": [] }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TOTPCodeInput" } } } },
+        "responses": {
+          "200": { "description": "Factor disabled", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/MFAStatus" } } } },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" }
+        } }
+    },
+    "/v1/auth/service-accounts": {
+      "post": { "tags": ["Auth"], "summary": "Create a service account with a one-time key", "operationId": "createServiceAccount", "security": [{ "bearerAuth": [] }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CreateServiceAccountInput" } } } },
+        "responses": {
+          "201": { "description": "Created account + one-time key + key metadata", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CreatedServiceAccount" } } } },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Error" }
+        } },
+      "get": { "tags": ["Auth"], "summary": "List tenant service accounts", "operationId": "listServiceAccounts", "security": [{ "bearerAuth": [] }],
+        "responses": {
+          "200": { "description": "Service accounts", "content": { "application/json": { "schema": { "type": "object", "required": ["service_accounts"], "properties": { "service_accounts": { "type": "array", "items": { "$ref": "#/components/schemas/ServiceAccount" } } }, "additionalProperties": false } } } },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" }
+        } }
+    },
+    "/v1/auth/service-accounts/{id}/rotate": {
+      "post": { "tags": ["Auth"], "summary": "Rotate a service-account key (24-hour grace on the old key)", "operationId": "rotateServiceAccount", "security": [{ "bearerAuth": [] }],
+        "parameters": [ { "$ref": "#/components/parameters/IdPath" } ],
+        "responses": {
+          "200": { "description": "Rotated account + one-time key + key metadata", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CreatedServiceAccount" } } } },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" }
+        } }
+    },
+    "/v1/auth/service-accounts/{id}": {
+      "delete": { "tags": ["Auth"], "summary": "Revoke a service account and every key immediately", "operationId": "revokeServiceAccount", "security": [{ "bearerAuth": [] }],
+        "parameters": [ { "$ref": "#/components/parameters/IdPath" } ],
+        "responses": {
+          "200": { "description": "Revoked account", "content": { "application/json": { "schema": { "type": "object", "required": ["service_account", "revoked"], "properties": { "service_account": { "$ref": "#/components/schemas/ServiceAccount" }, "revoked": { "type": "boolean" } }, "additionalProperties": false } } } },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" }
+        } }
+    },
+    "/v1/licenses": {
+      "post": { "tags": ["Licenses"], "summary": "Issue a staging client/admin license with a one-time activation key", "operationId": "issueLicense", "security": [{ "bearerAuth": [] }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/IssueInput" } } } },
+        "responses": {
+          "201": { "description": "License metadata + one-time key", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Issued" } } } },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" }
+        } }
+    },
+    "/v1/licenses/{id}": {
+      "get": { "tags": ["Licenses"], "summary": "Get one tenant-scoped license (no key or digest)", "operationId": "getLicense", "security": [{ "bearerAuth": [] }],
+        "parameters": [ { "$ref": "#/components/parameters/IdPath" } ],
+        "responses": {
+          "200": { "description": "License metadata", "content": { "application/json": { "schema": { "type": "object", "required": ["license"], "properties": { "license": { "$ref": "#/components/schemas/License" } }, "additionalProperties": false } } } },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" }
+        } }
+    },
+    "/v1/licenses/{id}/suspend": {
+      "post": { "tags": ["Licenses"], "summary": "Suspend a license (revision-checked)", "operationId": "suspendLicense", "security": [{ "bearerAuth": [] }],
+        "parameters": [ { "$ref": "#/components/parameters/IdPath" } ],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/StatusInput" } } } },
+        "responses": {
+          "200": { "description": "Updated license", "content": { "application/json": { "schema": { "type": "object", "required": ["license"], "properties": { "license": { "$ref": "#/components/schemas/License" } }, "additionalProperties": false } } } },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Error" }
+        } }
+    },
+    "/v1/licenses/{id}/revoke": {
+      "post": { "tags": ["Licenses"], "summary": "Revoke a license (terminal)", "operationId": "revokeLicense", "security": [{ "bearerAuth": [] }],
+        "parameters": [ { "$ref": "#/components/parameters/IdPath" } ],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/StatusInput" } } } },
+        "responses": {
+          "200": { "description": "Revoked license", "content": { "application/json": { "schema": { "type": "object", "required": ["license"], "properties": { "license": { "$ref": "#/components/schemas/License" } }, "additionalProperties": false } } } },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Error" }
+        } }
+    },
+    "/v1/licenses/{id}/machine-transfer": {
+      "post": { "tags": ["Licenses"], "summary": "Owner-approved machine replacement (one lifetime transfer)", "operationId": "machineTransfer", "security": [{ "bearerAuth": [] }],
+        "parameters": [ { "$ref": "#/components/parameters/IdPath" } ],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TransferInput" } } } },
+        "responses": {
+          "200": { "description": "Updated machine assignment", "content": { "application/json": { "schema": { "type": "object", "required": ["license"], "properties": { "license": { "$ref": "#/components/schemas/License" } }, "additionalProperties": false } } } },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Error" }
+        } }
+    },
+    "/v1/devices": {
+      "get": { "tags": ["Devices"], "summary": "List tenant devices (Android profiles)", "operationId": "listDevices", "security": [{ "bearerAuth": [] }],
+        "parameters": [
+          { "name": "state", "in": "query", "schema": { "type": "string", "enum": ["provisioning", "stopped", "starting", "running", "stopping", "failed", "destroyed"] } },
+          { "name": "limit", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 200, "default": 100 } },
+          { "$ref": "#/components/parameters/ActivationHeader" }
+        ],
+        "responses": {
+          "200": { "description": "Devices", "content": { "application/json": { "schema": { "type": "object", "required": ["devices"], "properties": { "devices": { "type": "array", "items": { "$ref": "#/components/schemas/Device" } } }, "additionalProperties": false } } } },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" }
+        } },
+      "post": { "tags": ["Devices"], "summary": "Create a stopped device", "operationId": "createDevice", "security": [{ "bearerAuth": [] }],
+        "parameters": [ { "$ref": "#/components/parameters/ActivationHeader" } ],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CreateDeviceInput" } } } },
+        "responses": {
+          "201": { "description": "Created device", "content": { "application/json": { "schema": { "type": "object", "required": ["device"], "properties": { "device": { "$ref": "#/components/schemas/Device" } }, "additionalProperties": false } } } },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Error" }
+        } }
+    },
+    "/v1/devices/{id}": {
+      "get": { "tags": ["Devices"], "summary": "Get one tenant-owned device", "operationId": "getDevice", "security": [{ "bearerAuth": [] }],
+        "parameters": [ { "$ref": "#/components/parameters/IdPath" }, { "$ref": "#/components/parameters/ActivationHeader" } ],
+        "responses": {
+          "200": { "description": "Device", "content": { "application/json": { "schema": { "type": "object", "required": ["device"], "properties": { "device": { "$ref": "#/components/schemas/Device" } }, "additionalProperties": false } } } },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" }
+        } },
+      "delete": { "tags": ["Devices"], "summary": "Destroy a stopped or failed device", "operationId": "destroyDevice", "security": [{ "bearerAuth": [] }],
+        "parameters": [ { "$ref": "#/components/parameters/IdPath" }, { "$ref": "#/components/parameters/ActivationHeader" } ],
+        "responses": {
+          "200": { "description": "Destroyed device", "content": { "application/json": { "schema": { "type": "object", "required": ["device", "destroyed"], "properties": { "device": { "$ref": "#/components/schemas/Device" }, "destroyed": { "type": "boolean" } }, "additionalProperties": false } } } },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Error" }
+        } }
+    },
+    "/v1/devices/{id}/state": {
+      "get": { "tags": ["Devices"], "summary": "Lightweight device state snapshot", "operationId": "getDeviceState", "security": [{ "bearerAuth": [] }],
+        "parameters": [ { "$ref": "#/components/parameters/IdPath" }, { "$ref": "#/components/parameters/ActivationHeader" } ],
+        "responses": {
+          "200": { "description": "State snapshot", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DeviceState" } } } },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" }
+        } }
+    },
+    "/v1/devices/{id}/start": {
+      "post": { "tags": ["Devices"], "summary": "Start a device (acquires an exclusive worker lease)", "operationId": "startDevice", "security": [{ "bearerAuth": [] }],
+        "parameters": [ { "$ref": "#/components/parameters/IdPath" }, { "$ref": "#/components/parameters/ActivationHeader" } ],
+        "responses": {
+          "200": { "description": "Running device + lease", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/StartResult" } } } },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Error" }
+        } }
+    },
+    "/v1/devices/{id}/stop": {
+      "post": { "tags": ["Devices"], "summary": "Stop a device (releases its lease)", "operationId": "stopDevice", "security": [{ "bearerAuth": [] }],
+        "parameters": [ { "$ref": "#/components/parameters/IdPath" }, { "$ref": "#/components/parameters/ActivationHeader" } ],
+        "responses": {
+          "200": { "description": "Stopped device", "content": { "application/json": { "schema": { "type": "object", "required": ["device"], "properties": { "device": { "$ref": "#/components/schemas/Device" } }, "additionalProperties": false } } } },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Error" }
+        } }
+    },
+    "/v1/devices/{id}/restart": {
+      "post": { "tags": ["Devices"], "summary": "Restart a device (replaces the lease)", "operationId": "restartDevice", "security": [{ "bearerAuth": [] }],
+        "parameters": [ { "$ref": "#/components/parameters/IdPath" }, { "$ref": "#/components/parameters/ActivationHeader" } ],
+        "responses": {
+          "200": { "description": "Running device + replacement lease", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/StartResult" } } } },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Error" }
+        } }
+    },
+    "/v1/devices/{id}/observability": {
+      "get": { "tags": ["Devices"], "summary": "Truthful telemetry/log/backup availability and active session for one device", "operationId": "getDeviceObservability", "security": [{ "bearerAuth": [] }],
+        "parameters": [ { "$ref": "#/components/parameters/IdPath" }, { "$ref": "#/components/parameters/ActivationHeader" } ],
+        "responses": {
+          "200": { "description": "Observability snapshot", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Observability" } } } },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" }
+        } }
+    },
+    "/v1/health/workers": {
+      "get": { "tags": ["Devices"], "summary": "Global worker inventory aggregate", "operationId": "healthWorkers", "security": [{ "bearerAuth": [] }],
+        "parameters": [ { "$ref": "#/components/parameters/ActivationHeader" } ],
+        "responses": {
+          "200": { "description": "Worker health aggregate", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/WorkerHealth" } } } },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" }
+        } }
+    },
+    "/v1/health/devices": {
+      "get": { "tags": ["Devices"], "summary": "Tenant-scoped device health aggregate", "operationId": "healthDevices", "security": [{ "bearerAuth": [] }],
+        "parameters": [ { "$ref": "#/components/parameters/ActivationHeader" } ],
+        "responses": {
+          "200": { "description": "Device health aggregate", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DeviceHealth" } } } },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" }
+        } }
+    },
+    "/v1/events/stream": {
+      "get": { "tags": ["Realtime"], "summary": "Durable tenant event stream (WebSocket; replays by sequence number)", "operationId": "eventStream", "security": [{ "bearerAuth": [] }],
+        "parameters": [
+          { "name": "since", "in": "query", "schema": { "type": "integer", "minimum": 0 }, "description": "Replay sequences strictly greater than this value. Omitted starts at the current tail; 0 requests full replay." },
+          { "name": "Last-Event-ID", "in": "header", "schema": { "type": "integer", "minimum": 0 } },
+          { "$ref": "#/components/parameters/ActivationHeader" }
+        ],
+        "responses": {
+          "101": { "description": "WebSocket upgrade. Server sends JSON events ({seq, type, payload, created_at}); authorization lapses close with 1008." },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" }
+        } }
+    },
+    "/v1/workers/enrollments": {
+      "get": { "tags": ["Workers"], "summary": "List worker enrollment codes and their consumption state", "operationId": "listWorkerEnrollments", "security": [{ "bearerAuth": [] }],
+        "parameters": [ { "name": "limit", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 200, "default": 100 } } ],
+        "responses": {
+          "200": { "description": "Enrollments", "content": { "application/json": { "schema": { "type": "object", "required": ["enrollments"], "properties": { "enrollments": { "type": "array", "items": { "$ref": "#/components/schemas/WorkerEnrollment" } } }, "additionalProperties": false } } } },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" }
+        } },
+      "post": { "tags": ["Workers"], "summary": "Create a one-time worker enrollment code", "operationId": "createWorkerEnrollment", "security": [{ "bearerAuth": [] }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CreateWorkerEnrollmentInput" } } } },
+        "responses": {
+          "201": { "description": "Enrollment + one-time code", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/IssuedEnrollment" } } } },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" }
+        } }
+    },
+    "/v1/devices/{id}/backups": {
+      "get": { "tags": ["Backups"], "summary": "List a device's backups", "operationId": "listBackups", "security": [{ "bearerAuth": [] }],
+        "parameters": [ { "$ref": "#/components/parameters/IdPath" }, { "$ref": "#/components/parameters/ActivationHeader" }, { "name": "limit", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 200, "default": 100 } } ],
+        "responses": {
+          "200": { "description": "Backups", "content": { "application/json": { "schema": { "type": "object", "required": ["backups"], "properties": { "backups": { "type": "array", "items": { "$ref": "#/components/schemas/Backup" } } }, "additionalProperties": false } } } },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" }
+        } },
+      "post": { "tags": ["Backups"], "summary": "Trigger a backup of a running device", "operationId": "createBackup", "security": [{ "bearerAuth": [] }],
+        "parameters": [ { "$ref": "#/components/parameters/IdPath" }, { "$ref": "#/components/parameters/ActivationHeader" } ],
+        "responses": {
+          "201": { "description": "Backup job running", "content": { "application/json": { "schema": { "type": "object", "required": ["backup"], "properties": { "backup": { "$ref": "#/components/schemas/Backup" } }, "additionalProperties": false } } } },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Error" }
+        } }
+    },
+    "/v1/devices/{id}/backups/{backup_id}/restore": {
+      "post": { "tags": ["Backups"], "summary": "Restore a completed backup onto the device's worker", "operationId": "restoreBackup", "security": [{ "bearerAuth": [] }],
+        "parameters": [ { "$ref": "#/components/parameters/IdPath" }, { "$ref": "#/components/parameters/BackupIdPath" }, { "$ref": "#/components/parameters/ActivationHeader" } ],
+        "responses": {
+          "201": { "description": "Restore running", "content": { "application/json": { "schema": { "type": "object", "required": ["restore"], "properties": { "restore": { "$ref": "#/components/schemas/Restore" } }, "additionalProperties": false } } } },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Error" }
+        } }
+    },
+    "/v1/devices/{id}/restores": {
+      "get": { "tags": ["Backups"], "summary": "List a device's restore operations", "operationId": "listRestores", "security": [{ "bearerAuth": [] }],
+        "parameters": [ { "$ref": "#/components/parameters/IdPath" }, { "$ref": "#/components/parameters/ActivationHeader" }, { "name": "limit", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 200, "default": 100 } } ],
+        "responses": {
+          "200": { "description": "Restores", "content": { "application/json": { "schema": { "type": "object", "required": ["restores"], "properties": { "restores": { "type": "array", "items": { "$ref": "#/components/schemas/Restore" } } }, "additionalProperties": false } } } },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" }
+        } }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": { "type": "http", "scheme": "bearer", "bearerFormat": "JWT", "description": "Control-plane access JWT (RS256, iss=fleet-auth, aud=fleet-api) or a fleet_sa_ API key." }
+    },
+    "parameters": {
+      "IdPath": { "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+      "BackupIdPath": { "name": "backup_id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+      "ActivationHeader": { "name": "X-ZeloDroid-Activation", "in": "header", "schema": { "type": "string" }, "description": "Signed client activation certificate required on human runtime requests; server matches tenant/customer/current license revision and machine binding." }
+    },
+    "schemas": {
+      "Error": { "type": "object", "required": ["error"], "properties": { "error": { "type": "object", "required": ["code", "message", "request_id"], "properties": {
+        "code": { "type": "string" }, "message": { "type": "string" }, "request_id": { "type": "string" }
+      } } }, "additionalProperties": false },
+      "User": { "type": "object", "required": ["id", "firebase_uid", "email", "display_name", "created_at"], "properties": {
+        "id": { "type": "string", "format": "uuid" }, "firebase_uid": { "type": "string" }, "email": { "type": "string" },
+        "display_name": { "type": "string" }, "created_at": { "type": "string", "format": "date-time" }
+      }, "additionalProperties": false },
+      "Session": { "type": "object", "required": ["access_token", "refresh_token", "token_type", "expires_in", "tenant_id", "role", "scopes", "user"], "properties": {
+        "access_token": { "type": "string" }, "refresh_token": { "type": "string" }, "token_type": { "type": "string" },
+        "expires_in": { "type": "integer" }, "tenant_id": { "type": "string", "format": "uuid" }, "role": { "type": "string" },
+        "scopes": { "type": "array", "items": { "type": "string" } }, "user": { "$ref": "#/components/schemas/User" }
+      }, "additionalProperties": false },
+      "Me": { "type": "object", "required": ["user", "tenant_id", "role", "scopes", "kind"], "properties": {
+        "user": { "$ref": "#/components/schemas/User" }, "tenant_id": { "type": "string", "format": "uuid" }, "role": { "type": "string" },
+        "scopes": { "type": "array", "items": { "type": "string" } }, "kind": { "type": "string" }
+      }, "additionalProperties": false },
+      "Challenge": { "type": "object", "required": ["challenge_id", "expires_at"], "properties": { "challenge_id": { "type": "string", "format": "uuid" }, "expires_at": { "type": "string", "format": "date-time" } }, "additionalProperties": false },
+      "MachineProof": { "type": "object", "required": ["challenge_id", "machine_public_key", "signature"], "properties": {
+        "challenge_id": { "type": "string", "format": "uuid" }, "machine_public_key": { "type": "string", "description": "unpadded base64url uncompressed SEC1 P-256 point (65 bytes)" }, "signature": { "type": "string", "description": "unpadded base64url ASN.1 DER ECDSA-SHA256 signature" }
+      }, "additionalProperties": false },
+      "ActivateInput": { "allOf": [ { "$ref": "#/components/schemas/MachineProof" }, { "type": "object", "required": ["key", "product"], "properties": {
+        "key": { "type": "string", "description": "one-time 256-bit activation key" }, "product": { "type": "string", "enum": ["zelodroid-client", "zelodroid-admin"] },
+        "client_version": { "type": "string", "description": "required when ZELODROID_ACTIVATION_VERSIONS is configured" }
+      }, "additionalProperties": false } ] },
+      "VerifyInput": { "allOf": [ { "$ref": "#/components/schemas/MachineProof" }, { "type": "object", "required": ["certificate", "product"], "properties": {
+        "certificate": { "type": "string" }, "product": { "type": "string", "enum": ["zelodroid-client", "zelodroid-admin"] }, "client_version": { "type": "string" }
+      }, "additionalProperties": false } ] },
+      "License": { "type": "object", "required": ["id", "tenant_id", "customer_firebase_uid", "product", "environment", "status", "revision", "expires_at", "limits", "source", "created_at", "updated_at", "machine_transferred"], "properties": {
+        "id": { "type": "string", "format": "uuid" }, "tenant_id": { "type": "string", "format": "uuid" }, "customer_firebase_uid": { "type": "string" },
+        "product": { "type": "string", "enum": ["zelodroid-client", "zelodroid-admin"] }, "environment": { "type": "string", "enum": ["staging", "production"] },
+        "status": { "type": "string", "enum": ["issued", "suspended", "revoked"] }, "revision": { "type": "integer" }, "expires_at": { "type": "string", "format": "date-time" },
+        "limits": { "type": "object", "additionalProperties": true }, "key_id": { "type": "string" }, "source": { "type": "string", "enum": ["local-issuer", "control-plane"] },
+        "revoked_at": { "type": "string", "format": "date-time" }, "created_at": { "type": "string", "format": "date-time" }, "updated_at": { "type": "string", "format": "date-time" },
+        "signed_grant": { "type": "string" }, "machine_id": { "type": "string" }, "machine_binding_id": { "type": "string", "format": "uuid" }, "machine_transferred": { "type": "boolean" }
+      }, "additionalProperties": false },
+      "Activation": { "type": "object", "required": ["license", "certificate"], "properties": { "license": { "$ref": "#/components/schemas/License" }, "certificate": { "type": "string" } }, "additionalProperties": false },
+      "IssueInput": { "type": "object", "required": ["customer_firebase_uid", "product", "environment", "expires_at", "limits", "reason", "machine_public_key"], "properties": {
+        "customer_firebase_uid": { "type": "string" }, "product": { "type": "string", "enum": ["zelodroid-client", "zelodroid-admin"] }, "environment": { "type": "string", "enum": ["staging", "production"] },
+        "expires_at": { "type": "string", "format": "date-time" }, "limits": { "type": "object", "additionalProperties": true }, "reason": { "type": "string", "minLength": 10, "maxLength": 500 },
+        "machine_public_key": { "type": "string" }
+      }, "additionalProperties": false },
+      "Issued": { "type": "object", "required": ["license", "key"], "properties": { "license": { "$ref": "#/components/schemas/License" }, "key": { "type": "string", "description": "one-time activation key" } }, "additionalProperties": false },
+      "StatusInput": { "type": "object", "required": ["expected_revision", "reason"], "properties": { "expected_revision": { "type": "integer" }, "reason": { "type": "string", "minLength": 10, "maxLength": 500 } }, "additionalProperties": false },
+      "TransferInput": { "allOf": [ { "$ref": "#/components/schemas/StatusInput" }, { "type": "object", "required": ["machine_public_key"], "properties": { "machine_public_key": { "type": "string" } }, "additionalProperties": false } ] },
+      "Device": { "type": "object", "required": ["id", "tenant_id", "name", "state", "execution_backend", "identity", "created_at", "updated_at"], "properties": {
+        "id": { "type": "string", "format": "uuid" }, "tenant_id": { "type": "string", "format": "uuid" }, "name": { "type": "string" }, "state": { "type": "string", "enum": ["provisioning", "stopped", "starting", "running", "stopping", "failed", "destroyed"] },
+        "android_version": { "type": "integer" }, "execution_backend": { "type": "string", "enum": ["redroid-arm", "docker-android"] }, "identity": { "type": "object", "additionalProperties": true },
+        "created_at": { "type": "string", "format": "date-time" }, "updated_at": { "type": "string", "format": "date-time" }, "destroyed_at": { "type": "string", "format": "date-time" }
+      }, "additionalProperties": false },
+      "CreateDeviceInput": { "type": "object", "required": ["name"], "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 }, "android_version": { "type": "integer", "minimum": 8, "maximum": 16 },
+        "execution_backend": { "type": "string", "enum": ["redroid-arm", "docker-android"] }, "identity": { "type": "object", "additionalProperties": true }
+      }, "additionalProperties": false },
+      "Lease": { "type": "object", "required": ["id", "state", "starts_at", "expires_at"], "properties": {
+        "id": { "type": "string", "format": "uuid" }, "worker_id": { "type": "string", "format": "uuid" }, "state": { "type": "string" },
+        "starts_at": { "type": "string", "format": "date-time" }, "expires_at": { "type": "string", "format": "date-time" }
+      }, "additionalProperties": true },
+      "StartResult": { "type": "object", "required": ["device", "lease"], "properties": { "device": { "$ref": "#/components/schemas/Device" }, "lease": { "$ref": "#/components/schemas/Lease" } }, "additionalProperties": false },
+      "DeviceState": { "type": "object", "required": ["device_id", "state", "updated_at"], "properties": {
+        "device_id": { "type": "string", "format": "uuid" }, "state": { "type": "string" }, "updated_at": { "type": "string", "format": "date-time" }, "destroyed_at": { "type": "string", "format": "date-time" }
+      }, "additionalProperties": false },
+      "DeviceHealth": { "type": "object", "required": ["status", "total", "states"], "properties": { "status": { "type": "string", "enum": ["ok", "degraded"] }, "total": { "type": "integer" }, "states": { "type": "object", "additionalProperties": { "type": "integer" } } }, "additionalProperties": false },
+      "WorkerHealth": { "type": "object", "required": ["status", "total", "online", "draining", "offline", "disabled", "capacity_profiles", "active_profiles"], "properties": {
+        "status": { "type": "string", "enum": ["ok", "degraded"] }, "total": { "type": "integer" }, "online": { "type": "integer" }, "draining": { "type": "integer" },
+        "offline": { "type": "integer" }, "disabled": { "type": "integer" }, "capacity_profiles": { "type": "integer" }, "active_profiles": { "type": "integer" }
+      }, "additionalProperties": false },
+      "MFAStatus": { "type": "object", "required": ["totp_enabled"], "properties": { "totp_enabled": { "type": "boolean" } }, "additionalProperties": false },
+      "TOTPSetup": { "type": "object", "required": ["secret", "otpauth_url"], "properties": { "secret": { "type": "string" }, "otpauth_url": { "type": "string" } }, "additionalProperties": false },
+      "TOTPCodeInput": { "type": "object", "required": ["code"], "properties": { "code": { "type": "string" } }, "additionalProperties": false },
+      "Availability": { "type": "object", "required": ["available", "reason"], "properties": { "available": { "type": "boolean" }, "reason": { "type": "string" } }, "additionalProperties": false },
+      "Observability": { "type": "object", "required": ["device_id", "telemetry", "logs", "backup"], "properties": {
+        "device_id": { "type": "string", "format": "uuid" }, "lease": { "$ref": "#/components/schemas/Lease" },
+        "telemetry": { "$ref": "#/components/schemas/Availability" }, "logs": { "$ref": "#/components/schemas/Availability" }, "backup": { "$ref": "#/components/schemas/Availability" }
+      }, "additionalProperties": false },
+      "Event": { "type": "object", "required": ["seq", "type", "payload", "created_at"], "properties": { "seq": { "type": "integer" }, "type": { "type": "string" }, "payload": { "type": "object", "additionalProperties": true }, "created_at": { "type": "string", "format": "date-time" } }, "additionalProperties": false },
+      "ServiceAccount": { "type": "object", "required": ["id", "tenant_id", "name", "description", "scopes", "status", "rate_limit_per_minute", "created_at", "updated_at"], "properties": {
+        "id": { "type": "string", "format": "uuid" }, "tenant_id": { "type": "string", "format": "uuid" }, "name": { "type": "string" }, "description": { "type": "string" },
+        "scopes": { "type": "array", "items": { "type": "string" } }, "status": { "type": "string" }, "rate_limit_per_minute": { "type": "integer" }, "created_by": { "type": "string", "format": "uuid" },
+        "created_at": { "type": "string", "format": "date-time" }, "updated_at": { "type": "string", "format": "date-time" }, "last_used_at": { "type": "string", "format": "date-time" }
+      }, "additionalProperties": false },
+      "ServiceAccountKey": { "type": "object", "required": ["id", "service_account_id", "created_at", "expires_at"], "properties": {
+        "id": { "type": "string", "format": "uuid" }, "service_account_id": { "type": "string", "format": "uuid" }, "created_at": { "type": "string", "format": "date-time" },
+        "expires_at": { "type": "string", "format": "date-time" }, "grace_until": { "type": "string", "format": "date-time" }, "revoked_at": { "type": "string", "format": "date-time" }, "last_used_at": { "type": "string", "format": "date-time" }
+      }, "additionalProperties": false },
+      "CreateServiceAccountInput": { "type": "object", "required": ["name", "scopes"], "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 }, "description": { "type": "string", "maxLength": 500 }, "scopes": { "type": "array", "items": { "type": "string" } },
+        "rate_limit_per_minute": { "type": "integer", "minimum": 1, "maximum": 100000 }
+      }, "additionalProperties": false },
+      "CreatedServiceAccount": { "type": "object", "required": ["service_account", "key", "key_metadata"], "properties": {
+        "service_account": { "$ref": "#/components/schemas/ServiceAccount" }, "key": { "type": "string", "description": "one-time plaintext key" }, "key_metadata": { "$ref": "#/components/schemas/ServiceAccountKey" }
+      }, "additionalProperties": false },
+      "WorkerEnrollment": { "type": "object", "required": ["id", "name", "capacity_profiles", "expires_at", "created_at"], "properties": {
+        "id": { "type": "string", "format": "uuid" }, "name": { "type": "string" }, "capacity_profiles": { "type": "integer" },
+        "expires_at": { "type": "string", "format": "date-time" }, "used_at": { "type": "string", "format": "date-time" },
+        "worker_id": { "type": "string", "format": "uuid" }, "created_at": { "type": "string", "format": "date-time" }
+      }, "additionalProperties": false },
+      "CreateWorkerEnrollmentInput": { "type": "object", "required": ["name"], "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 }, "capacity_profiles": { "type": "integer", "minimum": 0, "maximum": 100000 }
+      }, "additionalProperties": false },
+      "IssuedEnrollment": { "type": "object", "required": ["enrollment", "enrollment_code"], "properties": {
+        "enrollment": { "$ref": "#/components/schemas/WorkerEnrollment" }, "enrollment_code": { "type": "string", "description": "one-time plaintext enrollment code" }
+      }, "additionalProperties": false },
+      "Backup": { "type": "object", "required": ["id", "tenant_id", "profile_id", "state", "marker", "size_bytes", "created_at"], "properties": {
+        "id": { "type": "string", "format": "uuid" }, "tenant_id": { "type": "string", "format": "uuid" }, "profile_id": { "type": "string", "format": "uuid" },
+        "worker_id": { "type": "string", "format": "uuid" }, "state": { "type": "string", "enum": ["pending", "running", "completed", "failed"] },
+        "marker": { "type": "string" }, "storage_ref": { "type": "string" }, "size_bytes": { "type": "integer" },
+        "created_at": { "type": "string", "format": "date-time" }, "completed_at": { "type": "string", "format": "date-time" }
+      }, "additionalProperties": false },
+      "Restore": { "type": "object", "required": ["id", "tenant_id", "profile_id", "backup_id", "state", "marker", "created_at"], "properties": {
+        "id": { "type": "string", "format": "uuid" }, "tenant_id": { "type": "string", "format": "uuid" }, "profile_id": { "type": "string", "format": "uuid" },
+        "backup_id": { "type": "string", "format": "uuid" }, "worker_id": { "type": "string", "format": "uuid" },
+        "state": { "type": "string", "enum": ["pending", "running", "completed", "failed"] }, "marker": { "type": "string" },
+        "created_at": { "type": "string", "format": "date-time" }, "completed_at": { "type": "string", "format": "date-time" }
+      }, "additionalProperties": false }
+    },
+    "responses": {
+      "Error": { "description": "Error envelope", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+      "Health": { "description": "Health + schema version", "content": { "application/json": { "schema": { "type": "object", "required": ["status", "version", "commit", "uptime_seconds", "time", "database"], "properties": {
+        "status": { "type": "string" }, "version": { "type": "string" }, "commit": { "type": "string" }, "uptime_seconds": { "type": "integer" }, "time": { "type": "string", "format": "date-time" },
+        "database": { "type": "object", "required": ["status"], "properties": { "status": { "type": "string" }, "schema_version": { "type": "integer" } }, "additionalProperties": false }
+      }, "additionalProperties": false } } } },
+      "Jwks": { "description": "RS256 public key set", "content": { "application/json": { "schema": { "type": "object", "required": ["keys"], "properties": { "keys": { "type": "array", "items": { "type": "object", "additionalProperties": true } } }, "additionalProperties": false } } } },
+      "Html": { "description": "HTML document", "content": { "text/html": { "schema": { "type": "string" } } } },
+      "Javascript": { "description": "JavaScript asset", "content": { "application/javascript": { "schema": { "type": "string" } } } }
+    }
+  }
+}

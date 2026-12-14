@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ZeloDroid — Machine approvals</title>
+  <script src="/owner/licenses/machines.js" defer></script>
+</head>
+<body>
+  <main>
+    <h1>Machine replacement approvals</h1>
+    <p>Local staging control plane. Approval immediately invalidates the old binding and uses the license’s one permitted replacement.</p>
+    <form id="lookup" autocomplete="off">
+      <p><label>Local owner access token <input id="token" type="password" required></label></p>
+      <p><label>License ID <input id="license-id" required></label></p>
+      <button>Look up license</button>
+    </form>
+    <pre id="license"></pre>
+    <form id="transfer" hidden autocomplete="off">
+      <p><label>Replacement P-256 public key <input id="public-key" minlength="87" maxlength="87" required></label></p>
+      <p><label>Approval reason <textarea id="reason" minlength="10" maxlength="500" required></textarea></label></p>
+      <button>Approve replacement</button>
+    </form>
+    <p id="status" role="status"></p>
+  </main>
+</body>
+</html>
