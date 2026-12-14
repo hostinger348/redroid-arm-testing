@@ -1,0 +1,20 @@
+# T-041 — base compose template for network-isolated phone containers.
+# Each profile's container starts with NET_ADMIN (so the in-container iptables
+# ruleset can be applied) but NO default bridge: the only interface is the veth
+# pair endpoint, added by network/veth-pair.sh after start.
+services:
+  phone-base:
+    image: redroid/redroid:14.0.0-latest # pinned per-version in redroid-14.yml
+    cap_add:
+      - NET_ADMIN
+      - SYS_ADMIN # binderfs access inside the container
+    security_opt:
+      - no-new-privileges:true
+    network_mode: none
+    devices:
+      - /dev/binderfs:/dev/binderfs
+    volumes:
+      - "/var/lib/fleet/profiles/${PROFILE_ID}:/data"
+    restart: "no"
+    # No ports are published: ADB flows over a unix socket, Appium/mjpeg ports
+    # are reserved dynamically and bound to the per-profile gateway only.

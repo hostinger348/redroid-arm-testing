@@ -1,0 +1,15 @@
+# T-036 — Redroid 12 image pool (see redroid-11.yml for digest-pinning).
+services:
+  redroid-12:
+    image: redroid/redroid:12.0.0-latest
+    cap_add:
+      - NET_ADMIN
+      - SYS_ADMIN
+    security_opt:
+      - no-new-privileges:true
+    network_mode: none
+    devices:
+      - /dev/binderfs:/dev/binderfs
+    command:
+      - androidboot.redroid_gpu_mode=guest
+    restart: "no"

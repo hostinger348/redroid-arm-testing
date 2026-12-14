@@ -1,0 +1,33 @@
+# systemd unit for the ZeloDroid worker agent (T-025 / T-066).
+# Install at /etc/systemd/system/zelodroid-worker-agent.service, then:
+#   systemctl daemon-reload && systemctl enable --now zelodroid-worker-agent
+[Unit]
+Description=ZeloDroid worker agent
+After=network-online.target docker.service
+Wants=network-online.target
+Requires=docker.service
+
+[Service]
+Type=simple
+User=zelodroid
+Group=zelodroid
+# Enrollment code is consumed once on first boot; afterwards the agent loads its
+# stored identity from StateDirectory and reports health/commands over mTLS.
+EnvironmentFile=-/etc/zelodroid/worker-agent.env
+ExecStart=/opt/zelodroid/bin/android-fleet-worker-agent \
+  --control-plane https://control-plane.internal:8443 \
+  --ca-cert /etc/zelodroid/worker-agent/ca.crt \
+  --state-dir /var/lib/zelodroid/worker-agent \
+  --heartbeat-interval 30s
+StateDirectory=zelodroid/worker-agent
+Restart=on-failure
+RestartSec=5
+# Fail closed: never let this process outlive its cgroup's network restrictions.
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/zelodroid/worker-agent /var/lib/fleet
+
+[Install]
+WantedBy=multi-user.target

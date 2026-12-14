@@ -1,0 +1,20 @@
+# T-035 — Redroid 11 image pool.
+# Pin the image digest after the first pull:
+#   docker pull redroid/redroid:11.0.0-latest
+#   docker inspect --format='{{index .RepoDigests 0}}' redroid/redroid:11.0.0-latest
+# then replace the image line with `image: redroid/redroid@sha256:<digest>`.
+services:
+  redroid-11:
+    image: redroid/redroid:11.0.0-latest
+    cap_add:
+      - NET_ADMIN
+      - SYS_ADMIN
+    security_opt:
+      - no-new-privileges:true
+    network_mode: none
+    devices:
+      - /dev/binderfs:/dev/binderfs
+    command:
+      - androidboot.redroid_gpu_mode=guest
+      - ro.product.model=Pixel_5
+    restart: "no"

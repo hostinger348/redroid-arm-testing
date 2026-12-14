@@ -1,0 +1,15 @@
+# T-037 — Redroid 14 image pool (see redroid-11.yml for digest-pinning).
+services:
+  redroid-14:
+    image: redroid/redroid:14.0.0-latest
+    cap_add:
+      - NET_ADMIN
+      - SYS_ADMIN
+    security_opt:
+      - no-new-privileges:true
+    network_mode: none
+    devices:
+      - /dev/binderfs:/dev/binderfs
+    command:
+      - androidboot.redroid_gpu_mode=guest
+    restart: "no"

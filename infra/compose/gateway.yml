@@ -1,0 +1,19 @@
+# Part 3.1 — fail-closed per-profile gateway container.
+# The gateway owns the phone-facing veth endpoint (10.0.N.1), proxies egress
+# through the configured upstream, serves DNS on port 53, and exposes a health
+# endpoint the orchestrator probes. If the upstream is unreachable it fails
+# closed: the phone's only route is this container, so egress stops entirely.
+services:
+  gateway:
+    build: ../gateway
+    cap_add:
+      - NET_ADMIN
+    network_mode: none # the veth endpoint is moved into its netns post-start
+    environment:
+      - EGRESS_PROXY_URL=${EGRESS_PROXY_URL}
+      - EGRESS_PROXY_USER=${EGRESS_PROXY_USER:-}
+      - EGRESS_PROXY_PASS=${EGRESS_PROXY_PASS:-}
+      - PROFILE_ID=${PROFILE_ID}
+    # Proxy credentials are injected via the environment, held in memory only,
+    # and redacted from logs by the gateway process.
+    restart: "no"

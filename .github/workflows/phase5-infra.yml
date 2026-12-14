@@ -1,0 +1,113 @@
+name: ZeloDroid Phase 5 — Run the real infra scripts
+
+# Runs the actual infra/network scripts (not a workflow re-implementation) on
+# the ARM64 runner: the point-to-point veth pair, the fail-closed iptables
+# ruleset, and then the four Part 3.4 acceptance checks. Also validates the
+# Redroid compose files and confirms the binder kernel module.
+
+on:
+  push:
+    paths:
+      - '.github/workflows/phase5-infra.yml'
+      - 'infra/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  infra:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq iptables iproute2 curl dnsutils util-linux
+
+      - name: Run real network isolation scripts (veth + iptables)
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+
+          sudo ip netns add zelo-gw
+          sudo ip netns add zelo-phone
+
+          # The real point-to-point veth pair script (10.0.1.0/30).
+          sudo bash infra/network/veth-pair.sh create 1 zelo-gw zelo-phone
+
+          # The real fail-closed iptables ruleset, applied inside the phone netns.
+          sudo ip netns exec zelo-phone bash infra/network/phone-iptables.sh 1
+
+          # Gateway health endpoint, living in the gateway netns.
+          sudo ip netns exec zelo-gw python3 -m http.server 8080 --bind 10.0.1.1 > evidence/gateway.log 2>&1 &
+          GATEWAY_PID=$!
+          sleep 2
+
+          report() { echo "$1" | tee -a evidence/checks.txt; }
+          ok=1
+
+          # 1. Gateway reachable.
+          if sudo ip netns exec zelo-phone curl -fsS -m 5 http://10.0.1.1:8080/ >/dev/null 2>&1; then
+            report "PASS gateway_reachable"
+          else
+            report "FAIL gateway_reachable"; ok=0
+          fi
+
+          # 2. Direct internet blocked.
+          if sudo ip netns exec zelo-phone curl -sS -m 5 http://1.1.1.1/ >/dev/null 2>&1; then
+            report "FAIL direct_internet_blocked"; ok=0
+          else
+            report "PASS direct_internet_blocked"
+          fi
+
+          # 3. External DNS blocked.
+          if sudo ip netns exec zelo-phone nslookup -timeout=5 example.com 8.8.8.8 >/dev/null 2>&1; then
+            report "FAIL external_dns_blocked"; ok=0
+          else
+            report "PASS external_dns_blocked"
+          fi
+
+          # 4. IPv6 disabled.
+          if [ -z "$(sudo ip netns exec zelo-phone ip -6 route 2>/dev/null)" ]; then
+            report "PASS ipv6_disabled"
+          else
+            report "FAIL ipv6_disabled"; ok=0
+          fi
+
+          # Evidence.
+          sudo ip netns exec zelo-phone ip addr | tee evidence/phone-ip.txt
+          sudo ip netns exec zelo-phone ip route | tee evidence/phone-route.txt
+          sudo ip netns exec zelo-phone iptables -S | tee evidence/phone-iptables.txt
+
+          kill "$GATEWAY_PID" 2>/dev/null || true
+          sudo ip netns del zelo-gw 2>/dev/null || true
+          sudo ip netns del zelo-phone 2>/dev/null || true
+          test "$ok" = 1
+
+      - name: Validate Redroid compose files
+        run: |
+          PROFILE_ID=test docker compose -f infra/compose/base.yml config --quiet
+          docker compose -f infra/compose/redroid-11.yml config --quiet
+          docker compose -f infra/compose/redroid-12.yml config --quiet
+          docker compose -f infra/compose/redroid-14.yml config --quiet
+          echo "compose_files_valid=ok" | tee evidence/compose.txt
+
+      - name: Confirm binder kernel module
+        run: |
+          sudo modprobe binder_linux devices=binder,hwbinder,vndbinder
+          if [ -e /dev/binderfs ]; then
+            echo "binderfs_present=ok" | tee evidence/binder.txt
+          else
+            echo "binder_module_loaded=ok (binderfs mount is a host-provisioning step)" | tee evidence/binder.txt
+          fi
+
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: phase5-infra-evidence
+          path: evidence/
+          retention-days: 7
