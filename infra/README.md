@@ -1,8 +1,9 @@
-# ZeloDroid worker infrastructure (Phase 5)
+# ZeloDroid worker infrastructure (Phase 5 + Phase 6)
 
 ARM64 Ubuntu 24.04 host provisioning, Redroid runtime pools, per-profile network
-isolation and backup scripts. These are the host-side counterparts to the Go
-worker agent (`../android-fleet-worker`).
+isolation and backup scripts. Phase 6 adds the Magisk-enabled golden image,
+module integration and the six-step identity injection. These are the host-side
+counterparts to the Go worker agent (`../android-fleet-worker`).
 
 > **Verification status: hardware-pending.** These scripts target a bare-metal
 > ARM64 host running Ubuntu 24.04. They cannot be executed on this x86_64
@@ -29,6 +30,12 @@ worker agent (`../android-fleet-worker`).
 | `lifecycle/{create,start,stop,destroy}.sh` | T-039 | Idempotent container lifecycle |
 | `deploy/worker-agent.service` | T-025/T-066 | systemd unit for the Go worker agent |
 | `backup/{backup,restore}.sh` | T-071 | Encrypted backup job + restore + marker verification |
+| `modules/modules.lock.json` | T-046…T-055 | Pinned third-party modules, release URLs and SHA256 |
+| `modules/{fetch,install,verify}.sh` | T-046…T-055 | Download, install and audit the module stack |
+| `images/redroid-patched/` | T-055 / golden image | Redroid + Magisk 31.1 + SwiftShader patch tooling |
+| `identity/inject.sh` | T-056…T-064 / 10.3b | Generate the per-profile identity Magisk module |
+| `config/*.sh` | T-057…T-063 | Keybox, PIF, bootloader, locale, carrier, screen emitters |
+| `profiles/` | T-060 | Checked-in Pixel 7 (A14) and Pixel 6a (A12) templates |
 
 ## Intended first-boot order
 
@@ -39,3 +46,16 @@ host.sh → kernel.sh → docker.sh
          → network/sysctl.conf → network/veth-pair.sh → network/phone-iptables.sh → network/dns.sh
          → lifecycle/* → deploy/worker-agent.service → backup/*
 ```
+
+## Phase 6 first-boot order
+
+```text
+images/redroid-patched/build.sh
+  → docker run --privileged (profile volume at /data)
+  → identity/inject.sh (writes zelodroid_identity into /data)
+  → modules/fetch.sh → modules/install.sh (installs stack, reboots)
+  → modules/verify.sh (post-boot identity + module audit)
+```
+
+See [docs/phase-06/README.md](../docs/phase-06/README.md) for the task map,
+upstream corrections and the current verification status.

@@ -28,6 +28,7 @@ STAGE=""
 KEYBOX=""
 P256=""
 VALIDATOR=""
+SCHEMA="config/profile-schema.json"
 
 usage() { sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; }
 
@@ -39,6 +40,7 @@ while [[ $# -gt 0 ]]; do
     --keybox) KEYBOX="${2:?--keybox needs a file}"; shift 2 ;;
     --p256) P256="${2:?--p256 needs a file}"; shift 2 ;;
     --validator) VALIDATOR="${2:?--validator needs a binary}"; shift 2 ;;
+    --schema) SCHEMA="${2:?--schema needs a file}"; shift 2 ;;
     -h|--help) usage; exit 0 ;;
     *) echo "unknown argument: $1" >&2; usage >&2; exit 2 ;;
   esac
@@ -53,8 +55,8 @@ jq -e . "$PROFILE" >/dev/null 2>&1 || {
 }
 
 if [[ -n "$VALIDATOR" ]]; then
-  "$VALIDATOR" -profile "$PROFILE" -json >/dev/null || {
-    echo "profile validation failed; run: $VALIDATOR -profile $PROFILE" >&2
+  "$VALIDATOR" -schema "$SCHEMA" -profile "$PROFILE" -json >/dev/null || {
+    echo "profile validation failed; run: $VALIDATOR -schema $SCHEMA -profile $PROFILE" >&2
     exit 1
   }
 fi
@@ -105,6 +107,17 @@ GAID="$(require '.advertising.gaid')"
 LANGUAGE="$(require '.locale.language')"
 REGION="$(require '.locale.region')"
 TIMEZONE="$(require '.locale.timezone')"
+SENSOR_SEED="$(require '.sensors.noise_seed')"
+
+flag() { if [[ "$1" == "true" ]]; then echo 1; else echo 0; fi; }
+SENSOR_CONFIG="acc=$(flag "$(get '.sensors.accelerometer')")"
+SENSOR_CONFIG+=",gyro=$(flag "$(get '.sensors.gyroscope')")"
+SENSOR_CONFIG+=",mag=$(flag "$(get '.sensors.magnetometer')")"
+SENSOR_CONFIG+=",prox=$(flag "$(get '.sensors.proximity')")"
+SENSOR_CONFIG+=",light=$(flag "$(get '.sensors.light')")"
+SENSOR_CONFIG+=",baro=$(flag "$(get '.sensors.barometer')")"
+SENSOR_CONFIG+=",step=$(flag "$(get '.sensors.step_counter')")"
+SENSOR_CONFIG+=",seed=${SENSOR_SEED}"
 
 # Conservative battery enum mapping used by dumpsys battery set.
 case "$BATTERY_STATUS" in
@@ -122,7 +135,7 @@ case "$BATTERY_HEALTH" in
   *) BATTERY_HEALTH_CODE=1 ;;
 esac
 
-INCREMENTAL="$(printf '%s' "$FINGERPRINT" | awk -F/ '{print $5}' | awk -F: '{print $2}')"
+INCREMENTAL="$(printf '%s' "$FINGERPRINT" | awk -F/ '{print $5}' | awk -F: '{print $1}')"
 [[ -n "$INCREMENTAL" ]] || INCREMENTAL="$BUILD_ID"
 
 MODULE_DIR="${DATA}/adb/modules/zelodroid_identity"
@@ -210,6 +223,7 @@ emit_resetprop() {
 
   emit_resetprop persist.bluetooth.bdaddr "$BT_MAC"
   emit_resetprop bluetooth.bdaddr "$BT_MAC"
+  emit_resetprop persist.zelodroid.sensors "$SENSOR_CONFIG"
 
   emit_resetprop ro.boot.verifiedbootstate "$( [[ "$(get '.security.bootloader_locked')" == "true" ]] && echo green || echo orange )"
   emit_resetprop ro.boot.flash.locked "$( [[ "$(get '.security.bootloader_locked')" == "true" ]] && echo 1 || echo 0 )"

@@ -173,7 +173,7 @@ func normalizeValue(value any) any {
 	}
 }
 
-var fingerprintPattern = regexp.MustCompile(`^([a-zA-Z0-9_-]+)/([a-zA-Z0-9_-]+)/([a-zA-Z0-9_-]+):([0-9]+(?:\.[0-9]+)*)/([a-zA-Z0-9]+)/([0-9]+):([a-z]+)/([a-z-]+)$`)
+var fingerprintPattern = regexp.MustCompile(`^([a-zA-Z0-9_-]+)/([a-zA-Z0-9_-]+)/([a-zA-Z0-9_-]+):([0-9]+(?:\.[0-9]+)*)/([a-zA-Z0-9._-]+)/([0-9]+):([a-z]+)/([a-z-]+)$`)
 
 func validateIdentityRules(document map[string]any) IdentityErrors {
 	var failures IdentityErrors

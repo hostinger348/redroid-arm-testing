@@ -17,7 +17,34 @@ permissions:
   contents: read
 
 jobs:
+  sensor:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - name: Install Android platform
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0" >/dev/null
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Build ZeloSensor module and probe
+        working-directory: infra/modules/zelosensor
+        run: gradle :module:assembleDebug :probe:assembleDebug --no-daemon --stacktrace
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zelosensor-apks
+          path: |
+            infra/modules/zelosensor/module/build/outputs/apk/debug/*.apk
+            infra/modules/zelosensor/probe/build/outputs/apk/debug/*.apk
+          retention-days: 14
+
   phase6:
+    needs: sensor
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 90
     env:
@@ -103,6 +130,22 @@ jobs:
           infra/modules/fetch.sh --android 14
           ls -lh infra/modules/cache
 
+      - uses: actions/download-artifact@v4
+        with:
+          name: zelosensor-apks
+          path: /tmp/zelosensor-apks
+
+      - name: Stage ZeloSensor APKs
+        run: |
+          set -euo pipefail
+          mkdir -p infra/modules/cache
+          MODULE_APK="$(find /tmp/zelosensor-apks -name 'module-debug.apk' | head -n1)"
+          PROBE_APK="$(find /tmp/zelosensor-apks -name 'probe-debug.apk' | head -n1)"
+          [ -n "$MODULE_APK" ] && [ -n "$PROBE_APK" ]
+          cp "$MODULE_APK" infra/modules/cache/zelosensor-module.apk
+          cp "$PROBE_APK" infra/modules/cache/zelosensor-probe.apk
+          ls -lh infra/modules/cache/zelosensor-*.apk
+
       - name: Install module stack and reboot
         run: |
           set -euo pipefail
@@ -117,6 +160,17 @@ jobs:
               adb -s "$ADB_SERIAL" logcat -d -t 400 || true
               exit 1
             }
+
+      - name: Run the ZeloSensor probe
+        run: |
+          set -euo pipefail
+          adb -s "$ADB_SERIAL" shell am force-stop com.zelodroid.sensorprobe
+          adb -s "$ADB_SERIAL" shell am start -n com.zelodroid.sensorprobe/.MainActivity
+          sleep 10
+          adb -s "$ADB_SERIAL" logcat -d -s ZeloProbe > evidence/zelosensor-probe.txt
+          cat evidence/zelosensor-probe.txt
+          grep -q 'sensor_count=' evidence/zelosensor-probe.txt
+          grep -q 'probe_complete=1' evidence/zelosensor-probe.txt
 
       - name: Verify identity and module stack
         run: |

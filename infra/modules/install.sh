@@ -144,14 +144,14 @@ if [[ -n "$HMA" ]]; then
   "${ADB[@]}" install -r -g "$HMA" >/dev/null
 fi
 
-# ZeloSensor is our in-house LSPosed sensor module; it is optional until the
-# APK exists in the cache.
-SENSOR="$(find "$CACHE" -maxdepth 1 -type f -name 'zelosensor-*.apk' | head -n1 || true)"
-if [[ -n "$SENSOR" ]]; then
-  log "install zelosensor APK"
+# ZeloSensor is our in-house LSPosed sensor module and its probe app.
+while IFS= read -r SENSOR; do
+  [[ -n "$SENSOR" ]] || continue
+  log "install $(basename "$SENSOR")"
   "${ADB[@]}" install -r -g "$SENSOR" >/dev/null
-else
-  log "zelosensor APK not built yet; sensor layer will be reported as pending"
+done < <(find "$CACHE" -maxdepth 1 -type f -name 'zelosensor-*.apk' | sort)
+if ! find "$CACHE" -maxdepth 1 -type f -name 'zelosensor-*.apk' | grep -q .; then
+  log "zelosensor APKs not built yet; sensor layer will be reported as pending"
 fi
 
 if [[ "$DO_REBOOT" == "1" ]]; then

@@ -50,12 +50,12 @@
     },
     "lsposed": {
       "kind": "magisk-module",
-      "module_id": "zygisk_lsposed",
-      "version": "v1.9.2 (7024)",
-      "url": "https://github.com/LSPosed/LSPosed/releases/download/v1.9.2/LSPosed-v1.9.2-7024-zygisk-release.zip",
-      "sha256": "0ebc6bcb465d1c4b44b7220ab5f0252e6b4eb7fe43da74650476d2798bb29622",
-      "source": "https://github.com/LSPosed/LSPosed",
-      "note": "Latest pinned release. Upstream is inactive; if Android 14 verification fails, pin the current JingMatrix/LSPosed CI build and record the switch here."
+      "module_id": "zygisk_vector",
+      "version": "Vector v2.2 (3080)",
+      "url": "https://github.com/JingMatrix/Vector/releases/download/v2.2/Vector-v2.2-3080-Release.zip",
+      "sha256": "9ee8323575d615f7b3f1076ff60b2a63a49390ef11881b52632311a37f6f79cc",
+      "source": "https://github.com/JingMatrix/Vector",
+      "note": "Maintained LSPosed-compatible fork (Android 8.1-17, legacy Xposed API plus libxposed API 102). Official LSPosed stopped at v1.9.2 (2023) and is not a safe Android 14 pin. The T-047 requirement is satisfied by this drop-in framework."
     },
     "shamiko": {
       "kind": "magisk-module",

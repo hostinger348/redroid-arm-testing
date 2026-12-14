@@ -66,7 +66,7 @@ module_active() {
     | grep -q yes
 }
 
-for id in zygisksu zygisk_lsposed zygisk_shamiko devicespooflab tricky_store playintegrityfix; do
+for id in zygisksu zygisk_vector zygisk_shamiko devicespooflab tricky_store playintegrityfix; do
   if module_active "$id"; then
     record "module:${id}" true "active" "active"
   else
@@ -84,11 +84,12 @@ else
   record "magisk:version" false "installed" "magisk binary not found"
 fi
 
-# LSPosed daemon proves the hook engine survived boot.
-if shell "ps -A" | grep -qi 'lspd'; then
-  record "lsposed:daemon" true "running" "lspd process present"
+# The hook framework daemon proves the engine survived boot. Vector keeps the
+# upstream daemon binary name, so check the process table for either marker.
+if shell "ps -A" | grep -qiE 'lspd|vector'; then
+  record "lsposed:daemon" true "running" "hook framework process present"
 else
-  record "lsposed:daemon" false "running" "lspd process not found"
+  record "lsposed:daemon" false "running" "hook framework process not found"
 fi
 
 # GMS is required for GAID and Play Integrity.

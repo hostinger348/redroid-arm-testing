@@ -1,0 +1,50 @@
+name: ZeloDroid Phase 6 — ZeloSensor build
+
+# Builds the in-house LSPosed sensor module and the probe app. The device run is
+# part of phase6-modules.yml once the APKs are produced.
+
+on:
+  push:
+    paths:
+      - '.github/workflows/phase6-sensors.yml'
+      - 'infra/modules/zelosensor/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Install Android platform
+        run: |
+          sdkmanager "platforms;android-35" "build-tools;35.0.0" >/dev/null
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Build module and probe
+        working-directory: infra/modules/zelosensor
+        run: |
+          gradle :module:assembleDebug :probe:assembleDebug --no-daemon --stacktrace
+
+      - name: Upload APKs
+        uses: actions/upload-artifact@v4
+        with:
+          name: zelosensor-apks
+          path: |
+            infra/modules/zelosensor/module/build/outputs/apk/debug/*.apk
+            infra/modules/zelosensor/probe/build/outputs/apk/debug/*.apk
+          retention-days: 14
