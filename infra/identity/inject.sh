@@ -3,12 +3,14 @@
 #
 # Usage:
 #   inject.sh --profile PROFILE.json --data PROFILE_DATA_DIR [--stage DIR]
-#             [--keybox FILE] [--p256 FILE] [--validator BIN]
+#             [--module-dir DIR] [--keybox FILE] [--p256 FILE] [--validator BIN]
 #
 # What it writes:
-#   <data>/adb/modules/zelodroid_identity/   per-boot Magisk module (pre-created
-#                                            before the container boots, so Magisk
-#                                            runs post-fs-data before zygote)
+#   <module-dir>/                            per-boot Magisk module. The default
+#                                            is <data>/adb/modules/zelodroid_identity
+#                                            (pre-created before boot); pass
+#                                            --module-dir <stage>/module to stage
+#                                            it for install.sh instead.
 #   <stage>/                                 configs copied by modules/install.sh
 #                                            after the Magisk modules are installed
 #
@@ -29,6 +31,7 @@ KEYBOX=""
 P256=""
 VALIDATOR=""
 SCHEMA="config/profile-schema.json"
+MODULE_DIR_OVERRIDE=""
 
 usage() { sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; }
 
@@ -41,6 +44,7 @@ while [[ $# -gt 0 ]]; do
     --p256) P256="${2:?--p256 needs a file}"; shift 2 ;;
     --validator) VALIDATOR="${2:?--validator needs a binary}"; shift 2 ;;
     --schema) SCHEMA="${2:?--schema needs a file}"; shift 2 ;;
+    --module-dir) MODULE_DIR_OVERRIDE="${2:?--module-dir needs a directory}"; shift 2 ;;
     -h|--help) usage; exit 0 ;;
     *) echo "unknown argument: $1" >&2; usage >&2; exit 2 ;;
   esac
@@ -138,7 +142,7 @@ esac
 INCREMENTAL="$(printf '%s' "$FINGERPRINT" | awk -F/ '{print $5}' | awk -F: '{print $1}')"
 [[ -n "$INCREMENTAL" ]] || INCREMENTAL="$BUILD_ID"
 
-MODULE_DIR="${DATA}/adb/modules/zelodroid_identity"
+MODULE_DIR="${MODULE_DIR_OVERRIDE:-${DATA}/adb/modules/zelodroid_identity}"
 STAGE="${STAGE:-${DATA}/zelodroid/identity}"
 mkdir -p "$MODULE_DIR" "$STAGE"
 
@@ -369,7 +373,7 @@ jq 'if .profile then .profile else . end' "$PROFILE" > "${STAGE}/profile.json"
 keybox_args=()
 [[ -n "$KEYBOX" ]] && keybox_args+=(--keybox "$KEYBOX")
 [[ -n "$P256" ]] && keybox_args+=(--p256 "$P256")
-"${HERE}/../config/keybox.sh" --data "$DATA" "${keybox_args[@]}"
+"${HERE}/../config/keybox.sh" --data "$DATA" --stage "$STAGE" "${keybox_args[@]}"
 
 echo "identity module : ${MODULE_DIR}"
 echo "staged configs  : ${STAGE}"

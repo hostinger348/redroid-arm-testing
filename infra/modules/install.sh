@@ -166,7 +166,23 @@ if [[ -n "$PROFILE" ]]; then
     as_root "chmod 600 /data/adb/tricky_store/keybox.xml /data/adb/tricky_store/p256.key" >/dev/null 2>&1 || true
   else
     log "no keybox.xml in profile; TrickyStore installed with real attestation deferred"
+    [[ -f "${PROFILE}/.keybox.deferred" ]] && log "keybox deferred marker present in stage"
   fi
+fi
+
+# The identity module is staged on the host and pushed after the module stack is
+# installed, so the first (clean) boot is never blocked by identity scripts.
+if [[ -n "$PROFILE" && -d "${PROFILE}/module" ]]; then
+  log "push identity module"
+  as_root "rm -rf /data/adb/modules/zelodroid_identity" >/dev/null 2>&1 || true
+  as_root "mkdir -p /data/adb/modules/zelodroid_identity" >/dev/null
+  for file in module.prop post-fs-data.sh service.sh system.prop; do
+    if [[ -f "${PROFILE}/module/${file}" ]]; then
+      "${ADB[@]}" push "${PROFILE}/module/${file}" "/data/adb/modules/zelodroid_identity/${file}" >/dev/null
+    fi
+  done
+  as_root "chmod 0755 /data/adb/modules/zelodroid_identity/*.sh" >/dev/null 2>&1 || true
+  as_root "chmod 0644 /data/adb/modules/zelodroid_identity/module.prop /data/adb/modules/zelodroid_identity/system.prop" >/dev/null 2>&1 || true
 fi
 
 # Hide My Applist is an LSPosed APK, not a Magisk module.

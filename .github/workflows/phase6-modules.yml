@@ -92,16 +92,18 @@ jobs:
           fi
           docker image inspect zelodroid/redroid:14-p6 --format '{{.Id}}' | tee evidence/image-id.txt
 
-      - name: Prepare profile identity before first boot
+      - name: Stage profile identity
         run: |
           set -euo pipefail
           mkdir -p "$DATA_DIR"
           infra/identity/inject.sh \
             --profile "$PROFILE" \
             --data "$DATA_DIR" \
+            --stage "$DATA_DIR/zelodroid/identity" \
+            --module-dir "$DATA_DIR/zelodroid/identity/module" \
             --validator /tmp/profile-validate \
             --schema config/profile-schema.json
-          find "$DATA_DIR/adb/modules/zelodroid_identity" -maxdepth 1 -type f -print
+          find "$DATA_DIR/zelodroid/identity/module" -maxdepth 1 -type f -print
 
       - name: Boot the golden image
         run: |
@@ -212,6 +214,9 @@ jobs:
           timeout 15 adb -s "$ADB_SERIAL" shell 'dumpsys battery' > evidence/battery.txt 2>&1
           timeout 15 adb -s "$ADB_SERIAL" shell 'settings get secure android_id' > evidence/android-id.txt 2>&1
           timeout 15 adb -s "$ADB_SERIAL" logcat -d -t 800 > evidence/logcat.txt 2>&1
+          timeout 15 docker exec rd-p6 /system/bin/sh -c 'ps -A' > evidence/container-ps.txt 2>&1
+          timeout 15 docker exec rd-p6 /system/bin/sh -c 'getprop sys.boot_completed; getprop init.svc.zygote; getprop init.svc.surfaceflinger; getprop init.svc.bootanim' > evidence/container-boot-props.txt 2>&1
+          timeout 15 docker exec rd-p6 /system/bin/sh -c 'logcat -d -t 300' > evidence/container-logcat.txt 2>&1
           timeout 15 docker logs --tail 240 rd-p6 > evidence/docker.log 2>&1
           timeout 15 docker ps -a > evidence/docker-ps.txt 2>&1
 

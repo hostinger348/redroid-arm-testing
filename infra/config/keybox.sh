@@ -2,29 +2,35 @@
 # T-057 — place an owner-supplied TrickyStore keybox inside a profile volume.
 #
 # Usage:
-#   keybox.sh --data DIR [--keybox keybox.xml] [--p256 p256.key]
+#   keybox.sh --data DIR [--stage DIR] [--keybox keybox.xml] [--p256 p256.key]
 #
-# The keybox is never stored in the repository. When it is absent the pipeline
-# records an explicit "deferred" marker so the acceptance evidence can show that
-# real attestation was intentionally not attempted.
+# With --stage, files are written to the staging directory and pushed later by
+# modules/install.sh; this keeps the first boot free of host-created /data/adb
+# entries.
 set -euo pipefail
 
 DATA=""
+STAGE=""
 KEYBOX=""
 P256=""
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --data) DATA="${2:?--data needs the profile data directory}"; shift 2 ;;
+    --stage) STAGE="${2:?--stage needs a directory}"; shift 2 ;;
     --keybox) KEYBOX="${2:?--keybox needs a file}"; shift 2 ;;
     --p256) P256="${2:?--p256 needs a file}"; shift 2 ;;
-    -h|--help) sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
 done
 
-[[ -n "$DATA" ]] || { echo "--data is required" >&2; exit 2; }
-TARGET="${DATA}/adb/tricky_store"
+[[ -n "$DATA" || -n "$STAGE" ]] || { echo "--data or --stage is required" >&2; exit 2; }
+if [[ -n "$STAGE" ]]; then
+  TARGET="$STAGE"
+else
+  TARGET="${DATA}/adb/tricky_store"
+fi
 mkdir -p "$TARGET"
 
 if [[ -z "$KEYBOX" ]]; then
