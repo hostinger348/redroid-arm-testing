@@ -303,6 +303,24 @@ else
   seed_vector_db com.zelodroid.zelosensor com.zelodroid.sensorprobe
 fi
 
+# Vector's ConfigCache logs "Manager is not installed" and skips module mapping
+# when the manager APK is absent. Install it from the pinned Vector zip.
+VECTOR_ZIP="$(find "$CACHE" -maxdepth 1 -type f -name 'lsposed-*.zip' | head -n1 || true)"
+if [[ -n "$VECTOR_ZIP" ]]; then
+  log "install Vector manager"
+  manager_apk="$(mktemp)"
+  unzip -p "$VECTOR_ZIP" manager.apk > "$manager_apk"
+  set +e
+  manager_output="$(timeout 120 "${ADB[@]}" install -r -g "$manager_apk" 2>&1)"
+  manager_status=$?
+  set -e
+  printf '%s\n' "$manager_output"
+  rm -f "$manager_apk"
+  if [[ "$manager_status" -ne 0 ]]; then
+    log "warning: Vector manager install failed"
+  fi
+fi
+
 authorize_adb_key() {
   local pub="${HOME}/.android/adbkey.pub"
   if [[ ! -f "$pub" ]]; then
