@@ -97,7 +97,12 @@ build_args=(--platform linux/arm64 --build-arg "BASE_IMAGE=${BASE_IMAGE}" -t "$T
 if [[ "$NO_CACHE" == "1" ]]; then
   build_args+=(--no-cache)
 fi
-docker buildx build "${build_args[@]}" "$BUILD_DIR"
+if docker buildx version >/dev/null 2>&1; then
+  docker buildx build "${build_args[@]}" "$BUILD_DIR"
+else
+  echo "buildx not available; falling back to docker build"
+  docker build "${build_args[@]}" "$BUILD_DIR"
+fi
 
 echo
 echo "built ${TAG}"

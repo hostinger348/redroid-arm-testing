@@ -73,7 +73,7 @@ jobs:
       - name: Toolchain
         run: |
           sudo apt-get update -y -qq
-          sudo apt-get install -y -qq adb unzip jq >/dev/null
+          sudo apt-get install -y -qq adb unzip jq sqlite3 >/dev/null
           sudo modprobe binder_linux devices=binder,hwbinder,vndbinder
           docker version --format '{{.Server.Arch}}'
 

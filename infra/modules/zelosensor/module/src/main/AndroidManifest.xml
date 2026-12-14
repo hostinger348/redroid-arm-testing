@@ -3,7 +3,6 @@
 
     <application
         android:allowBackup="false"
-        android:label="ZeloSensor"
-        android:description="Per-profile synthetic sensor layer (in-house Bipan replacement)." />
+        android:label="ZeloSensor" />
 
 </manifest>

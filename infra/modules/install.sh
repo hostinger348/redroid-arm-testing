@@ -48,6 +48,7 @@ shell() { "${ADB[@]}" shell "$@"; }
 wait_for_boot() {
   local i value
   for i in $(seq 1 120); do
+    "${ADB[@]}" connect "$SERIAL" >/dev/null 2>&1 || true
     value="$(shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)"
     [[ "$value" == "1" ]] && return 0
     sleep 3
@@ -98,6 +99,34 @@ copy_if_present() {
   [[ -f "$src" ]] || return 0
   log "config $(basename "$src") -> $dst"
   "${ADB[@]}" push "$src" "$dst" >/dev/null
+}
+
+# Vector records enabled modules in /data/adb/lspd/config/modules_config.db.
+# staticScope only fixes the scope; it does not flip the enable flag.
+enable_lsposed_module() {
+  local pkg="$1" scope_pkg="$2" db tmp apk_path
+  db="/data/adb/lspd/config/modules_config.db"
+  if ! as_root "[ -f $db ]" >/dev/null 2>&1; then
+    log "warning: Vector database not found; $pkg left disabled"
+    return 0
+  fi
+  if ! command -v sqlite3 >/dev/null; then
+    log "warning: sqlite3 missing on host; $pkg left disabled"
+    return 0
+  fi
+  apk_path="$(shell "pm path $pkg" | sed 's/^package://' | head -n1)"
+  tmp="$(mktemp)"
+  "${ADB[@]}" pull "$db" "$tmp" >/dev/null
+  sqlite3 "$tmp" "
+    INSERT INTO modules (module_pkg_name, apk_path, enabled)
+    VALUES ('${pkg}', '${apk_path}', 1)
+    ON CONFLICT(module_pkg_name) DO UPDATE SET enabled=1, apk_path=excluded.apk_path;
+    INSERT OR IGNORE INTO scope (mid, app_pkg_name, user_id)
+    SELECT mid, '${scope_pkg}', 0 FROM modules WHERE module_pkg_name='${pkg}';"
+  "${ADB[@]}" push "$tmp" "$db" >/dev/null
+  as_root "chmod 600 $db" >/dev/null 2>&1 || true
+  rm -f "$tmp"
+  log "enabled $pkg for $scope_pkg in Vector"
 }
 
 wait_for_boot
@@ -155,6 +184,8 @@ while IFS= read -r SENSOR; do
 done < <(find "$CACHE" -maxdepth 1 -type f -name 'zelosensor-*.apk' | sort)
 if ! find "$CACHE" -maxdepth 1 -type f -name 'zelosensor-*.apk' | grep -q .; then
   log "zelosensor APKs not built yet; sensor layer will be reported as pending"
+else
+  enable_lsposed_module com.zelodroid.zelosensor com.zelodroid.sensorprobe
 fi
 
 if [[ "$DO_REBOOT" == "1" ]]; then
