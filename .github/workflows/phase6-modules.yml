@@ -115,7 +115,7 @@ jobs:
           mkdir -p evidence
           adb kill-server >/dev/null 2>&1 || true
           booted=0
-          for boot_attempt in 1 2; do
+          for boot_attempt in 1 2 3; do
             echo "boot attempt ${boot_attempt}"
             docker rm -f rd-p6 >/dev/null 2>&1 || true
             docker volume rm -f rd-p6-data >/dev/null 2>&1 || true
@@ -143,7 +143,7 @@ jobs:
             fi
             echo "boot attempt ${boot_attempt} failed"
             docker ps -a || true
-            if [ "$boot_attempt" -lt 2 ]; then
+            if [ "$boot_attempt" -lt 3 ]; then
               docker volume rm -f rd-p6-data >/dev/null 2>&1 || true
               docker rm -f rd-p6 >/dev/null 2>&1 || true
             fi

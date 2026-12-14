@@ -249,7 +249,18 @@ EOF
   inventory="$(shell "grep -l 'SwiftShader' /system/lib64/egl/*.so /system/lib/egl/*.so /vendor/lib64/egl/*.so /vendor/lib/egl/*.so 2>/dev/null" || true)"
   log "SwiftShader-bearing libs: ${inventory:-none}"
 
-  paths="$(shell "find /system /vendor -type f \\( -iname '*swiftshader*.so' -o -iname '*angle*.so' -o -iname 'libGLESv2*.so' -o -iname 'libEGL*.so' \\) 2>/dev/null" || true)"
+  loaded_script='for p in $(pidof surfaceflinger); do awk "{print \$6}" /proc/$p/maps 2>/dev/null; done | sed "s/ (deleted)$//" | grep -E "libGLESv2|libEGL|swiftshader|vulkan" | sort -u'
+  if [[ -n "$CONTAINER" ]] && command -v docker >/dev/null; then
+    loaded="$(docker exec "$CONTAINER" /system/bin/sh -c "$loaded_script" 2>/dev/null || true)"
+  else
+    loaded="$(shell "$loaded_script" || true)"
+  fi
+  log "SurfaceFlinger renderer libs: ${loaded:-none}"
+
+  paths="${loaded}"
+  if [[ -z "$paths" ]]; then
+    paths="$(shell "find /system /vendor -type f \\( -iname '*swiftshader*.so' -o -iname '*angle*.so' -o -iname 'libGLESv2*.so' -o -iname 'libEGL*.so' \\) 2>/dev/null" || true)"
+  fi
   if [[ -z "$paths" ]]; then
     log "warning: no SwiftShader/EGL libraries found; GPU overlay skipped"
     rm -rf "$tmpdir"
@@ -266,6 +277,7 @@ EOF
     [[ -n "$remote" ]] || continue
     localfile="$tmpdir/lib-${RANDOM}.so"
     timeout 60 "${ADB[@]}" pull "$remote" "$localfile" >/dev/null 2>&1 || continue
+    [[ -f "$localfile" ]] || continue
 
     set +e
     patch_out="$(python3 "${HERE}/../images/redroid-patched/patch_strings.py" \
