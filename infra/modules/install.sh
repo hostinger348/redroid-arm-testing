@@ -125,7 +125,12 @@ copy_if_present() {
 enable_lsposed_module() {
   local pkg="$1" scope_pkg="$2" db tmp apk_path
   db="/data/adb/lspd/config/modules_config.db"
-  if ! as_root "[ -f $db ]" >/dev/null 2>&1; then
+  if [[ -n "$CONTAINER" ]] && command -v docker >/dev/null; then
+    docker exec "$CONTAINER" test -f "$db" >/dev/null 2>&1 || {
+      log "warning: Vector database not found; $pkg left disabled"
+      return 0
+    }
+  elif ! as_root "[ -f $db ]" >/dev/null 2>&1; then
     log "warning: Vector database not found; $pkg left disabled"
     return 0
   fi
@@ -135,15 +140,27 @@ enable_lsposed_module() {
   fi
   apk_path="$(shell "pm path $pkg" | sed 's/^package://' | head -n1)"
   tmp="$(mktemp)"
-  "${ADB[@]}" pull "$db" "$tmp" >/dev/null
-  sqlite3 "$tmp" "
-    INSERT INTO modules (module_pkg_name, apk_path, enabled)
-    VALUES ('${pkg}', '${apk_path}', 1)
-    ON CONFLICT(module_pkg_name) DO UPDATE SET enabled=1, apk_path=excluded.apk_path;
-    INSERT OR IGNORE INTO scope (mid, app_pkg_name, user_id)
-    SELECT mid, '${scope_pkg}', 0 FROM modules WHERE module_pkg_name='${pkg}';"
-  "${ADB[@]}" push "$tmp" "$db" >/dev/null
-  as_root "chmod 600 $db" >/dev/null 2>&1 || true
+  if [[ -n "$CONTAINER" ]] && command -v docker >/dev/null; then
+    docker cp "${CONTAINER}:${db}" "$tmp" >/dev/null
+    sqlite3 "$tmp" "
+      INSERT INTO modules (module_pkg_name, apk_path, enabled)
+      VALUES ('${pkg}', '${apk_path}', 1)
+      ON CONFLICT(module_pkg_name) DO UPDATE SET enabled=1, apk_path=excluded.apk_path;
+      INSERT OR IGNORE INTO scope (mid, app_pkg_name, user_id)
+      SELECT mid, '${scope_pkg}', 0 FROM modules WHERE module_pkg_name='${pkg}';"
+    docker cp "$tmp" "${CONTAINER}:${db}" >/dev/null
+    docker exec "$CONTAINER" chmod 600 "$db" >/dev/null 2>&1 || true
+  else
+    "${ADB[@]}" pull "$db" "$tmp" >/dev/null
+    sqlite3 "$tmp" "
+      INSERT INTO modules (module_pkg_name, apk_path, enabled)
+      VALUES ('${pkg}', '${apk_path}', 1)
+      ON CONFLICT(module_pkg_name) DO UPDATE SET enabled=1, apk_path=excluded.apk_path;
+      INSERT OR IGNORE INTO scope (mid, app_pkg_name, user_id)
+      SELECT mid, '${scope_pkg}', 0 FROM modules WHERE module_pkg_name='${pkg}';"
+    "${ADB[@]}" push "$tmp" "$db" >/dev/null
+    as_root "chmod 600 $db" >/dev/null 2>&1 || true
+  fi
   rm -f "$tmp"
   log "enabled $pkg for $scope_pkg in Vector"
 }
@@ -222,8 +239,6 @@ while IFS= read -r SENSOR; do
 done < <(find "$CACHE" -maxdepth 1 -type f -name 'zelosensor-*.apk' | sort)
 if ! find "$CACHE" -maxdepth 1 -type f -name 'zelosensor-*.apk' | grep -q .; then
   log "zelosensor APKs not built yet; sensor layer will be reported as pending"
-else
-  enable_lsposed_module com.zelodroid.zelosensor com.zelodroid.sensorprobe
 fi
 
 authorize_adb_key() {
@@ -252,6 +267,16 @@ if [[ "$DO_REBOOT" == "1" ]]; then
   fi
   sleep 5
   wait_for_boot
+fi
+
+if [[ "$SKIP_CHECKS" == "0" && "$SKIP_IDENTITY" == "0" && -n "$CONTAINER" ]]; then
+  if find "$CACHE" -maxdepth 1 -type f -name 'zelosensor-*.apk' | grep -q .; then
+    enable_lsposed_module com.zelodroid.zelosensor com.zelodroid.sensorprobe
+    log "docker restart for Vector module activation"
+    docker restart "$CONTAINER" >/dev/null
+    sleep 5
+    wait_for_boot
+  fi
 fi
 
 log "installed modules"

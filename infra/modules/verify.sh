@@ -2,28 +2,29 @@
 # Phase 6 — post-boot verification of the module stack and the injected identity.
 #
 # Usage:
-#   verify.sh --serial 127.0.0.1:5555 [--android 14] [--profile profile.json]
-#             [--json-out evidence/phase6-modules.json] [--allow-optional]
+#   verify.sh --serial 127.0.0.1:5555 [--container rd-p6] [--android 14]
+#             [--profile profile.json] [--json-out evidence/phase6-modules.json]
+#             [--allow-optional]
 #
-# Hard checks fail the run. Optional checks (owner keybox attestation, the
-# in-house sensor module) are reported but do not fail when --allow-optional is
-# set; that is how the Phase 6 acceptance record distinguishes "installed" from
-# "real attestation deferred".
+# --container runs the checks through docker exec (root), which is required
+# because the adb shell user cannot read /data/adb after a spoofed boot.
 set -euo pipefail
 
 SERIAL=""
+CONTAINER=""
 ANDROID=""
 PROFILE=""
 JSON_OUT=""
 ALLOW_OPTIONAL=0
 
 usage() {
-  sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'
 }
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --serial) SERIAL="${2:?--serial needs adb serial}"; shift 2 ;;
+    --container) CONTAINER="${2:?--container needs a docker name}"; shift 2 ;;
     --android) ANDROID="${2:?--android needs 12 or 14}"; shift 2 ;;
     --profile) PROFILE="${2:?--profile needs a JSON file}"; shift 2 ;;
     --json-out) JSON_OUT="${2:?--json-out needs a path}"; shift 2 ;;
@@ -33,13 +34,23 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-[[ -n "$SERIAL" ]] || { echo "--serial is required" >&2; exit 2; }
-command -v adb >/dev/null || { echo "adb is required" >&2; exit 1; }
+if [[ -z "$CONTAINER" && -z "$SERIAL" ]]; then
+  echo "--serial or --container is required" >&2
+  exit 2
+fi
 command -v jq >/dev/null || { echo "jq is required" >&2; exit 1; }
+if [[ -n "$CONTAINER" ]]; then
+  command -v docker >/dev/null || { echo "docker is required for --container" >&2; exit 1; }
+else
+  command -v adb >/dev/null || { echo "adb is required" >&2; exit 1; }
+fi
 
-ADB=(adb -s "$SERIAL")
+ADB=()
+[[ -n "$SERIAL" ]] && ADB=(adb -s "$SERIAL")
 CHECKS_FILE="$(mktemp)"
 trap 'rm -f "$CHECKS_FILE"' EXIT
+
+[[ -n "$SERIAL" ]] && "${ADB[@]}" connect "$SERIAL" >/dev/null 2>&1 || true
 
 record() {
   local name="$1" ok="$2" expected="$3" actual="$4" optional="${5:-0}" detail="${6:-}"
@@ -50,7 +61,13 @@ record() {
     >> "$CHECKS_FILE"
 }
 
-shell() { "${ADB[@]}" shell "$@" 2>/dev/null | tr -d '\r'; }
+shell() {
+  if [[ -n "$CONTAINER" ]]; then
+    docker exec "$CONTAINER" /system/bin/sh -c "$*" 2>/dev/null | tr -d '\r'
+  else
+    "${ADB[@]}" shell "$@" 2>/dev/null | tr -d '\r'
+  fi
+}
 
 profile_get() {
   [[ -n "$PROFILE" ]] || { echo ""; return; }
