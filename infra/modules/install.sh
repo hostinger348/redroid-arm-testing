@@ -308,7 +308,7 @@ fi
 VECTOR_ZIP="$(find "$CACHE" -maxdepth 1 -type f -name 'lsposed-*.zip' | head -n1 || true)"
 if [[ -n "$VECTOR_ZIP" ]]; then
   log "install Vector manager"
-  manager_apk="$(mktemp)"
+  manager_apk="/tmp/vector-manager-$$.apk"
   unzip -p "$VECTOR_ZIP" manager.apk > "$manager_apk"
   set +e
   manager_output="$(timeout 120 "${ADB[@]}" install -r -g "$manager_apk" 2>&1)"
