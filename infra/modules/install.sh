@@ -43,12 +43,14 @@ ADB=(adb -s "$SERIAL")
 log() { printf '== %s\n' "$*"; }
 die() { printf 'error: %s\n' "$*" >&2; exit 1; }
 
-shell() { "${ADB[@]}" shell "$@"; }
+shell() { timeout 15 "${ADB[@]}" shell "$@"; }
 
 wait_for_boot() {
   local i value
+  adb kill-server >/dev/null 2>&1 || true
+  adb start-server >/dev/null 2>&1 || true
   for i in $(seq 1 120); do
-    "${ADB[@]}" connect "$SERIAL" >/dev/null 2>&1 || true
+    timeout 8 "${ADB[@]}" connect "$SERIAL" >/dev/null 2>&1 || true
     value="$(shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)"
     [[ "$value" == "1" ]] && return 0
     sleep 3
@@ -62,6 +64,15 @@ as_root() {
   else
     local cmd="$*"
     shell "su -c '$cmd'"
+  fi
+}
+
+as_root_long() {
+  if [[ "$(shell id -u 2>/dev/null | tr -d '\r' || true)" == "0" ]]; then
+    timeout 300 "${ADB[@]}" shell "$@"
+  else
+    local cmd="$*"
+    timeout 300 "${ADB[@]}" shell "su -c '$cmd'"
   fi
 }
 
@@ -81,10 +92,10 @@ install_module() {
   [[ -f "$archive" ]] || die "missing archive for ${name}: ${archive}"
   remote="/data/local/tmp/zelodroid-${name}.zip"
   log "push ${name}"
-  "${ADB[@]}" push "$archive" "$remote" >/dev/null
+  timeout 120 "${ADB[@]}" push "$archive" "$remote" >/dev/null
   log "install ${name}"
   set +e
-  output="$(as_root "BOOTMODE=true MAGISK_VER_CODE=${MAGISK_VER_CODE} $MAGISK --install-module $remote" 2>&1)"
+  output="$(as_root_long "BOOTMODE=true MAGISK_VER_CODE=${MAGISK_VER_CODE} $MAGISK --install-module $remote" 2>&1)"
   status=$?
   set -e
   printf '%s\n' "$output"
@@ -130,6 +141,9 @@ enable_lsposed_module() {
 }
 
 wait_for_boot
+"${ADB[@]}" root >/dev/null 2>&1 || true
+sleep 2
+timeout 8 "${ADB[@]}" connect "$SERIAL" >/dev/null 2>&1 || true
 
 MAGISK="$(magisk_bin)" || die "Magisk binary not found; is this the Phase 6 image?"
 MAGISK_VER_CODE="$(as_root "$MAGISK -V" | tr -d '\r')"
