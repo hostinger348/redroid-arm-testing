@@ -128,6 +128,10 @@ jobs:
           if [ "$booted" != 1 ]; then
             echo "redroid_boot=fail"
             docker logs --tail 120 rd-p6 || true
+            docker exec rd-p6 /system/bin/sh -c 'ps -A' > evidence/container-ps.txt 2>&1 || true
+            docker exec rd-p6 /system/bin/sh -c 'getprop sys.boot_completed; getprop init.svc.zygote; getprop init.svc.surfaceflinger; getprop init.svc.bootanim; getprop init.svc.logd' > evidence/container-boot-props.txt 2>&1 || true
+            docker exec rd-p6 /system/bin/sh -c 'ls -la /data/adb /data/adb/magisk /data/adb/modules 2>&1' > evidence/container-data.txt 2>&1 || true
+            docker exec rd-p6 /system/bin/sh -c 'logcat -d -t 300' > evidence/container-logcat.txt 2>&1 || true
             exit 1
           fi
           echo "redroid_boot=ok"
