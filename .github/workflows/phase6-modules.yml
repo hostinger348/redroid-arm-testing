@@ -92,6 +92,17 @@ jobs:
           fi
           docker image inspect zelodroid/redroid:14-p6 --format '{{.Id}}' | tee evidence/image-id.txt
 
+      - name: Prepare profile identity before first boot
+        run: |
+          set -euo pipefail
+          mkdir -p "$DATA_DIR"
+          infra/identity/inject.sh \
+            --profile "$PROFILE" \
+            --data "$DATA_DIR" \
+            --validator /tmp/profile-validate \
+            --schema config/profile-schema.json
+          find "$DATA_DIR/adb/modules/zelodroid_identity" -maxdepth 1 -type f -print
+
       - name: Boot the golden image
         run: |
           set -euo pipefail
@@ -125,16 +136,6 @@ jobs:
           adb -s "$ADB_SERIAL" shell 'ls -l /system/etc/init/magisk/ 2>/dev/null' | tee evidence/magisk-payload.txt
           adb -s "$ADB_SERIAL" shell 'ls -l /sbin/magisk 2>/dev/null' | tee evidence/magisk-sbin.txt
           adb -s "$ADB_SERIAL" shell 'getprop ro.product.model' | tee evidence/model-before.txt
-
-      - name: Prepare profile identity
-        run: |
-          set -euo pipefail
-          infra/identity/inject.sh \
-            --profile "$PROFILE" \
-            --data "$DATA_DIR" \
-            --validator /tmp/profile-validate \
-            --schema config/profile-schema.json
-          find "$DATA_DIR/adb/modules/zelodroid_identity" -maxdepth 1 -type f -print
 
       - name: Fetch pinned modules
         run: |
