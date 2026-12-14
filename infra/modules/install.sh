@@ -262,7 +262,9 @@ EOF
       if [[ "$remote" == /system/* ]]; then
         rel="system/${remote#/system/}"
       elif [[ "$remote" == /vendor/* ]]; then
-        rel="system/vendor/${remote#/vendor/}"
+        rel="vendor/${remote#/vendor/}"
+      elif [[ "$remote" == /odm/* ]]; then
+        rel="odm/${remote#/odm/}"
       else
         rm -f "$localfile"
         continue
