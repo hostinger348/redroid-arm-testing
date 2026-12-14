@@ -21,7 +21,7 @@ android {
 
     packaging {
         resources {
-            merges += ['META-INF/xposed/*']
+            merges += 'META-INF/xposed/*'
         }
     }
 
@@ -33,4 +33,5 @@ android {
 
 dependencies {
     compileOnly 'io.github.libxposed:api:102.0.0'
+    compileOnly 'androidx.annotation:annotation:1.9.1'
 }

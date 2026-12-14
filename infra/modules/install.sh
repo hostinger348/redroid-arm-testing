@@ -76,16 +76,18 @@ magisk_bin() {
 }
 
 install_module() {
-  local name="$1" archive="$2" remote
+  local name="$1" archive="$2" remote output status
   [[ -f "$archive" ]] || die "missing archive for ${name}: ${archive}"
   remote="/data/local/tmp/zelodroid-${name}.zip"
   log "push ${name}"
   "${ADB[@]}" push "$archive" "$remote" >/dev/null
   log "install ${name}"
-  local output
-  output="$(as_root "$MAGISK --install-module $remote" 2>&1 || true)"
+  set +e
+  output="$(as_root "BOOTMODE=true MAGISK_VER_CODE=${MAGISK_VER_CODE} $MAGISK --install-module $remote" 2>&1)"
+  status=$?
+  set -e
   printf '%s\n' "$output"
-  if printf '%s' "$output" | grep -qiE 'install(ed|ing)? (module )?(failed|error)|! Failed'; then
+  if [[ "$status" -ne 0 ]] || printf '%s' "$output" | grep -qiE 'abort|install(ed|ing)? (module )?(failed|error)|! Failed'; then
     die "Magisk rejected ${name}"
   fi
   as_root "rm -f $remote" >/dev/null 2>&1 || true
@@ -101,7 +103,8 @@ copy_if_present() {
 wait_for_boot
 
 MAGISK="$(magisk_bin)" || die "Magisk binary not found; is this the Phase 6 image?"
-log "magisk: $MAGISK ($(as_root "$MAGISK -v" | tr -d '\r'))"
+MAGISK_VER_CODE="$(as_root "$MAGISK -V" | tr -d '\r')"
+log "magisk: $MAGISK ($(as_root "$MAGISK -v" | tr -d '\r'), code ${MAGISK_VER_CODE})"
 
 find_archive() {
   local pattern="$1" match
