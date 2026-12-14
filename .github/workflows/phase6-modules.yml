@@ -80,7 +80,16 @@ jobs:
       - name: Build Magisk-enabled Redroid 14 golden image
         run: |
           mkdir -p evidence
-          bash infra/images/redroid-patched/build.sh --android 14 --tag zelodroid/redroid:14-p6
+          set +e
+          bash infra/images/redroid-patched/build.sh --android 14 --tag zelodroid/redroid:14-p6 2>&1 | tee evidence/image-build.log
+          status=${PIPESTATUS[0]}
+          set -e
+          if [ "$status" -ne 0 ]; then
+            docker info > evidence/docker-info.txt 2>&1 || true
+            docker images > evidence/docker-images.txt 2>&1 || true
+            docker system df > evidence/docker-df.txt 2>&1 || true
+            exit "$status"
+          fi
           docker image inspect zelodroid/redroid:14-p6 --format '{{.Id}}' | tee evidence/image-id.txt
 
       - name: Boot the golden image
@@ -186,19 +195,20 @@ jobs:
 
       - name: Collect diagnostics
         if: always()
+        timeout-minutes: 5
         run: |
           set +e
           mkdir -p evidence
-          adb -s "$ADB_SERIAL" shell 'ls -la /data/adb/modules' > evidence/modules.txt 2>&1
-          adb -s "$ADB_SERIAL" shell '/data/adb/magisk/magisk -v; /data/adb/magisk/magisk -V' > evidence/magisk.txt 2>&1
-          adb -s "$ADB_SERIAL" shell 'getprop | grep -E "ro.product|ro.build|gsm.operator|ro.boot|ro.serialno"' > evidence/getprop.txt 2>&1
-          adb -s "$ADB_SERIAL" shell 'dumpsys SurfaceFlinger | grep -i GLES' > evidence/gles.txt 2>&1
-          adb -s "$ADB_SERIAL" shell 'dumpsys sensorservice' > evidence/sensors.txt 2>&1
-          adb -s "$ADB_SERIAL" shell 'dumpsys battery' > evidence/battery.txt 2>&1
-          adb -s "$ADB_SERIAL" shell 'settings get secure android_id' > evidence/android-id.txt 2>&1
-          adb -s "$ADB_SERIAL" logcat -d -t 800 > evidence/logcat.txt 2>&1
-          docker logs --tail 240 rd-p6 > evidence/docker.log 2>&1
-          docker ps -a > evidence/docker-ps.txt 2>&1
+          timeout 15 adb -s "$ADB_SERIAL" shell 'ls -la /data/adb/modules' > evidence/modules.txt 2>&1
+          timeout 15 adb -s "$ADB_SERIAL" shell '/data/adb/magisk/magisk -v; /data/adb/magisk/magisk -V' > evidence/magisk.txt 2>&1
+          timeout 15 adb -s "$ADB_SERIAL" shell 'getprop | grep -E "ro.product|ro.build|gsm.operator|ro.boot|ro.serialno"' > evidence/getprop.txt 2>&1
+          timeout 15 adb -s "$ADB_SERIAL" shell 'dumpsys SurfaceFlinger | grep -i GLES' > evidence/gles.txt 2>&1
+          timeout 15 adb -s "$ADB_SERIAL" shell 'dumpsys sensorservice' > evidence/sensors.txt 2>&1
+          timeout 15 adb -s "$ADB_SERIAL" shell 'dumpsys battery' > evidence/battery.txt 2>&1
+          timeout 15 adb -s "$ADB_SERIAL" shell 'settings get secure android_id' > evidence/android-id.txt 2>&1
+          timeout 15 adb -s "$ADB_SERIAL" logcat -d -t 800 > evidence/logcat.txt 2>&1
+          timeout 15 docker logs --tail 240 rd-p6 > evidence/docker.log 2>&1
+          timeout 15 docker ps -a > evidence/docker-ps.txt 2>&1
 
       - name: Upload Phase 6 evidence
         if: always()

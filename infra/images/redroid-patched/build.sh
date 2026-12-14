@@ -33,9 +33,14 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-case "$ANDROID" in 12|14) ;; *) echo "--android must be 12 or 14" >&2; exit 2 ;; esac
+case "$ANDROID" in
+  11) DEFAULT_BASE="redroid/redroid@sha256:f070231146ba5043bdb225a1f51c77ef0765c1157131b26cb827078bf536c922" ;;
+  12) DEFAULT_BASE="redroid/redroid@sha256:d3fb6daeaed9a7c98b05d649ed925ad9c6f45f578d1fd8c386951595d53778b2" ;;
+  14) DEFAULT_BASE="redroid/redroid@sha256:d9ef29d08c5e7ff6d4771a9894d4df47725d9a733dc251c47bc40782cc86359a" ;;
+  *) echo "--android must be 11, 12 or 14" >&2; exit 2 ;;
+esac
 TAG="${TAG:-zelodroid/redroid:${ANDROID}-p6}"
-BASE_IMAGE="${BASE_IMAGE:-redroid/redroid:${ANDROID}.0.0-latest}"
+BASE_IMAGE="${BASE_IMAGE:-$DEFAULT_BASE}"
 
 command -v docker >/dev/null || { echo "docker is required" >&2; exit 1; }
 command -v unzip >/dev/null || { echo "unzip is required" >&2; exit 1; }
@@ -92,13 +97,29 @@ for required in magisk busybox magiskpolicy magiskinit magiskboot; do
   }
 done
 
+echo "== pull ${BASE_IMAGE} =="
+if ! docker pull "$BASE_IMAGE"; then
+  for attempt in 1 2 3; do
+    echo "pull retry ${attempt}"
+    sleep 10
+    docker pull "$BASE_IMAGE" && break
+  done
+fi
+docker image inspect "$BASE_IMAGE" >/dev/null || {
+  echo "base image is not available after pull retries: ${BASE_IMAGE}" >&2
+  exit 1
+}
+
 echo "== build ${TAG} from ${BASE_IMAGE} =="
 build_args=(--platform linux/arm64 --build-arg "BASE_IMAGE=${BASE_IMAGE}" -t "$TAG")
 if [[ "$NO_CACHE" == "1" ]]; then
   build_args+=(--no-cache)
 fi
 if docker buildx version >/dev/null 2>&1; then
-  docker buildx build "${build_args[@]}" "$BUILD_DIR"
+  docker buildx build --progress=plain "${build_args[@]}" "$BUILD_DIR" || {
+    echo "buildx build failed; retrying with docker build" >&2
+    docker build "${build_args[@]}" "$BUILD_DIR"
+  }
 else
   echo "buildx not available; falling back to docker build"
   docker build "${build_args[@]}" "$BUILD_DIR"
