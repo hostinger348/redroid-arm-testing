@@ -239,6 +239,14 @@ jobs:
           docker exec rd-p6 ls -la /data/adb/lspd/log > evidence/lspd-log-files.txt 2>&1
           docker exec rd-p6 sh -c 'for f in /data/adb/lspd/log/*; do [ -f "$f" ] && echo "=== $f ===" && cat "$f"; done' > evidence/lspd-logs.txt 2>&1
           docker exec rd-p6 /data/adb/lspd/cli --help > evidence/lspd-cli.txt 2>&1
+          docker exec rd-p6 /data/adb/lspd/cli --json modules ls > evidence/cli-modules.json 2>&1
+          docker exec rd-p6 /data/adb/lspd/cli --json modules ls -e > evidence/cli-enabled.json 2>&1
+          docker exec rd-p6 /data/adb/lspd/cli --json scope ls com.zelodroid.zelosensor > evidence/cli-scope.json 2>&1
+          docker exec rd-p6 /data/adb/lspd/cli log cat -v > evidence/cli-verbose.log 2>&1
+          cat evidence/cli-modules.json
+          cat evidence/cli-enabled.json
+          cat evidence/cli-scope.json
+          tail -n 120 evidence/cli-verbose.log
           cat evidence/vector-files.txt
           cat evidence/vector-db.txt
           cat evidence/lspd-log-files.txt
