@@ -117,7 +117,10 @@ copy_if_present() {
   local src="$1" dst="$2"
   [[ -f "$src" ]] || return 0
   log "config $(basename "$src") -> $dst"
-  "${ADB[@]}" push "$src" "$dst" >/dev/null
+  as_root "mkdir -p $(dirname "$dst")" >/dev/null 2>&1 || true
+  if ! "${ADB[@]}" push "$src" "$dst" >/dev/null 2>&1; then
+    log "warning: could not push $(basename "$src") to $dst"
+  fi
 }
 
 # Vector records enabled modules in /data/adb/lspd/config/modules_config.db.
@@ -351,9 +354,7 @@ if [[ -n "$PROFILE" ]]; then
   copy_if_present "${PROFILE}/identifiers.conf" "/data/adb/modules/devicespooflab/config/identifiers.conf"
   copy_if_present "${PROFILE}/build_info.conf" "/data/adb/modules/devicespooflab/config/build_info.conf"
   for pif_dir in playintegrityfix playintegrityfork; do
-    if as_root "[ -d /data/adb/modules/${pif_dir} ]" >/dev/null 2>&1; then
-      copy_if_present "${PROFILE}/custom.pif.prop" "/data/adb/modules/${pif_dir}/custom.pif.prop"
-    fi
+    copy_if_present "${PROFILE}/custom.pif.prop" "/data/adb/modules/${pif_dir}/custom.pif.prop"
   done
   copy_if_present "${PROFILE}/sensors.json" "/data/adb/zelosensor/config.json"
   if [[ -f "${PROFILE}/keybox.xml" ]]; then

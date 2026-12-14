@@ -45,6 +45,33 @@ jobs:
             infra/modules/zelosensor/probe/build/outputs/apk/debug/*.apk
           retention-days: 14
 
+  sensorhal:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    steps:
+      - name: Pull Redroid 11 and export the sensor HAL tree
+        run: |
+          set -euo pipefail
+          docker pull redroid/redroid@sha256:f070231146ba5043bdb225a1f51c77ef0765c1157131b26cb827078bf536c922
+          docker rm -f r11 >/dev/null 2>&1 || true
+          docker create --name r11 redroid/redroid@sha256:f070231146ba5043bdb225a1f51c77ef0765c1157131b26cb827078bf536c922
+          mkdir -p sensor-hal
+          docker cp r11:/vendor/bin/hw sensor-hal/bin 2>&1 || true
+          docker cp r11:/vendor/etc/init sensor-hal/init 2>&1 || true
+          docker cp r11:/vendor/lib64 sensor-hal/lib64 2>&1 || true
+          docker cp r11:/vendor/etc/vintf sensor-hal/vintf 2>&1 || true
+          find sensor-hal -iname '*sensor*' -o -iname '*ranchu*' -o -iname '*mock*' | sort > sensor-hal-list.txt 2>&1 || true
+          cat sensor-hal-list.txt
+          docker rm -f r11 >/dev/null 2>&1 || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: redroid11-sensor-hal
+          path: |
+            sensor-hal/
+            sensor-hal-list.txt
+          retention-days: 14
+
   phase6:
     needs: sensor
     runs-on: ubuntu-24.04-arm
