@@ -350,7 +350,11 @@ if [[ -n "$PROFILE" ]]; then
   copy_if_present "${PROFILE}/device_identity.conf" "/data/adb/modules/devicespooflab/config/device_identity.conf"
   copy_if_present "${PROFILE}/identifiers.conf" "/data/adb/modules/devicespooflab/config/identifiers.conf"
   copy_if_present "${PROFILE}/build_info.conf" "/data/adb/modules/devicespooflab/config/build_info.conf"
-  copy_if_present "${PROFILE}/custom.pif.prop" "/data/adb/modules/playintegrityfix/custom.pif.prop"
+  for pif_dir in playintegrityfix playintegrityfork; do
+    if as_root "[ -d /data/adb/modules/${pif_dir} ]" >/dev/null 2>&1; then
+      copy_if_present "${PROFILE}/custom.pif.prop" "/data/adb/modules/${pif_dir}/custom.pif.prop"
+    fi
+  done
   copy_if_present "${PROFILE}/sensors.json" "/data/adb/zelosensor/config.json"
   if [[ -f "${PROFILE}/keybox.xml" ]]; then
     log "install owner-supplied keybox"

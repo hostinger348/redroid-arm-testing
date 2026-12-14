@@ -83,13 +83,19 @@ module_active() {
     | grep -q yes
 }
 
-for id in zygisksu zygisk_vector zygisk_shamiko devicespooflab tricky_store playintegrityfix; do
+for id in zygisksu zygisk_vector zygisk_shamiko devicespooflab tricky_store; do
   if module_active "$id"; then
     record "module:${id}" true "active" "active"
   else
     record "module:${id}" false "active" "missing or disabled"
   fi
 done
+
+if module_active playintegrityfix || module_active playintegrityfork; then
+  record "module:playintegrityfix" true "active" "active"
+else
+  record "module:playintegrityfix" false "active" "missing or disabled"
+fi
 
 MAGISK=""
 for candidate in /data/adb/magisk/magisk /system/etc/init/magisk/magisk /sbin/magisk; do
@@ -124,8 +130,15 @@ else
   record "hma:package" false "installed" "not installed"
 fi
 
-if shell "[ -f /data/adb/modules/playintegrityfix/custom.pif.prop ] && echo yes" | grep -q yes; then
-  record "pif:config" true "present" "custom.pif.prop present"
+pif_config=""
+for pif_dir in playintegrityfix playintegrityfork; do
+  if shell "[ -f /data/adb/modules/${pif_dir}/custom.pif.prop ] && echo yes" | grep -q yes; then
+    pif_config="/data/adb/modules/${pif_dir}/custom.pif.prop"
+    break
+  fi
+done
+if [[ -n "$pif_config" ]]; then
+  record "pif:config" true "present" "$pif_config"
 else
   record "pif:config" false "present" "missing" 1 "PIF runs with its default config"
 fi
