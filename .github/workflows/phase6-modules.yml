@@ -247,6 +247,12 @@ jobs:
           cat evidence/lspd-log-files.txt
           tail -n 120 evidence/lspd-logs.txt
           cat evidence/vector-logs.txt
+          docker exec rd-p6 sh -c 'for p in $(pidof surfaceflinger); do echo PID=$p; grep -E "libGLESv2|libEGL|swiftshader" /proc/$p/maps; done' > evidence/sf-maps.txt 2>&1
+          docker exec rd-p6 sh -c 'ls -l /system/lib64/egl /vendor/lib64/egl /system/lib/egl /vendor/lib/egl 2>&1' > evidence/egl-dirs.txt 2>&1
+          echo ---SF-MAPS---
+          cat evidence/sf-maps.txt
+          echo ---EGL-DIRS---
+          cat evidence/egl-dirs.txt
 
       - name: Run the ZeloSensor probe
         continue-on-error: true
