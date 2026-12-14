@@ -17,6 +17,7 @@ CACHE="${HERE}/cache"
 DO_REBOOT=1
 SKIP_GAPPS=0
 SKIP_IDENTITY=0
+CONTAINER=""
 
 usage() {
   sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'
@@ -28,6 +29,7 @@ while [[ $# -gt 0 ]]; do
     --android) ANDROID="${2:?--android needs 12 or 14}"; shift 2 ;;
     --profile) PROFILE="${2:?--profile needs a directory}"; shift 2 ;;
     --cache) CACHE="${2:?--cache needs a directory}"; shift 2 ;;
+    --container) CONTAINER="${2:?--container needs a docker container name}"; shift 2 ;;
     --no-reboot) DO_REBOOT=0; shift ;;
     --skip-gapps) SKIP_GAPPS=1; shift ;;
     --skip-identity) SKIP_IDENTITY=1; shift ;;
@@ -224,8 +226,14 @@ else
 fi
 
 if [[ "$DO_REBOOT" == "1" ]]; then
-  log "reboot"
-  "${ADB[@]}" reboot || true
+  if [[ -n "$CONTAINER" ]]; then
+    command -v docker >/dev/null || die "docker is required for --container"
+    log "docker restart ${CONTAINER}"
+    docker restart "$CONTAINER" >/dev/null
+  else
+    log "adb reboot"
+    "${ADB[@]}" reboot || true
+  fi
   sleep 5
   wait_for_boot
 fi
@@ -233,6 +241,6 @@ fi
 log "installed modules"
 as_root "ls /data/adb/modules" || true
 
-if [[ -x "${HERE}/verify.sh" ]]; then
+if [[ "$SKIP_GAPPS" == "0" && "$SKIP_IDENTITY" == "0" && -x "${HERE}/verify.sh" ]]; then
   "${HERE}/verify.sh" --serial "$SERIAL" --android "$ANDROID" ${PROFILE:+--profile "$PROFILE"}
 fi

@@ -56,7 +56,7 @@ jobs:
       DATA_DIR: ${{ github.workspace }}/phase6-data
       STAGE_DIR: ${{ github.workspace }}/phase6-stage
       SKIP_GAPPS: '1'
-      SKIP_IDENTITY: '1'
+      SKIP_IDENTITY: '0'
 
     steps:
       - uses: actions/checkout@v4
@@ -176,6 +176,7 @@ jobs:
             --android 14
             --profile "$STAGE_DIR/identity"
             --cache "$PWD/infra/modules/cache"
+            --container rd-p6
           )
           if [ "${SKIP_GAPPS:-0}" = "1" ]; then args+=(--skip-gapps); fi
           if [ "${SKIP_IDENTITY:-0}" = "1" ]; then args+=(--skip-identity); fi
