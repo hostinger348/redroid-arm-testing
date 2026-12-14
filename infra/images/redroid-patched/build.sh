@@ -1,0 +1,104 @@
+#!/usr/bin/env bash
+# Phase 6 — build the Magisk-enabled Redroid golden image.
+#
+# Usage:
+#   build.sh --android 14 [--tag zelodroid/redroid:14-p6] [--base-image IMAGE]
+#            [--magisk-apk FILE] [--no-cache]
+#
+# The Magisk payload comes from the pinned APK in modules.lock.json. This script
+# reproduces the bootless Redroid install used by the community redroid-script:
+# native libs are staged under /system/etc/init/magisk and bootanim.rc starts
+# magiskd at post-fs-data.
+set -euo pipefail
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+LOCK="${HERE}/../../modules/modules.lock.json"
+ANDROID=""
+TAG=""
+BASE_IMAGE=""
+MAGISK_APK=""
+NO_CACHE=0
+
+usage() { sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'; }
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --android) ANDROID="${2:?--android needs 12 or 14}"; shift 2 ;;
+    --tag) TAG="${2:?--tag needs an image name}"; shift 2 ;;
+    --base-image) BASE_IMAGE="${2:?--base-image needs an image}"; shift 2 ;;
+    --magisk-apk) MAGISK_APK="${2:?--magisk-apk needs a file}"; shift 2 ;;
+    --no-cache) NO_CACHE=1; shift ;;
+    -h|--help) usage; exit 0 ;;
+    *) echo "unknown argument: $1" >&2; usage >&2; exit 2 ;;
+  esac
+done
+
+case "$ANDROID" in 12|14) ;; *) echo "--android must be 12 or 14" >&2; exit 2 ;; esac
+TAG="${TAG:-zelodroid/redroid:${ANDROID}-p6}"
+BASE_IMAGE="${BASE_IMAGE:-redroid/redroid:${ANDROID}.0.0-latest}"
+
+command -v docker >/dev/null || { echo "docker is required" >&2; exit 1; }
+command -v unzip >/dev/null || { echo "unzip is required" >&2; exit 1; }
+command -v jq >/dev/null || { echo "jq is required" >&2; exit 1; }
+command -v sha256sum >/dev/null || { echo "sha256sum is required" >&2; exit 1; }
+
+CACHE="${HERE}/cache"
+mkdir -p "$CACHE"
+
+if [[ -z "$MAGISK_APK" ]]; then
+  MAGISK_APK="${CACHE}/Magisk-v31.1.apk"
+  url="$(jq -r '.modules.magisk.url' "$LOCK")"
+  sha="$(jq -r '.modules.magisk.sha256' "$LOCK")"
+  if [[ ! -f "$MAGISK_APK" ]] || ! echo "${sha}  ${MAGISK_APK}" | sha256sum -c --status -; then
+    echo "fetch Magisk: $url"
+    curl -fL --retry 3 -o "$MAGISK_APK" "$url"
+  fi
+  echo "${sha}  ${MAGISK_APK}" | sha256sum -c --status - || {
+    echo "Magisk SHA256 mismatch: $MAGISK_APK" >&2
+    exit 1
+  }
+fi
+
+BUILD_DIR="$(mktemp -d)"
+trap 'rm -rf "$BUILD_DIR"' EXIT
+
+echo "== stage Magisk payload =="
+mkdir -p "${BUILD_DIR}/magisk/system/etc/init/magisk" "${BUILD_DIR}/magisk/sbin"
+touch "${BUILD_DIR}/magisk/sbin/.keep"
+
+unzip -q -o "$MAGISK_APK" 'lib/arm64-v8a/*' 'assets/*.sh' -d "${BUILD_DIR}/apk"
+
+for lib in "${BUILD_DIR}"/apk/lib/arm64-v8a/*.so; do
+  base="$(basename "$lib")"
+  name="${base#lib}"
+  name="${name%.so}"
+  cp "$lib" "${BUILD_DIR}/magisk/system/etc/init/magisk/${name}"
+done
+chmod 0755 "${BUILD_DIR}"/magisk/system/etc/init/magisk/*
+
+for script in "${BUILD_DIR}"/apk/assets/*.sh; do
+  [[ -f "$script" ]] || continue
+  cp "$script" "${BUILD_DIR}/magisk/system/etc/init/magisk/"
+done
+
+cp "$MAGISK_APK" "${BUILD_DIR}/magisk/system/etc/init/magisk/magisk.apk"
+cp "${HERE}/Dockerfile" "${BUILD_DIR}/Dockerfile"
+cp "${HERE}/bootanim.rc" "${BUILD_DIR}/bootanim.rc"
+
+for required in magisk busybox magiskpolicy magiskinit magiskboot; do
+  [[ -x "${BUILD_DIR}/magisk/system/etc/init/magisk/${required}" ]] || {
+    echo "Magisk payload is missing ${required}" >&2
+    exit 1
+  }
+done
+
+echo "== build ${TAG} from ${BASE_IMAGE} =="
+build_args=(--platform linux/arm64 --build-arg "BASE_IMAGE=${BASE_IMAGE}" -t "$TAG")
+if [[ "$NO_CACHE" == "1" ]]; then
+  build_args+=(--no-cache)
+fi
+docker buildx build "${build_args[@]}" "$BUILD_DIR"
+
+echo
+echo "built ${TAG}"
+echo "run: docker run -d --privileged --name <profile> -v <data>:/data -p 127.0.0.1:5555:5555 ${TAG} androidboot.redroid_gpu_mode=guest androidboot.redroid_width=1080 androidboot.redroid_height=2400 androidboot.redroid_dpi=420"

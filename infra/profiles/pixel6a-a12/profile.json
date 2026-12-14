@@ -1,0 +1,83 @@
+{
+  "android_version": 12,
+  "execution_backend": "redroid-arm",
+  "device": {
+    "manufacturer": "Google",
+    "brand": "google",
+    "model": "Pixel 6a",
+    "device_codename": "bluejay",
+    "product": "bluejay",
+    "board": "bluejay",
+    "hardware": "tensor",
+    "build_fingerprint": "google/bluejay/bluejay:12/SQ3A.220705.004/8830084:user/release-keys",
+    "build_id": "SQ3A.220705.004",
+    "build_display_id": "SQ3A.220705.004",
+    "build_type": "user",
+    "build_tags": "release-keys",
+    "security_patch": "2022-07-05",
+    "serialno": "2B161FDH200094"
+  },
+  "secure": {
+    "android_id": "4a1f09c37b2e8d65",
+    "bluetooth_address": "06:11:22:33:44:56"
+  },
+  "telephony": {
+    "imei": "356938035643817",
+    "sim_state": "READY",
+    "carrier_mcc": "310",
+    "carrier_mnc": "260",
+    "carrier_name": "T-Mobile"
+  },
+  "network": {
+    "wifi_mac_persistent": "06:11:22:33:44:55",
+    "wifi_mac_randomization": "persistent",
+    "bluetooth_mac": "06:11:22:33:44:56"
+  },
+  "hardware": {
+    "ram_mb": 6144,
+    "storage_gb": 128,
+    "cpu_abi": "arm64-v8a",
+    "cpu_cores": 8,
+    "cpu_hardware": "tensor",
+    "cpu_board": "bluejay",
+    "gpu_renderer": "Mali-G78",
+    "gpu_vendor": "ARM"
+  },
+  "display": {
+    "width_px": 1080,
+    "height_px": 2400,
+    "density_dpi": 420,
+    "refresh_hz": 60,
+    "physical_size_inches": 6.1
+  },
+  "sensors": {
+    "accelerometer": true,
+    "gyroscope": true,
+    "magnetometer": true,
+    "proximity": true,
+    "light": true,
+    "barometer": true,
+    "step_counter": true,
+    "noise_seed": "0f1e2d3c4b5a6978"
+  },
+  "battery": {
+    "level_percent": 64,
+    "status": "DISCHARGING",
+    "health": "GOOD",
+    "temperature_c": 27.0,
+    "voltage_mv": 4150
+  },
+  "advertising": {
+    "gaid": "5f2c1a90-3b47-4d68-9e21-7c8a0b1d2e3f"
+  },
+  "security": {
+    "root_status": "unrooted",
+    "bootloader_locked": true,
+    "selinux": "enforcing"
+  },
+  "locale": {
+    "language": "en",
+    "region": "US",
+    "timezone": "America/New_York"
+  }
+}

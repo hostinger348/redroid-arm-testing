@@ -1,0 +1,249 @@
+#!/usr/bin/env bash
+# Phase 6 — post-boot verification of the module stack and the injected identity.
+#
+# Usage:
+#   verify.sh --serial 127.0.0.1:5555 [--android 14] [--profile profile.json]
+#             [--json-out evidence/phase6-modules.json] [--allow-optional]
+#
+# Hard checks fail the run. Optional checks (owner keybox attestation, the
+# in-house sensor module) are reported but do not fail when --allow-optional is
+# set; that is how the Phase 6 acceptance record distinguishes "installed" from
+# "real attestation deferred".
+set -euo pipefail
+
+SERIAL=""
+ANDROID=""
+PROFILE=""
+JSON_OUT=""
+ALLOW_OPTIONAL=0
+
+usage() {
+  sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'
+}
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --serial) SERIAL="${2:?--serial needs adb serial}"; shift 2 ;;
+    --android) ANDROID="${2:?--android needs 12 or 14}"; shift 2 ;;
+    --profile) PROFILE="${2:?--profile needs a JSON file}"; shift 2 ;;
+    --json-out) JSON_OUT="${2:?--json-out needs a path}"; shift 2 ;;
+    --allow-optional) ALLOW_OPTIONAL=1; shift ;;
+    -h|--help) usage; exit 0 ;;
+    *) echo "unknown argument: $1" >&2; usage >&2; exit 2 ;;
+  esac
+done
+
+[[ -n "$SERIAL" ]] || { echo "--serial is required" >&2; exit 2; }
+command -v adb >/dev/null || { echo "adb is required" >&2; exit 1; }
+command -v jq >/dev/null || { echo "jq is required" >&2; exit 1; }
+
+ADB=(adb -s "$SERIAL")
+CHECKS_FILE="$(mktemp)"
+trap 'rm -f "$CHECKS_FILE"' EXIT
+
+record() {
+  local name="$1" ok="$2" expected="$3" actual="$4" optional="${5:-0}" detail="${6:-}"
+  jq -cn \
+    --arg name "$name" --argjson ok "$ok" --arg expected "$expected" \
+    --arg actual "$actual" --argjson optional "$optional" --arg detail "$detail" \
+    '{name:$name, ok:$ok, expected:$expected, actual:$actual, optional:$optional, detail:$detail}' \
+    >> "$CHECKS_FILE"
+}
+
+shell() { "${ADB[@]}" shell "$@" 2>/dev/null | tr -d '\r'; }
+
+profile_get() {
+  [[ -n "$PROFILE" ]] || { echo ""; return; }
+  jq -r "if .profile then .profile else . end | $1 // empty" "$PROFILE"
+}
+
+# ---------------------------------------------------------------------------
+# Module presence
+# ---------------------------------------------------------------------------
+module_active() {
+  local id="$1"
+  shell "[ -f /data/adb/modules/${id}/module.prop ] && [ ! -e /data/adb/modules/${id}/disable ] && [ ! -e /data/adb/modules/${id}/remove ] && echo yes" \
+    | grep -q yes
+}
+
+for id in zygisksu zygisk_lsposed zygisk_shamiko devicespooflab tricky_store playintegrityfix; do
+  if module_active "$id"; then
+    record "module:${id}" true "active" "active"
+  else
+    record "module:${id}" false "active" "missing or disabled"
+  fi
+done
+
+MAGISK=""
+for candidate in /data/adb/magisk/magisk /system/etc/init/magisk/magisk /sbin/magisk; do
+  if shell "[ -x $candidate ] && echo yes" | grep -q yes; then MAGISK="$candidate"; break; fi
+done
+if [[ -n "$MAGISK" ]]; then
+  record "magisk:version" true "installed" "$(shell "$MAGISK -v")"
+else
+  record "magisk:version" false "installed" "magisk binary not found"
+fi
+
+# LSPosed daemon proves the hook engine survived boot.
+if shell "ps -A" | grep -qi 'lspd'; then
+  record "lsposed:daemon" true "running" "lspd process present"
+else
+  record "lsposed:daemon" false "running" "lspd process not found"
+fi
+
+# GMS is required for GAID and Play Integrity.
+for pkg in com.google.android.gms com.android.vending; do
+  if shell "pm list packages $pkg" | grep -q "$pkg"; then
+    record "gms:${pkg}" true "installed" "installed"
+  else
+    record "gms:${pkg}" false "installed" "not installed"
+  fi
+done
+
+if shell "pm list packages icu.nullptr.hidemyapplist" | grep -q hidemyapplist; then
+  record "hma:package" true "installed" "installed"
+else
+  record "hma:package" false "installed" "not installed"
+fi
+
+# ---------------------------------------------------------------------------
+# Identity layers
+# ---------------------------------------------------------------------------
+prop_check() {
+  local prop="$1" expected="$2" name="$3"
+  local actual
+  actual="$(shell getprop "$prop")"
+  if [[ -z "$expected" ]]; then
+    record "$name" true "" "$actual" 1 "profile field not set"
+  elif [[ "$actual" == "$expected" ]]; then
+    record "$name" true "$expected" "$actual"
+  else
+    record "$name" false "$expected" "$actual"
+  fi
+}
+
+if [[ -n "$PROFILE" ]]; then
+  prop_check ro.product.manufacturer "$(profile_get '.device.manufacturer')" "layer1:manufacturer"
+  prop_check ro.product.brand "$(profile_get '.device.brand')" "layer1:brand"
+  prop_check ro.product.model "$(profile_get '.device.model')" "layer1:model"
+  prop_check ro.product.device "$(profile_get '.device.device_codename')" "layer1:device"
+  prop_check ro.build.fingerprint "$(profile_get '.device.build_fingerprint')" "layer1:fingerprint"
+  prop_check ro.build.id "$(profile_get '.device.build_id')" "layer1:build_id"
+  prop_check ro.build.version.security_patch "$(profile_get '.device.security_patch')" "layer1:security_patch"
+  prop_check ro.serialno "$(profile_get '.device.serialno')" "layer1:serialno"
+  prop_check ro.boot.flash.locked "$(profile_get 'if .security.bootloader_locked then "1" else "0" end')" "layer10:bootloader_locked"
+  prop_check ro.build.selinux "$(profile_get '.security.selinux')" "layer10:selinux"
+
+  android_id="$(shell settings get secure android_id)"
+  expected_id="$(profile_get '.secure.android_id')"
+  if [[ -z "$expected_id" ]]; then
+    record "layer2:android_id" true "" "$android_id" 1 "profile field not set"
+  elif [[ "$android_id" == "$expected_id" ]]; then
+    record "layer2:android_id" true "$expected_id" "$android_id"
+  else
+    record "layer2:android_id" false "$expected_id" "$android_id"
+  fi
+
+  expected_numeric="$(profile_get '.telephony.carrier_mcc')$(profile_get '.telephony.carrier_mnc')"
+  prop_check gsm.operator.numeric "$expected_numeric" "layer3:operator_numeric"
+  prop_check gsm.operator.alpha "$(profile_get '.telephony.carrier_name')" "layer3:operator_alpha"
+
+  eth_mac="$(shell "ip link show eth0 2>/dev/null" | awk '/ether/ {print $2; exit}' || true)"
+  expected_mac="$(profile_get '.network.wifi_mac_persistent')"
+  if [[ -z "$expected_mac" ]]; then
+    record "layer4:wifi_mac" true "" "$eth_mac" 1 "profile field not set"
+  elif [[ "${eth_mac,,}" == "${expected_mac,,}" ]]; then
+    record "layer4:wifi_mac" true "$expected_mac" "$eth_mac"
+  else
+    record "layer4:wifi_mac" false "$expected_mac" "$eth_mac"
+  fi
+
+  width="$(profile_get '.display.width_px')"
+  height="$(profile_get '.display.height_px')"
+  density="$(profile_get '.display.density_dpi')"
+  wm_size="$(shell wm size)"
+  wm_density="$(shell wm density)"
+  if [[ -n "$width" && -n "$height" ]]; then
+    if [[ "$wm_size" == *"${width}x${height}"* ]]; then
+      record "layer6:screen_size" true "${width}x${height}" "$wm_size"
+    else
+      record "layer6:screen_size" false "${width}x${height}" "$wm_size"
+    fi
+  fi
+  if [[ -n "$density" ]]; then
+    if [[ "$wm_density" == *"$density"* ]]; then
+      record "layer6:density" true "$density" "$wm_density"
+    else
+      record "layer6:density" false "$density" "$wm_density"
+    fi
+  fi
+
+  sensors_out="$(shell dumpsys sensorservice)"
+  sensor_expect() {
+    local field="$1" label="$2"
+    local wanted
+    wanted="$(profile_get ".sensors.${field}")"
+    [[ "$wanted" == "true" ]] || return 0
+    if printf '%s' "$sensors_out" | grep -qi "$label"; then
+      record "layer7:${field}" true "present" "present"
+    else
+      record "layer7:${field}" false "present" "absent" 1 "requires zelosensor"
+    fi
+  }
+  sensor_expect accelerometer ACCELEROMETER
+  sensor_expect gyroscope GYROSCOPE
+  sensor_expect magnetometer 'MAGNETIC FIELD'
+  sensor_expect proximity PROXIMITY
+  sensor_expect light LIGHT
+  sensor_expect barometer PRESSURE
+  sensor_expect step_counter 'STEP COUNTER'
+
+  battery_out="$(shell dumpsys battery)"
+  battery_level="$(printf '%s\n' "$battery_out" | awk -F': ' '/level:/ {print $2; exit}')"
+  expected_level="$(profile_get '.battery.level_percent')"
+  if [[ -n "$expected_level" ]]; then
+    if [[ "$battery_level" == "$expected_level" ]]; then
+      record "layer8:battery_level" true "$expected_level" "$battery_level"
+    else
+      record "layer8:battery_level" false "$expected_level" "$battery_level" 1 "dumpsys battery set is best-effort"
+    fi
+  fi
+
+  gpu_vendor="$(profile_get '.hardware.gpu_vendor')"
+  gpu_renderer="$(profile_get '.hardware.gpu_renderer')"
+  gles="$(shell dumpsys SurfaceFlinger | grep -i 'GLES:' | head -n1 || true)"
+  if [[ -n "$gpu_renderer" ]]; then
+    if printf '%s' "$gles" | grep -qi "$gpu_renderer"; then
+      record "layer5:gpu_renderer" true "$gpu_renderer" "$gles"
+    else
+      record "layer5:gpu_renderer" false "$gpu_renderer" "${gles:-no GLES line}" 1 "swiftshader patch may be required"
+    fi
+  fi
+fi
+
+# ---------------------------------------------------------------------------
+# TrickyStore keybox state
+# ---------------------------------------------------------------------------
+keybox_state="$(shell "ls -l /data/adb/tricky_store/keybox.xml 2>/dev/null")"
+if [[ -n "$keybox_state" ]]; then
+  record "tricky_store:keybox" true "present" "$keybox_state"
+else
+  record "tricky_store:keybox" true "owner-supplied" "deferred" 1 "real attestation deferred by owner decision"
+fi
+
+# ---------------------------------------------------------------------------
+# Emit
+# ---------------------------------------------------------------------------
+jq -s '{checked_at: (now | todate), checks: ., summary: {total: length, passed: (map(select(.ok)) | length), failed: (map(select(.ok | not) | select(.optional | not)) | length), optional_failed: (map(select(.ok | not) | select(.optional)) | length)}}' "$CHECKS_FILE" | tee "${JSON_OUT:-/dev/stdout}"
+
+failed="$(jq -s '[.[] | select(.ok | not) | select(.optional | not)] | length' "$CHECKS_FILE")"
+optional_failed="$(jq -s '[.[] | select(.ok | not) | select(.optional)] | length' "$CHECKS_FILE")"
+if [[ "$failed" -gt 0 ]]; then
+  echo "phase 6 verification failed: ${failed} hard check(s)" >&2
+  exit 1
+fi
+if [[ "$optional_failed" -gt 0 && "$ALLOW_OPTIONAL" != "1" ]]; then
+  echo "phase 6 verification: ${optional_failed} optional check(s) failed (use --allow-optional to accept)" >&2
+  exit 1
+fi
+echo "phase 6 verification passed" >&2

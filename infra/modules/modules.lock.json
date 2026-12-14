@@ -1,0 +1,131 @@
+{
+  "schema_version": 1,
+  "phase": 6,
+  "generated": "2026-12-14",
+  "android_targets": [12, 14],
+  "install_order": [
+    "litegapps",
+    "zygisk-next",
+    "lsposed",
+    "shamiko",
+    "devicespooflab",
+    "tricky-store",
+    "playintegrityfork",
+    "hide-my-applist",
+    "zelosensor"
+  ],
+  "modules": {
+    "magisk": {
+      "kind": "runtime",
+      "version": "v31.1",
+      "url": "https://github.com/ayasa520/Magisk/releases/download/v31.1/Magisk-v31.1.apk",
+      "sha256": "9d514204826bbe3765e6dbe1e958a9db97cb5c10a439b18125e63450ddf2cc3c",
+      "source": "https://github.com/ayasa520/Magisk",
+      "note": "Redroid-patched Magisk build. Adds --auto-selinux and --setup-sbin, which the official topjohnwu build does not ship. Pinned by SHA256; provenance is recorded in infra/modules/README.md."
+    },
+    "litegapps": {
+      "kind": "magisk-module",
+      "version": "lite-build-20260709-3",
+      "source": "https://github.com/litegapps/litegapps",
+      "assets": {
+        "12": {
+          "url": "https://github.com/litegapps/litegapps/releases/download/lite-build-20260709-3/LiteGapps-arm64-12.0-20260709-official.zip",
+          "sha256": "20d45e63858e453a01cb49d401f4d3505101024d913ecc8feaeeac7c6e0c3252"
+        },
+        "14": {
+          "url": "https://github.com/litegapps/litegapps/releases/download/lite-build-20260709-3/LiteGapps-arm64-14.0-20260709-official.zip",
+          "sha256": "1d9f1b3d8a657ae5efba06803ceaca573503c4f8d1cb0c65a6ad1f6e3b1702e2"
+        }
+      },
+      "note": "Systemless GApps installed as a Magisk module. Required for com.google.android.gms, GAID and Play Integrity verification."
+    },
+    "zygisk-next": {
+      "kind": "magisk-module",
+      "module_id": "zygisksu",
+      "version": "v1.5.3 (880-22a1bf5-release)",
+      "url": "https://github.com/LSPosed/ZygiskNext/releases/download/v1.5.3/Zygisk-Next-1.5.3-880-22a1bf5-release.zip",
+      "sha256": "186a0a26c9fcb895af1954b42de831433c23d72d1bd0758b986069154359db67",
+      "source": "https://github.com/LSPosed/ZygiskNext",
+      "note": "The URL cited by task T-046 (redroid-doc issue 514) is an attachment, not a repository. This is the maintained upstream release."
+    },
+    "lsposed": {
+      "kind": "magisk-module",
+      "module_id": "zygisk_lsposed",
+      "version": "v1.9.2 (7024)",
+      "url": "https://github.com/LSPosed/LSPosed/releases/download/v1.9.2/LSPosed-v1.9.2-7024-zygisk-release.zip",
+      "sha256": "0ebc6bcb465d1c4b44b7220ab5f0252e6b4eb7fe43da74650476d2798bb29622",
+      "source": "https://github.com/LSPosed/LSPosed",
+      "note": "Latest pinned release. Upstream is inactive; if Android 14 verification fails, pin the current JingMatrix/LSPosed CI build and record the switch here."
+    },
+    "shamiko": {
+      "kind": "magisk-module",
+      "module_id": "zygisk_shamiko",
+      "version": "v1.2.5 (414)",
+      "url": "https://github.com/LSPosed/LSPosed.github.io/releases/download/shamiko-414/Shamiko-v1.2.5-414-release.zip",
+      "sha256": "308d31b2f52a80e49eb58f46bc4c764a6588a79e4b8d101b44860832023f88b4",
+      "source": "https://github.com/LSPosed/LSPosed.github.io/releases"
+    },
+    "devicespooflab": {
+      "kind": "magisk-module",
+      "module_id": "devicespooflab",
+      "version": "v3.1",
+      "url": "https://github.com/yubunus/DeviceSpoofLab-Magisk/releases/download/v3.1/devicespooflab-v3.1.zip",
+      "sha256": "215adbc2cf66509bfc44aff884d7733f48b8c8e6a393a49d0c523d255d2c1cf4",
+      "source": "https://github.com/yubunus/DeviceSpoofLab-Magisk",
+      "note": "Owner is yubunus, not a DeviceSpoofLab organisation. Use the release zip, not a GitHub source archive."
+    },
+    "tricky-store": {
+      "kind": "magisk-module",
+      "module_id": "tricky_store",
+      "version": "v1.4.1 (245-72b2e84-release)",
+      "url": "https://github.com/5ec1cff/TrickyStore/releases/download/1.4.1/Tricky-Store-v1.4.1-245-72b2e84-release.zip",
+      "sha256": "2f5e73fcba0e4e43b6e96b38f333cbe394873e3a81cf8fe1b831c2fbd6c46ea9",
+      "source": "https://github.com/5ec1cff/TrickyStore",
+      "note": "Source has been closed since v1.1.0. Real attestation needs an owner-supplied keybox.xml at /data/adb/tricky_store/keybox.xml."
+    },
+    "playintegrityfork": {
+      "kind": "magisk-module",
+      "module_id": "playintegrityfix",
+      "version": "v19",
+      "url": "https://github.com/osm0sis/PlayIntegrityFork/releases/download/v19/PlayIntegrityFork-v19.zip",
+      "sha256": "83b4d5f32743805c5b5a69361d73b8ab9c095325e24f20711afa1abea837b58f",
+      "source": "https://github.com/osm0sis/PlayIntegrityFork",
+      "note": "The configuration file is custom.pif.prop (not pif.prop as the earlier planning documents said)."
+    },
+    "hide-my-applist": {
+      "kind": "xposed-apk",
+      "package": "icu.nullptr.hidemyapplist",
+      "version": "v3.8.3 (r520)",
+      "url": "https://github.com/Dr-TSNG/Hide-My-Applist/releases/download/v3.8.3/HMA-V3.8.3.r520.9605640-release.apk",
+      "sha256": "3f86c0c35acf9558c4e17905ec64ab8939b595ec25df7fec07d29deec59300a3",
+      "source": "https://github.com/Dr-TSNG/Hide-My-Applist",
+      "note": "This is an LSPosed module APK, not a Magisk module. Install with pm install and enable the scope in LSPosed."
+    },
+    "keycrawler": {
+      "kind": "tool",
+      "version": "commit ea3c0b271d301789f986b75e6a7012bec8eb8b4d",
+      "url": "https://github.com/Magniquick/KeyCrawler/archive/ea3c0b271d301789f986b75e6a7012bec8eb8b4d.zip",
+      "sha256": "1c9a69f33f7c4f917631a71a61f3181725ccac68a9c7ee0d26e75e0ccd0e5a38",
+      "source": "https://github.com/Magniquick/KeyCrawler",
+      "note": "Validation tool only. The pipeline never runs live crawling; keyboxes come from the owner's authorised provisioning channel."
+    },
+    "zelosensor": {
+      "kind": "in-house-xposed",
+      "version": "0.1.0",
+      "source": "infra/modules/zelosensor",
+      "note": "In-house replacement for the missing OmarMesqq/Bipan repository. Hooks SensorManager/SensorEvent in LSPosed and replays the per-profile envelope from /data/adb/zelosensor/config.json."
+    },
+    "bipan": {
+      "kind": "blocked",
+      "status": "blocked-external",
+      "source": "https://github.com/OmarMesqq/Bipan",
+      "note": "The repository does not exist (GitHub search returns zero results). T-053 is replaced by zelosensor; the Bipan name is kept here so the blocker is auditable."
+    },
+    "swiftshader": {
+      "kind": "image-patch",
+      "version": "0.1.0",
+      "source": "infra/images/redroid-patched/swiftshader-patch.sh",
+      "note": "Patches the SwiftShader renderer/vendor strings to the profile GPU signature. Verified from dumpsys SurfaceFlinger; fallback is documented in infra/images/redroid-patched/README.md."
+    }
+  }
+}

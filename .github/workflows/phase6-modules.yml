@@ -1,0 +1,153 @@
+name: ZeloDroid Phase 6 — Module integration (ARM64)
+
+# Builds the Magisk-enabled Redroid golden image, installs the pinned module
+# stack inside a live Redroid container, injects the eleven-layer identity, and
+# records post-boot verification evidence.
+
+on:
+  push:
+    paths:
+      - '.github/workflows/phase6-modules.yml'
+      - 'infra/**'
+      - 'config/**'
+      - 'control-plane/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  phase6:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    env:
+      ANDROID: '14'
+      PROFILE: infra/profiles/pixel7-a14/profile.json
+      ADB_SERIAL: 127.0.0.1:5555
+      DATA_DIR: ${{ github.workspace }}/phase6-data
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.5'
+
+      - name: Unit-test the profile validator
+        run: |
+          cd control-plane
+          go test ./internal/profile/... -count=1
+          go build -o /tmp/profile-validate ./cmd/profile-validate
+          /tmp/profile-validate -schema ../config/profile-schema.json \
+            -profile ../infra/profiles/pixel7-a14/profile.json
+
+      - name: Toolchain
+        run: |
+          sudo apt-get update -y -qq
+          sudo apt-get install -y -qq adb unzip jq >/dev/null
+          sudo modprobe binder_linux devices=binder,hwbinder,vndbinder
+          docker version --format '{{.Server.Arch}}'
+
+      - name: Build Magisk-enabled Redroid 14 golden image
+        run: |
+          mkdir -p evidence
+          bash infra/images/redroid-patched/build.sh --android 14 --tag zelodroid/redroid:14-p6
+          docker image inspect zelodroid/redroid:14-p6 --format '{{.Id}}' | tee evidence/image-id.txt
+
+      - name: Boot the golden image
+        run: |
+          set -euo pipefail
+          mkdir -p "$DATA_DIR" evidence
+          docker run -d --privileged --name rd-p6 \
+            -p 127.0.0.1:5555:5555 \
+            -v "$DATA_DIR":/data \
+            zelodroid/redroid:14-p6 \
+            androidboot.use_memfd=true \
+            androidboot.redroid_gpu_mode=guest \
+            androidboot.redroid_width=1080 \
+            androidboot.redroid_height=2400 \
+            androidboot.redroid_dpi=420
+          booted=0
+          for attempt in $(seq 1 60); do
+            timeout 5 adb connect "$ADB_SERIAL" >/dev/null 2>&1 || true
+            if [ "$(timeout 5 adb -s "$ADB_SERIAL" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ]; then
+              booted=1
+              break
+            fi
+            sleep 3
+          done
+          if [ "$booted" != 1 ]; then
+            echo "redroid_boot=fail"
+            docker logs --tail 120 rd-p6 || true
+            exit 1
+          fi
+          echo "redroid_boot=ok"
+          adb -s "$ADB_SERIAL" root >/dev/null 2>&1 || true
+          sleep 2
+          adb -s "$ADB_SERIAL" shell 'ls -l /system/etc/init/magisk/ 2>/dev/null' | tee evidence/magisk-payload.txt
+          adb -s "$ADB_SERIAL" shell 'ls -l /sbin/magisk 2>/dev/null' | tee evidence/magisk-sbin.txt
+          adb -s "$ADB_SERIAL" shell 'getprop ro.product.model' | tee evidence/model-before.txt
+
+      - name: Prepare profile identity
+        run: |
+          set -euo pipefail
+          infra/identity/inject.sh \
+            --profile "$PROFILE" \
+            --data "$DATA_DIR" \
+            --validator /tmp/profile-validate \
+            --schema config/profile-schema.json
+          find "$DATA_DIR/adb/modules/zelodroid_identity" -maxdepth 1 -type f -print
+
+      - name: Fetch pinned modules
+        run: |
+          infra/modules/fetch.sh --android 14
+          ls -lh infra/modules/cache
+
+      - name: Install module stack and reboot
+        run: |
+          set -euo pipefail
+          infra/modules/install.sh \
+            --serial "$ADB_SERIAL" \
+            --android 14 \
+            --profile "$DATA_DIR/zelodroid/identity" \
+            --cache "$PWD/infra/modules/cache" || {
+              echo "install failed; collecting logs"
+              adb -s "$ADB_SERIAL" shell 'ls -la /data/adb/modules 2>/dev/null' || true
+              docker logs --tail 160 rd-p6 || true
+              adb -s "$ADB_SERIAL" logcat -d -t 400 || true
+              exit 1
+            }
+
+      - name: Verify identity and module stack
+        run: |
+          set -euo pipefail
+          infra/modules/verify.sh \
+            --serial "$ADB_SERIAL" \
+            --android 14 \
+            --profile "$PROFILE" \
+            --json-out evidence/phase6-verify.json \
+            --allow-optional
+
+      - name: Collect diagnostics
+        if: always()
+        run: |
+          set +e
+          mkdir -p evidence
+          adb -s "$ADB_SERIAL" shell 'ls -la /data/adb/modules' > evidence/modules.txt 2>&1
+          adb -s "$ADB_SERIAL" shell '/data/adb/magisk/magisk -v; /data/adb/magisk/magisk -V' > evidence/magisk.txt 2>&1
+          adb -s "$ADB_SERIAL" shell 'getprop | grep -E "ro.product|ro.build|gsm.operator|ro.boot|ro.serialno"' > evidence/getprop.txt 2>&1
+          adb -s "$ADB_SERIAL" shell 'dumpsys SurfaceFlinger | grep -i GLES' > evidence/gles.txt 2>&1
+          adb -s "$ADB_SERIAL" shell 'dumpsys sensorservice' > evidence/sensors.txt 2>&1
+          adb -s "$ADB_SERIAL" shell 'dumpsys battery' > evidence/battery.txt 2>&1
+          adb -s "$ADB_SERIAL" shell 'settings get secure android_id' > evidence/android-id.txt 2>&1
+          adb -s "$ADB_SERIAL" logcat -d -t 800 > evidence/logcat.txt 2>&1
+          docker logs --tail 240 rd-p6 > evidence/docker.log 2>&1
+          docker ps -a > evidence/docker-ps.txt 2>&1
+
+      - name: Upload Phase 6 evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: phase6-modules-evidence
+          path: evidence/
+          retention-days: 14

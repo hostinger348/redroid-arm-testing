@@ -1,0 +1,169 @@
+#!/usr/bin/env bash
+# Phase 6 — install the pinned module stack inside a running Redroid container.
+#
+# Usage:
+#   install.sh --serial 127.0.0.1:5555 --android 14 [--profile DIR] [--cache DIR]
+#
+# The caller must already be running the Magisk-enabled Phase 6 image
+# (infra/images/redroid-patched). This script installs LiteGapps, the Zygisk
+# stack, the identity modules and the LSPosed APK, then reboots and verifies.
+set -euo pipefail
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+SERIAL=""
+ANDROID=""
+PROFILE=""
+CACHE="${HERE}/cache"
+DO_REBOOT=1
+SKIP_GAPPS=0
+
+usage() {
+  sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'
+}
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --serial) SERIAL="${2:?--serial needs adb serial}"; shift 2 ;;
+    --android) ANDROID="${2:?--android needs 12 or 14}"; shift 2 ;;
+    --profile) PROFILE="${2:?--profile needs a directory}"; shift 2 ;;
+    --cache) CACHE="${2:?--cache needs a directory}"; shift 2 ;;
+    --no-reboot) DO_REBOOT=0; shift ;;
+    --skip-gapps) SKIP_GAPPS=1; shift ;;
+    -h|--help) usage; exit 0 ;;
+    *) echo "unknown argument: $1" >&2; usage >&2; exit 2 ;;
+  esac
+done
+
+[[ -n "$SERIAL" ]] || { echo "--serial is required" >&2; exit 2; }
+case "$ANDROID" in 12|14) ;; *) echo "--android must be 12 or 14" >&2; exit 2 ;; esac
+command -v adb >/dev/null || { echo "adb is required" >&2; exit 1; }
+
+ADB=(adb -s "$SERIAL")
+
+log() { printf '== %s\n' "$*"; }
+die() { printf 'error: %s\n' "$*" >&2; exit 1; }
+
+shell() { "${ADB[@]}" shell "$@"; }
+
+wait_for_boot() {
+  local i value
+  for i in $(seq 1 120); do
+    value="$(shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)"
+    [[ "$value" == "1" ]] && return 0
+    sleep 3
+  done
+  die "device ${SERIAL} did not reach sys.boot_completed=1"
+}
+
+as_root() {
+  if [[ "$(shell id -u 2>/dev/null | tr -d '\r' || true)" == "0" ]]; then
+    shell "$@"
+  else
+    local cmd="$*"
+    shell "su -c '$cmd'"
+  fi
+}
+
+magisk_bin() {
+  local candidate
+  for candidate in /data/adb/magisk/magisk /system/etc/init/magisk/magisk /sbin/magisk; do
+    if as_root "[ -x $candidate ]" >/dev/null 2>&1; then
+      echo "$candidate"
+      return 0
+    fi
+  done
+  return 1
+}
+
+install_module() {
+  local name="$1" archive="$2" remote
+  [[ -f "$archive" ]] || die "missing archive for ${name}: ${archive}"
+  remote="/data/local/tmp/zelodroid-${name}.zip"
+  log "push ${name}"
+  "${ADB[@]}" push "$archive" "$remote" >/dev/null
+  log "install ${name}"
+  local output
+  output="$(as_root "$MAGISK --install-module $remote" 2>&1 || true)"
+  printf '%s\n' "$output"
+  if printf '%s' "$output" | grep -qiE 'install(ed|ing)? (module )?(failed|error)|! Failed'; then
+    die "Magisk rejected ${name}"
+  fi
+  as_root "rm -f $remote" >/dev/null 2>&1 || true
+}
+
+copy_if_present() {
+  local src="$1" dst="$2"
+  [[ -f "$src" ]] || return 0
+  log "config $(basename "$src") -> $dst"
+  "${ADB[@]}" push "$src" "$dst" >/dev/null
+}
+
+wait_for_boot
+
+MAGISK="$(magisk_bin)" || die "Magisk binary not found; is this the Phase 6 image?"
+log "magisk: $MAGISK ($(as_root "$MAGISK -v" | tr -d '\r'))"
+
+find_archive() {
+  local pattern="$1" match
+  match="$(find "$CACHE" -maxdepth 1 -type f -name "$pattern" | head -n1)"
+  [[ -n "$match" ]] || die "no cached archive matching ${pattern}; run fetch.sh first"
+  echo "$match"
+}
+
+if [[ "$SKIP_GAPPS" == "0" ]]; then
+  install_module "litegapps-${ANDROID}" "$(find_archive "litegapps-${ANDROID}-*.zip")"
+fi
+install_module "zygisk-next" "$(find_archive 'zygisk-next-*.zip')"
+install_module "lsposed" "$(find_archive 'lsposed-*.zip')"
+install_module "shamiko" "$(find_archive 'shamiko-*.zip')"
+install_module "devicespooflab" "$(find_archive 'devicespooflab-*.zip')"
+install_module "tricky-store" "$(find_archive 'tricky-store-*.zip')"
+install_module "playintegrityfork" "$(find_archive 'playintegrityfork-*.zip')"
+
+if [[ -n "$PROFILE" ]]; then
+  copy_if_present "${PROFILE}/device_identity.conf" "/data/adb/modules/devicespooflab/config/device_identity.conf"
+  copy_if_present "${PROFILE}/identifiers.conf" "/data/adb/modules/devicespooflab/config/identifiers.conf"
+  copy_if_present "${PROFILE}/build_info.conf" "/data/adb/modules/devicespooflab/config/build_info.conf"
+  copy_if_present "${PROFILE}/custom.pif.prop" "/data/adb/modules/playintegrityfix/custom.pif.prop"
+  copy_if_present "${PROFILE}/sensors.json" "/data/adb/zelosensor/config.json"
+  if [[ -f "${PROFILE}/keybox.xml" ]]; then
+    log "install owner-supplied keybox"
+    as_root "mkdir -p /data/adb/tricky_store" >/dev/null
+    "${ADB[@]}" push "${PROFILE}/keybox.xml" "/data/adb/tricky_store/keybox.xml" >/dev/null
+    [[ -f "${PROFILE}/p256.key" ]] && "${ADB[@]}" push "${PROFILE}/p256.key" "/data/adb/tricky_store/p256.key" >/dev/null
+    as_root "chmod 600 /data/adb/tricky_store/keybox.xml /data/adb/tricky_store/p256.key" >/dev/null 2>&1 || true
+  else
+    log "no keybox.xml in profile; TrickyStore installed with real attestation deferred"
+  fi
+fi
+
+# Hide My Applist is an LSPosed APK, not a Magisk module.
+HMA="$(find "$CACHE" -maxdepth 1 -type f -name 'hide-my-applist-*.apk' | head -n1 || true)"
+if [[ -n "$HMA" ]]; then
+  log "install hide-my-applist APK"
+  "${ADB[@]}" install -r -g "$HMA" >/dev/null
+fi
+
+# ZeloSensor is our in-house LSPosed sensor module; it is optional until the
+# APK exists in the cache.
+SENSOR="$(find "$CACHE" -maxdepth 1 -type f -name 'zelosensor-*.apk' | head -n1 || true)"
+if [[ -n "$SENSOR" ]]; then
+  log "install zelosensor APK"
+  "${ADB[@]}" install -r -g "$SENSOR" >/dev/null
+else
+  log "zelosensor APK not built yet; sensor layer will be reported as pending"
+fi
+
+if [[ "$DO_REBOOT" == "1" ]]; then
+  log "reboot"
+  "${ADB[@]}" reboot || true
+  sleep 5
+  wait_for_boot
+fi
+
+log "installed modules"
+as_root "ls /data/adb/modules" || true
+
+if [[ -x "${HERE}/verify.sh" ]]; then
+  "${HERE}/verify.sh" --serial "$SERIAL" --android "$ANDROID" ${PROFILE:+--profile "$PROFILE"}
+fi

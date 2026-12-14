@@ -1,0 +1,84 @@
+{
+  "android_version": 14,
+  "execution_backend": "redroid-arm",
+  "device": {
+    "manufacturer": "Google",
+    "brand": "google",
+    "model": "Pixel 7",
+    "device_codename": "panther",
+    "product": "panther",
+    "board": "panther",
+    "hardware": "tensor",
+    "build_fingerprint": "google/panther/panther:14/UQ1A.240205.002/11224170:user/release-keys",
+    "build_id": "UQ1A.240205.002",
+    "build_display_id": "UQ1A.240205.002",
+    "build_type": "user",
+    "build_tags": "release-keys",
+    "security_patch": "2024-02-05",
+    "serialno": "ZF224K9LQX"
+  },
+  "secure": {
+    "android_id": "9774d56d682e549c",
+    "bluetooth_address": "02:00:00:AA:BB:CD"
+  },
+  "telephony": {
+    "imei": "356938035643809",
+    "meid": "A1000001234567",
+    "sim_state": "READY",
+    "carrier_mcc": "310",
+    "carrier_mnc": "260",
+    "carrier_name": "T-Mobile"
+  },
+  "network": {
+    "wifi_mac_persistent": "02:00:00:AA:BB:CC",
+    "wifi_mac_randomization": "persistent",
+    "bluetooth_mac": "02:00:00:AA:BB:CD"
+  },
+  "hardware": {
+    "ram_mb": 8192,
+    "storage_gb": 128,
+    "cpu_abi": "arm64-v8a",
+    "cpu_cores": 8,
+    "cpu_hardware": "tensor",
+    "cpu_board": "panther",
+    "gpu_renderer": "Mali-G710",
+    "gpu_vendor": "ARM"
+  },
+  "display": {
+    "width_px": 1080,
+    "height_px": 2400,
+    "density_dpi": 420,
+    "refresh_hz": 90,
+    "physical_size_inches": 6.3
+  },
+  "sensors": {
+    "accelerometer": true,
+    "gyroscope": true,
+    "magnetometer": true,
+    "proximity": true,
+    "light": true,
+    "barometer": true,
+    "step_counter": true,
+    "noise_seed": "a1b2c3d4e5f67890"
+  },
+  "battery": {
+    "level_percent": 87,
+    "status": "DISCHARGING",
+    "health": "GOOD",
+    "temperature_c": 28.5,
+    "voltage_mv": 4200
+  },
+  "advertising": {
+    "gaid": "38400000-8cf0-41bd-b23e-10b96e40000d"
+  },
+  "security": {
+    "root_status": "unrooted",
+    "bootloader_locked": true,
+    "selinux": "enforcing"
+  },
+  "locale": {
+    "language": "en",
+    "region": "US",
+    "timezone": "America/Los_Angeles"
+  }
+}
