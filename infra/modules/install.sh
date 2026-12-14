@@ -246,33 +246,53 @@ author=ZeloDroid
 description=SwiftShader renderer/vendor string overlay for this profile.
 EOF
 
-  paths="$(shell "find /system /vendor -type f \\( -iname '*swiftshader*.so' -o -iname 'libGLESv2*.so' -o -iname 'libEGL*.so' \\) 2>/dev/null")"
+  inventory="$(shell "grep -l 'SwiftShader' /system/lib64/egl/*.so /system/lib/egl/*.so /vendor/lib64/egl/*.so /vendor/lib/egl/*.so 2>/dev/null")"
+  log "SwiftShader-bearing libs: ${inventory:-none}"
+
+  paths="$(shell "find /system /vendor -type f \\( -iname '*swiftshader*.so' -o -iname '*angle*.so' -o -iname 'libGLESv2*.so' -o -iname 'libEGL*.so' \\) 2>/dev/null")"
   if [[ -z "$paths" ]]; then
     log "warning: no SwiftShader/EGL libraries found; GPU overlay skipped"
     rm -rf "$tmpdir"
     return 0
   fi
 
+  copy_lib() {
+    local rel="$1"
+    mkdir -p "$moddir/$(dirname "$rel")"
+    cp "$localfile" "$moddir/$rel"
+  }
+
   while IFS= read -r remote; do
     [[ -n "$remote" ]] || continue
     localfile="$tmpdir/lib-${RANDOM}.so"
     timeout 60 "${ADB[@]}" pull "$remote" "$localfile" >/dev/null 2>&1 || continue
-    if python3 "${HERE}/../images/redroid-patched/patch_strings.py" \
-        --renderer "Mali-G710" --vendor ARM "$localfile" >/dev/null 2>&1; then
+
+    set +e
+    patch_out="$(python3 "${HERE}/../images/redroid-patched/patch_strings.py" \
+        --renderer "Mali-G710" --vendor ARM "$localfile" 2>&1)"
+    patch_status=$?
+    set -e
+    printf '%s\n' "$patch_out" | sed "s#^#gpu ${remote}: #"
+
+    if [[ "$patch_status" -eq 0 ]]; then
       if [[ "$remote" == /system/* ]]; then
-        rel="system/${remote#/system/}"
+        copy_lib "system/${remote#/system/}"
       elif [[ "$remote" == /vendor/* ]]; then
-        rel="vendor/${remote#/vendor/}"
+        # Magisk on Redroid has been observed to apply /vendor through the
+        # system/vendor mirror; write both layouts so either overlay wins.
+        copy_lib "vendor/${remote#/vendor/}"
+        copy_lib "system/vendor/${remote#/vendor/}"
       elif [[ "$remote" == /odm/* ]]; then
-        rel="odm/${remote#/odm/}"
+        copy_lib "odm/${remote#/odm/}"
+        copy_lib "system/odm/${remote#/odm/}"
       else
         rm -f "$localfile"
         continue
       fi
-      mkdir -p "$moddir/$(dirname "$rel")"
-      cp "$localfile" "$moddir/$rel"
       changed=1
       log "patched renderer strings in $remote"
+    else
+      log "no matching SwiftShader strings in $remote"
     fi
     rm -f "$localfile"
   done <<< "$paths"
