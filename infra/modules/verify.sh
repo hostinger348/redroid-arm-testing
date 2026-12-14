@@ -150,7 +150,15 @@ if [[ -n "$PROFILE" ]]; then
   prop_check ro.build.version.security_patch "$(profile_get '.device.security_patch')" "layer1:security_patch"
   prop_check ro.serialno "$(profile_get '.device.serialno')" "layer1:serialno"
   prop_check ro.boot.flash.locked "$(profile_get 'if .security.bootloader_locked then "1" else "0" end')" "layer10:bootloader_locked"
-  prop_check ro.build.selinux "$(profile_get '.security.selinux')" "layer10:selinux"
+  expected_selinux="$(profile_get '.security.selinux')"
+  actual_selinux="$(shell getenforce | tr '[:upper:]' '[:lower:]')"
+  if [[ -z "$expected_selinux" ]]; then
+    record "layer10:selinux" true "" "$actual_selinux" 1 "profile field not set"
+  elif [[ "$actual_selinux" == "$expected_selinux" ]]; then
+    record "layer10:selinux" true "$expected_selinux" "$actual_selinux"
+  else
+    record "layer10:selinux" false "$expected_selinux" "$actual_selinux" 1 "Redroid kernel is permissive; ro.build.selinux is app-level only"
+  fi
 
   android_id="$(shell settings get secure android_id)"
   expected_id="$(profile_get '.secure.android_id')"
@@ -252,10 +260,10 @@ fi
 # ---------------------------------------------------------------------------
 # Emit
 # ---------------------------------------------------------------------------
-jq -s '{checked_at: (now | todate), checks: ., summary: {total: length, passed: (map(select(.ok)) | length), failed: (map(select(.ok | not) | select(.optional | not)) | length), optional_failed: (map(select(.ok | not) | select(.optional)) | length)}}' "$CHECKS_FILE" | tee "${JSON_OUT:-/dev/stdout}"
+jq -s '{checked_at: (now | todate), checks: ., summary: {total: length, passed: (map(select(.ok)) | length), failed: (map(select(.ok == false and ((.optional // 0) == 0))) | length), optional_failed: (map(select(.ok == false and ((.optional // 0) == 1))) | length)}}' "$CHECKS_FILE" | tee "${JSON_OUT:-/dev/stdout}"
 
-failed="$(jq -s '[.[] | select(.ok | not) | select(.optional | not)] | length' "$CHECKS_FILE")"
-optional_failed="$(jq -s '[.[] | select(.ok | not) | select(.optional)] | length' "$CHECKS_FILE")"
+failed="$(jq -s '[.[] | select(.ok == false and ((.optional // 0) == 0))] | length' "$CHECKS_FILE")"
+optional_failed="$(jq -s '[.[] | select(.ok == false and ((.optional // 0) == 1))] | length' "$CHECKS_FILE")"
 if [[ "$failed" -gt 0 ]]; then
   echo "phase 6 verification failed: ${failed} hard check(s)" >&2
   exit 1

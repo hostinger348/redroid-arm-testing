@@ -228,7 +228,15 @@ fi
 HMA="$(find "$CACHE" -maxdepth 1 -type f -name 'hide-my-applist-*.apk' | head -n1 || true)"
 if [[ -n "$HMA" ]]; then
   log "install hide-my-applist APK"
-  "${ADB[@]}" install -r -g "$HMA" >/dev/null
+  set +e
+  hma_output="$(timeout 120 "${ADB[@]}" install -r -g "$HMA" 2>&1)"
+  hma_status=$?
+  set -e
+  printf '%s\n' "$hma_output"
+  if [[ "$hma_status" -ne 0 ]]; then
+    log "warning: hide-my-applist install failed"
+  fi
+  log "hide-my-applist packages: $(shell "pm list packages | grep -iE 'hide|hma' | tr '\n' ' '")"
 fi
 
 # ZeloSensor is our in-house LSPosed sensor module and its probe app.
