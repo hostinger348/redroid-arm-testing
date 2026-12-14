@@ -3,6 +3,16 @@
 
     <application
         android:allowBackup="false"
-        android:label="ZeloSensor" />
+        android:label="ZeloSensor">
+        <meta-data
+            android:name="xposedmodule"
+            android:value="true" />
+        <meta-data
+            android:name="xposeddescription"
+            android:value="Per-profile synthetic sensor sandbox" />
+        <meta-data
+            android:name="xposedminversion"
+            android:value="82" />
+    </application>
 
 </manifest>
