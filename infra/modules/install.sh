@@ -225,7 +225,22 @@ else
   enable_lsposed_module com.zelodroid.zelosensor com.zelodroid.sensorprobe
 fi
 
+authorize_adb_key() {
+  local pub="${HOME}/.android/adbkey.pub"
+  if [[ ! -f "$pub" ]]; then
+    log "warning: ${pub} is missing; adb may be unauthorized after restart"
+    return 0
+  fi
+  log "install host adb public key"
+  as_root "mkdir -p /data/misc/adb" >/dev/null 2>&1 || true
+  "${ADB[@]}" push "$pub" /data/misc/adb/adb_keys >/dev/null 2>&1 || true
+  as_root "chmod 640 /data/misc/adb/adb_keys" >/dev/null 2>&1 || true
+  as_root "chown system:shell /data/misc/adb/adb_keys" >/dev/null 2>&1 || true
+  as_root "restorecon -RF /data/misc/adb" >/dev/null 2>&1 || true
+}
+
 if [[ "$DO_REBOOT" == "1" ]]; then
+  authorize_adb_key
   if [[ -n "$CONTAINER" ]]; then
     command -v docker >/dev/null || die "docker is required for --container"
     log "docker restart ${CONTAINER}"
