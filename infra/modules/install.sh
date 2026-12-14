@@ -246,10 +246,10 @@ author=ZeloDroid
 description=SwiftShader renderer/vendor string overlay for this profile.
 EOF
 
-  inventory="$(shell "grep -l 'SwiftShader' /system/lib64/egl/*.so /system/lib/egl/*.so /vendor/lib64/egl/*.so /vendor/lib/egl/*.so 2>/dev/null")"
+  inventory="$(shell "grep -l 'SwiftShader' /system/lib64/egl/*.so /system/lib/egl/*.so /vendor/lib64/egl/*.so /vendor/lib/egl/*.so 2>/dev/null" || true)"
   log "SwiftShader-bearing libs: ${inventory:-none}"
 
-  paths="$(shell "find /system /vendor -type f \\( -iname '*swiftshader*.so' -o -iname '*angle*.so' -o -iname 'libGLESv2*.so' -o -iname 'libEGL*.so' \\) 2>/dev/null")"
+  paths="$(shell "find /system /vendor -type f \\( -iname '*swiftshader*.so' -o -iname '*angle*.so' -o -iname 'libGLESv2*.so' -o -iname 'libEGL*.so' \\) 2>/dev/null" || true)"
   if [[ -z "$paths" ]]; then
     log "warning: no SwiftShader/EGL libraries found; GPU overlay skipped"
     rm -rf "$tmpdir"
