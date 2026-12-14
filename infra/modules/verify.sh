@@ -124,6 +124,18 @@ else
   record "hma:package" false "installed" "not installed"
 fi
 
+if shell "[ -f /data/adb/modules/playintegrityfix/custom.pif.prop ] && echo yes" | grep -q yes; then
+  record "pif:config" true "present" "custom.pif.prop present"
+else
+  record "pif:config" false "present" "missing" 1 "PIF runs with its default config"
+fi
+
+if shell "[ -f /data/adb/modules/devicespooflab/config/device_identity.conf ] && echo yes" | grep -q yes; then
+  record "devicespooflab:config" true "present" "device_identity.conf present"
+else
+  record "devicespooflab:config" false "present" "missing" 1 "DeviceSpoofLab may use defaults"
+fi
+
 # ---------------------------------------------------------------------------
 # Identity layers
 # ---------------------------------------------------------------------------
@@ -173,6 +185,11 @@ if [[ -n "$PROFILE" ]]; then
   expected_numeric="$(profile_get '.telephony.carrier_mcc')$(profile_get '.telephony.carrier_mnc')"
   prop_check gsm.operator.numeric "$expected_numeric" "layer3:operator_numeric"
   prop_check gsm.operator.alpha "$(profile_get '.telephony.carrier_name')" "layer3:operator_alpha"
+
+  expected_language="$(profile_get '.locale.language')"
+  expected_region="$(profile_get '.locale.region')"
+  prop_check persist.sys.locale "${expected_language}-${expected_region}" "layer11:locale"
+  prop_check persist.sys.timezone "$(profile_get '.locale.timezone')" "layer11:timezone"
 
   eth_mac="$(shell "ip link show eth0 2>/dev/null" | awk '/ether/ {print $2; exit}' || true)"
   expected_mac="$(profile_get '.network.wifi_mac_persistent')"

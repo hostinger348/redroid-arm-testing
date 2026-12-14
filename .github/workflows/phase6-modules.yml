@@ -96,6 +96,24 @@ jobs:
           fi
           docker image inspect zelodroid/redroid:14-p6 --format '{{.Id}}' | tee evidence/image-id.txt
 
+      - name: Patch SwiftShader renderer strings
+        run: |
+          set -euo pipefail
+          set +e
+          bash infra/images/redroid-patched/patch-gpu.sh \
+            --image zelodroid/redroid:14-p6 \
+            --out zelodroid/redroid:14-p6-gpu \
+            --renderer "Mali-G710" --vendor ARM 2>&1 | tee evidence/gpu-patch.log
+          status=${PIPESTATUS[0]}
+          set -e
+          if [ "$status" -ne 0 ]; then
+            echo "gpu_patch=failed; falling back to the unpatched image"
+            docker tag zelodroid/redroid:14-p6 zelodroid/redroid:14-p6-gpu
+          else
+            echo "gpu_patch=ok"
+          fi
+          docker image inspect zelodroid/redroid:14-p6-gpu --format '{{.Id}}' | tee evidence/gpu-image-id.txt
+
       - name: Stage profile identity
         run: |
           set -euo pipefail
@@ -123,7 +141,7 @@ jobs:
             docker run -d --privileged --name rd-p6 \
               -p 127.0.0.1:5555:5555 \
               -v "$DATA_DIR":/data \
-              zelodroid/redroid:14-p6 \
+              zelodroid/redroid:14-p6-gpu \
               androidboot.use_memfd=true \
               androidboot.redroid_gpu_mode=guest \
               androidboot.redroid_width=1080 \
