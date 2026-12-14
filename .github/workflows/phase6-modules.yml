@@ -236,8 +236,13 @@ jobs:
           docker exec rd-p6 cat /data/adb/lspd/config/modules_config.db > evidence/modules_config.db 2>/dev/null
           sqlite3 evidence/modules_config.db ".tables" "pragma user_version;" "select mid,module_pkg_name,apk_path,enabled from modules;" "select * from scope;" > evidence/vector-db.txt 2>&1
           docker exec rd-p6 sh -c 'find /data/adb/lspd -maxdepth 4 -type f -name "*.log" -exec tail -n 100 {} \;' > evidence/vector-logs.txt 2>&1
+          docker exec rd-p6 ls -la /data/adb/lspd/log > evidence/lspd-log-files.txt 2>&1
+          docker exec rd-p6 sh -c 'for f in /data/adb/lspd/log/*; do [ -f "$f" ] && echo "=== $f ===" && cat "$f"; done' > evidence/lspd-logs.txt 2>&1
+          docker exec rd-p6 /data/adb/lspd/cli --help > evidence/lspd-cli.txt 2>&1
           cat evidence/vector-files.txt
           cat evidence/vector-db.txt
+          cat evidence/lspd-log-files.txt
+          tail -n 120 evidence/lspd-logs.txt
           cat evidence/vector-logs.txt
 
       - name: Run the ZeloSensor probe
@@ -251,7 +256,7 @@ jobs:
           adb -s "$ADB_SERIAL" shell am force-stop com.zelodroid.sensorprobe
           adb -s "$ADB_SERIAL" shell am start -n com.zelodroid.sensorprobe/.MainActivity
           sleep 10
-          adb -s "$ADB_SERIAL" logcat -d -s ZeloProbe > evidence/zelosensor-probe.txt
+          adb -s "$ADB_SERIAL" logcat -d -s ZeloProbe ZeloSensor > evidence/zelosensor-probe.txt
           cat evidence/zelosensor-probe.txt
           grep -q 'sensor_count=' evidence/zelosensor-probe.txt
           grep -q 'probe_complete=1' evidence/zelosensor-probe.txt

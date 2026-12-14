@@ -45,69 +45,94 @@ public final class ZeloSensorModule extends XposedModule {
 
     public ZeloSensorModule() {
         super();
+        Log.i(TAG, "constructor");
     }
 
     @Override
     public void onModuleLoaded(ModuleLoadedParam param) {
+        Log.i(TAG, "onModuleLoaded process=" + param.getProcessName());
         log(Log.INFO, TAG, "loaded in " + param.getProcessName());
     }
 
     @Override
     public void onPackageReady(PackageReadyParam param) {
+        Log.i(TAG, "onPackageReady pkg=" + param.getPackageName());
         configure();
+        int installed = 0;
         try {
             Class<?> manager = Class.forName("android.hardware.SystemSensorManager", false, param.getClassLoader());
+            Log.i(TAG, "SystemSensorManager methods=" + manager.getDeclaredMethods().length);
             for (Method method : manager.getDeclaredMethods()) {
-                switch (method.getName()) {
-                    case "getSensorList":
-                        if (method.getParameterCount() == 1) {
-                            hook(method).intercept(chain -> sensorList((Integer) chain.getArg(0)));
-                        }
-                        break;
-                    case "getDefaultSensor":
-                        if (method.getParameterCount() == 1) {
-                            hook(method).intercept(chain -> defaultSensor((Integer) chain.getArg(0)));
-                        }
-                        break;
-                    case "registerListenerImpl":
-                        hook(method).intercept(chain -> {
-                            Object listener = chain.getArg(0);
-                            Object sensor = chain.getArg(1);
-                            if (listener instanceof SensorEventListener && sensor instanceof Sensor) {
-                                int delayUs = 200_000;
-                                List<Object> args = chain.getArgs();
-                                if (args.size() > 2 && args.get(2) instanceof Integer) {
-                                    delayUs = (Integer) args.get(2);
+                try {
+                    switch (method.getName()) {
+                        case "getSensorList":
+                            if (method.getParameterCount() == 1) {
+                                hook(method).intercept(chain -> sensorList((Integer) chain.getArg(0)));
+                                installed++;
+                            }
+                            break;
+                        case "getFullSensorList":
+                            if (method.getParameterCount() == 0) {
+                                hook(method).intercept(chain -> sensorList(Sensor.TYPE_ALL));
+                                installed++;
+                            }
+                            break;
+                        case "getDefaultSensor":
+                            if (method.getParameterCount() == 1) {
+                                hook(method).intercept(chain -> defaultSensor((Integer) chain.getArg(0)));
+                                installed++;
+                            } else if (method.getParameterCount() == 2) {
+                                hook(method).intercept(chain -> defaultSensor((Integer) chain.getArg(0)));
+                                installed++;
+                            }
+                            break;
+                        case "registerListenerImpl":
+                            hook(method).intercept(chain -> {
+                                Object listener = chain.getArg(0);
+                                Object sensor = chain.getArg(1);
+                                Log.i(TAG, "registerListenerImpl " + listener + " -> " + sensor);
+                                if (listener instanceof SensorEventListener && sensor instanceof Sensor) {
+                                    int delayUs = 200_000;
+                                    List<Object> args = chain.getArgs();
+                                    if (args.size() > 2 && args.get(2) instanceof Integer) {
+                                        delayUs = (Integer) args.get(2);
+                                    }
+                                    start((SensorEventListener) listener, (Sensor) sensor, delayUs);
                                 }
-                                start((SensorEventListener) listener, (Sensor) sensor, delayUs);
-                            }
-                            try {
-                                return chain.proceed();
-                            } catch (Throwable ignored) {
-                                return null;
-                            }
-                        });
-                        break;
-                    case "unregisterListenerImpl":
-                        hook(method).intercept(chain -> {
-                            Object listener = chain.getArg(0);
-                            Object sensor = chain.getArg(1);
-                            if (listener instanceof SensorEventListener && sensor instanceof Sensor) {
-                                stop((SensorEventListener) listener, (Sensor) sensor);
-                            }
-                            try {
-                                return chain.proceed();
-                            } catch (Throwable ignored) {
-                                return null;
-                            }
-                        });
-                        break;
-                    default:
-                        break;
+                                try {
+                                    return chain.proceed();
+                                } catch (Throwable ignored) {
+                                    return null;
+                                }
+                            });
+                            installed++;
+                            break;
+                        case "unregisterListenerImpl":
+                            hook(method).intercept(chain -> {
+                                Object listener = chain.getArg(0);
+                                Object sensor = chain.getArg(1);
+                                if (listener instanceof SensorEventListener && sensor instanceof Sensor) {
+                                    stop((SensorEventListener) listener, (Sensor) sensor);
+                                }
+                                try {
+                                    return chain.proceed();
+                                } catch (Throwable ignored) {
+                                    return null;
+                                }
+                            });
+                            installed++;
+                            break;
+                        default:
+                            break;
+                    }
+                } catch (Throwable hookError) {
+                    Log.e(TAG, "hook failed: " + method, hookError);
                 }
             }
+            Log.i(TAG, "hooks installed pkg=" + param.getPackageName() + " count=" + installed);
             log(Log.INFO, TAG, "hooks installed in " + param.getPackageName());
         } catch (Throwable t) {
+            Log.e(TAG, "sensor hook installation failed", t);
             log(Log.ERROR, TAG, "sensor hook installation failed", t);
         }
     }
@@ -148,6 +173,8 @@ public final class ZeloSensorModule extends XposedModule {
                 }
             }
         }
+        Log.i(TAG, "configured acc=" + acc + " gyro=" + gyro + " mag=" + mag
+                + " prox=" + prox + " light=" + light + " baro=" + baro + " step=" + step);
     }
 
     private static String systemProperty(String key, String fallback) {
@@ -168,12 +195,15 @@ public final class ZeloSensorModule extends XposedModule {
                 result.add(sensor);
             }
         }
+        Log.i(TAG, "sensorList type=" + type + " count=" + result.size());
         return Collections.unmodifiableList(result);
     }
 
     private Sensor defaultSensor(int type) {
         List<Sensor> sensors = sensorList(type);
-        return sensors.isEmpty() ? null : sensors.get(0);
+        Sensor result = sensors.isEmpty() ? null : sensors.get(0);
+        Log.i(TAG, "defaultSensor type=" + type + " -> " + result);
+        return result;
     }
 
     private List<Sensor> allSensors() {
@@ -227,6 +257,7 @@ public final class ZeloSensorModule extends XposedModule {
         TASKS.put(key, task);
         listener.onAccuracyChanged(sensor, ACCURACY_HIGH);
         handler.post(task);
+        Log.i(TAG, "started " + sensor.getName() + " for " + listener.getClass().getName());
         log(Log.INFO, TAG, String.format(Locale.US, "started %s for %s", sensor.getName(), listener.getClass().getName()));
     }
 
