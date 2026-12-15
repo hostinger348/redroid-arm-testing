@@ -91,9 +91,21 @@ public final class MainActivity extends Activity implements SensorEventListener 
             if (extra != null) {
                 report.put("data", extra);
             }
-            File out = new File(getFilesDir(), "visibility.json");
-            try (FileOutputStream stream = new FileOutputStream(out)) {
-                stream.write(report.toString(2).getBytes(StandardCharsets.UTF_8));
+            byte[] bytes = report.toString(2).getBytes(StandardCharsets.UTF_8);
+            // /data/local/tmp/zelodroid-probe is created world-writable by
+            // install.sh so the verifier (root) always finds the report, even if
+            // the app's own files dir is wiped or unreadable at that moment.
+            File[] targets = {
+                    new File("/data/local/tmp/zelodroid-probe/visibility.json"),
+                    new File(getFilesDir(), "visibility.json"),
+            };
+            for (File out : targets) {
+                try (FileOutputStream stream = new FileOutputStream(out)) {
+                    stream.write(bytes);
+                    break;
+                } catch (Exception ignored) {
+                    // try the next location
+                }
             }
         } catch (Exception error) {
             Log.e(TAG, "state write failed", error);

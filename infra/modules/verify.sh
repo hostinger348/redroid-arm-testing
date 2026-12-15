@@ -315,6 +315,7 @@ fi
 # ---------------------------------------------------------------------------
 probe_report() {
   local path="/data/user/0/com.zelodroid.sensorprobe/files/visibility.json"
+  local tmp_path="/data/local/tmp/zelodroid-probe/visibility.json"
   # Force-stop first: `am start` on a running activity only brings it forward, so
   # onCreate (which writes the report) would not run again.
   if [[ -n "$CONTAINER" ]]; then
@@ -323,7 +324,7 @@ probe_report() {
   else
     timeout 20 "${ADB[@]}" shell 'am force-stop com.zelodroid.sensorprobe' >/dev/null 2>&1 || true
   fi
-  shell "rm -f $path" >/dev/null 2>&1 || true
+  shell "rm -f $path $tmp_path" >/dev/null 2>&1 || true
   # HMA serves its policy from its own app process, so wake it before measuring:
   # a module that loads without a live provider cannot filter anything. The
   # activity lives in the icu.nullptr namespace even though the package id is
@@ -351,19 +352,23 @@ probe_report() {
   sleep 8
   local file_report log_json
   if [[ -n "$CONTAINER" ]]; then
-    file_report="$(timeout 20 docker exec "$CONTAINER" cat "$path" 2>/dev/null || true)"
+    file_report="$(timeout 20 docker exec "$CONTAINER" cat "$tmp_path" 2>/dev/null || true)"
+    [[ -n "$file_report" ]] || file_report="$(timeout 20 docker exec "$CONTAINER" cat "$path" 2>/dev/null || true)"
     log_json="$(timeout 20 docker exec "$CONTAINER" logcat -d -s ZeloProbe 2>/dev/null \
       | grep -o 'visibility json={.*}' | tail -n1 | sed 's/^visibility json=//' || true)"
   else
-    file_report="$(timeout 20 "${ADB[@]}" exec-out cat "$path" 2>/dev/null || true)"
+    file_report="$(timeout 20 "${ADB[@]}" exec-out cat "$tmp_path" 2>/dev/null || true)"
+    [[ -n "$file_report" ]] || file_report="$(timeout 20 "${ADB[@]}" exec-out cat "$path" 2>/dev/null || true)"
     log_json="$(timeout 20 "${ADB[@]}" logcat -d -s ZeloProbe 2>/dev/null \
       | grep -o 'visibility json={.*}' | tail -n1 | sed 's/^visibility json=//' || true)"
   fi
   # The file can disappear before the diagnostics step copies it, and the probe
-  # also logs the same JSON, so prefer whichever source actually carries the
-  # package map.
-  if [[ -n "$log_json" ]] && printf '%s' "$log_json" | jq -e '.data.packages' >/dev/null 2>&1; then
-    printf '%s\n' "$log_json"
+  # logs the bare data object (no state wrapper), so accept either shape and
+  # prefer whichever source actually carries the package map.
+  if [[ -n "$file_report" ]] && printf '%s' "$file_report" | jq -e '.data.packages' >/dev/null 2>&1; then
+    printf '%s\n' "$file_report"
+  elif [[ -n "$log_json" ]]; then
+    printf '{"state":"done","data":%s}\n' "$log_json"
   else
     printf '%s\n' "$file_report"
   fi

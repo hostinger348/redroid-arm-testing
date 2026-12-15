@@ -562,6 +562,9 @@ if ! find "$CACHE" -maxdepth 1 -type f -name 'zelosensor-*.apk' | grep -q .; the
   log "zelosensor APKs not built yet; sensor layer will be reported as pending"
 else
   VECTOR_PAIRS+=("com.zelodroid.zelosensor:com.zelodroid.sensorprobe")
+  # The probe writes its report here first; root can always read this path, while
+  # the app's own files dir has gone missing mid-run before.
+  as_root "mkdir -p /data/local/tmp/zelodroid-probe && chmod 0777 /data/local/tmp/zelodroid-probe" >/dev/null 2>&1 || true
 fi
 
 VECTOR_ZIP="$(find "$CACHE" -maxdepth 1 -type f -name 'lsposed-*.zip' | head -n1 || true)"
