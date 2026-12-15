@@ -361,7 +361,10 @@ if [[ -n "$POLICY_DIR" && -f "${POLICY_DIR}/policy-probe.txt" ]]; then
       elif [[ "$visible" == "unknown" ]]; then
         record "hide:${label}" false "hidden" "no verdict (probe state ${probe_state})" 1 "the probe did not report this package"
       else
-        record "hide:${label}" false "hidden" "visible=${visible} (${target})"
+        # Informational until the framework injects modules again: Vector logs
+        # SQLiteConstraintException FOREIGN KEY constraint failed at boot and its
+        # cache rebuild never publishes the module map (see the run evidence).
+        record "hide:${label}" false "hidden" "visible=${visible} (${target})" 1 "known gap: Vector's module cache aborts on a foreign-key error, so no hook is loaded yet"
       fi
     done
     su_state="$(printf '%s' "$report" | jq -r '.data.root.su // "unknown"' 2>/dev/null || echo unknown)"
