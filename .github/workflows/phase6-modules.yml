@@ -167,7 +167,7 @@ jobs:
               echo "binderfs=unavailable"
             fi
           }
-          for boot_attempt in 1 2 3 4 5; do
+          for boot_attempt in 1 2 3 4 5 6 7 8; do
             echo "boot attempt ${boot_attempt}"
             refresh_binderfs
             docker rm -f rd-p6 >/dev/null 2>&1 || true
@@ -209,7 +209,7 @@ jobs:
             docker ps -a || true
             docker logs --tail 80 rd-p6 > "evidence/boot-${boot_attempt}-docker.log" 2>&1 || true
             timeout 15 docker exec rd-p6 /system/bin/sh -c 'ps -A' > "evidence/boot-${boot_attempt}-ps.txt" 2>&1 || true
-            if [ "$boot_attempt" -lt 5 ]; then
+            if [ "$boot_attempt" -lt 8 ]; then
               docker volume rm -f rd-p6-data >/dev/null 2>&1 || true
               docker rm -f rd-p6 >/dev/null 2>&1 || true
             fi
