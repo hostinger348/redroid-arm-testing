@@ -219,20 +219,24 @@ if [[ -n "$MAGISK" ]]; then
   }
   capture_denylist_status
 
+  # The staged policy decides the expected state: enforcement ON is the current
+  # design (Zygisk Next skips Shamiko and only honours Magisk's denylist).
+  desired="0"
+  if [[ -n "$POLICY_DIR" && -f "${POLICY_DIR}/shamiko-enforce.txt" ]]; then
+    desired="$(tr -d '\r\n' < "${POLICY_DIR}/shamiko-enforce.txt")"
+  fi
+
   deny_status_lc="${DENY_STATUS,,}"
-  if [[ "$deny_status_lc" == *"not enforced"* ]]; then
-    record "shamiko:enforce_off" true "not enforced" "${DENY_STATUS} (rc=${DENY_RC})"
-  elif [[ "$deny_status_lc" == *"is enforced"* ]]; then
-    record "shamiko:enforce_off" false "not enforced" "$DENY_STATUS"
+  if [[ "$desired" == "1" && "$deny_status_lc" == *"is enforced"* && "$deny_status_lc" != *"not enforced"* ]]; then
+    record "shamiko:enforce" true "enforced" "${DENY_STATUS} (rc=${DENY_RC})"
+  elif [[ "$desired" == "0" && "$deny_status_lc" == *"not enforced"* ]]; then
+    record "shamiko:enforce" true "not enforced" "${DENY_STATUS} (rc=${DENY_RC})"
   else
     enforce_value="$(magisk_db "SELECT value FROM settings WHERE key = 'denylist'" || true)"
-    if [[ "$enforce_value" == "0" ]]; then
-      record "shamiko:enforce_off" true "0" "0"
-    elif [[ -n "$enforce_value" ]]; then
-      record "shamiko:enforce_off" false "0" "$enforce_value"
+    if [[ -n "$enforce_value" && "$enforce_value" == "$desired" ]]; then
+      record "shamiko:enforce" true "${desired}" "${enforce_value}"
     else
-      settings_dump="$(magisk_db "SELECT group_concat(key || '=' || value, ',') FROM settings" || true)"
-      record "shamiko:enforce_off" false "not enforced" "${DENY_STATUS:-no output}" 0 "settings: ${settings_dump:-unreadable}"
+      record "shamiko:enforce" false "${desired}" "${DENY_STATUS:-no output} (db=${enforce_value:-unreadable})"
     fi
   fi
 

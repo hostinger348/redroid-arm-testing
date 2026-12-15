@@ -288,17 +288,27 @@ seed_vector_db() {
 # without enabling enforcement. `--denylist add` exits non-zero for some system
 # packages even when the row lands, so success is judged by re-reading the list.
 apply_shamiko_policy() {
-  local list="$1" pkg added=0 listed output enforce
+  local list="$1" pkg added=0 listed output enforce enforce_flag=0
   local -a pkgs=()
   [[ -f "$list" ]] || { log "warning: no shamiko denylist staged; skipping"; return 0; }
+  # The policy generator decides whether enforcement is on (it is, because
+  # Zygisk Next skips Shamiko and only honours Magisk's denylist).
+  if [[ -f "$(dirname "$list")/shamiko-enforce.txt" ]]; then
+    enforce_flag="$(tr -d '\r\n' < "$(dirname "$list")/shamiko-enforce.txt")"
+  fi
   # Read the list up front: adb consumes stdin, so a `while read` loop that runs
   # adb inside it would swallow the remaining packages after the first entry.
   while IFS= read -r pkg; do
     [[ -n "$pkg" ]] && pkgs+=("$pkg")
   done < "$list"
 
-  log "configure shamiko denylist (enforcement stays off, ${#pkgs[@]} target(s))"
-  as_root "$MAGISK --denylist disable" >/dev/null 2>&1 || true
+  if [[ "$enforce_flag" == "1" ]]; then
+    log "configure denylist (enforcement ON, ${#pkgs[@]} target(s))"
+    as_root "$MAGISK --denylist enable" >/dev/null 2>&1 || true
+  else
+    log "configure denylist (enforcement off, ${#pkgs[@]} target(s))"
+    as_root "$MAGISK --denylist disable" >/dev/null 2>&1 || true
+  fi
   for pkg in "${pkgs[@]}"; do
     output="$(as_root "$MAGISK --denylist add $pkg" 2>&1 </dev/null || true)"
     [[ -n "$output" ]] && log "denylist add ${pkg}: ${output}"
