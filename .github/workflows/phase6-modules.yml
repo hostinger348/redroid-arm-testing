@@ -59,6 +59,9 @@ jobs:
           docker cp r11:/vendor/bin/hw sensor-hal/bin 2>&1 || true
           docker cp r11:/vendor/etc/init sensor-hal/init 2>&1 || true
           docker cp r11:/vendor/lib64 sensor-hal/lib64 2>&1 || true
+          docker cp r11:/system/lib64/android.hardware.sensors@1.0.so sensor-hal/lib64/ 2>&1 || true
+          docker cp r11:/system/lib64/android.hardware.sensors@2.0.so sensor-hal/lib64/ 2>&1 || true
+          docker cp r11:/system/lib64/android.hardware.sensors@2.1.so sensor-hal/lib64/ 2>&1 || true
           docker cp r11:/vendor/etc/vintf sensor-hal/vintf 2>&1 || true
           find sensor-hal -iname '*sensor*' -o -iname '*ranchu*' -o -iname '*mock*' | sort > sensor-hal-list.txt 2>&1 || true
           cat sensor-hal-list.txt
