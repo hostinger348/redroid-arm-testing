@@ -392,19 +392,23 @@ if [[ -n "$POLICY_DIR" && -f "${POLICY_DIR}/policy-probe.txt" ]]; then
     for pair in "magisk_app:com.topjohnwu.magisk" "lsposed_manager:org.lsposed.manager" "hma:com.tsng.hidemyapplist"; do
       label="${pair%%:*}"
       target="${pair#*:}"
-      visible="$(printf '%s' "$report" | jq -r --arg p "$target" '.data.packages[$p] // "unknown"' 2>/dev/null || echo unknown)"
+      # `// "unknown"` cannot be used here: jq's alternative operator treats
+      # `false` as empty, so a successfully hidden package (false) would read as
+      # "unknown" and the check would never pass.
+      visible="$(printf '%s' "$report" | jq -r --arg p "$target" \
+        'if (.data.packages | type) == "object" and (.data.packages | has($p)) then (.data.packages[$p] | tostring) else "unknown" end' \
+        2>/dev/null || echo unknown)"
       if [[ "$visible" == "false" ]]; then
         record "hide:${label}" true "hidden" "hidden (probe cannot see ${target})"
       elif [[ "$visible" == "unknown" ]]; then
         record "hide:${label}" false "hidden" "no verdict (probe state ${probe_state})" 1 "the probe did not report this package"
       else
-        # Informational until the framework injects modules again: Vector logs
-        # SQLiteConstraintException FOREIGN KEY constraint failed at boot and its
-        # cache rebuild never publishes the module map (see the run evidence).
-        record "hide:${label}" false "hidden" "visible=${visible} (${target})" 1 "known gap: Vector's module cache aborts on a foreign-key error, so no hook is loaded yet"
+        record "hide:${label}" false "hidden" "visible=${visible} (${target})" 1 "the package is still visible to the hooked target"
       fi
     done
-    su_state="$(printf '%s' "$report" | jq -r '.data.root.su // "unknown"' 2>/dev/null || echo unknown)"
+    su_state="$(printf '%s' "$report" | jq -r \
+      'if (.data.root | type) == "object" and (.data.root | has("su")) then (.data.root.su | tostring) else "unknown" end' \
+      2>/dev/null || echo unknown)"
     if [[ "$su_state" == "false" ]]; then
       record "hide:su_binary" true "hidden" "no su binary visible to the probe"
     else
