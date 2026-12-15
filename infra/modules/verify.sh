@@ -324,6 +324,16 @@ probe_report() {
     timeout 20 "${ADB[@]}" shell 'am force-stop com.zelodroid.sensorprobe' >/dev/null 2>&1 || true
   fi
   shell "rm -f $path" >/dev/null 2>&1 || true
+  # HMA serves its policy from its own app process, so wake it before measuring:
+  # a module that loads without a live provider cannot filter anything.
+  if [[ -n "$CONTAINER" ]]; then
+    timeout 25 docker exec "$CONTAINER" /system/bin/sh -c \
+      'monkey -p com.tsng.hidemyapplist -c android.intent.category.LAUNCHER 1' >/dev/null 2>&1 || true
+  else
+    timeout 25 "${ADB[@]}" shell \
+      'monkey -p com.tsng.hidemyapplist -c android.intent.category.LAUNCHER 1' >/dev/null 2>&1 || true
+  fi
+  sleep 3
   if [[ -n "$CONTAINER" ]]; then
     timeout 40 docker exec "$CONTAINER" /system/bin/sh -c \
       'am start -W -n com.zelodroid.sensorprobe/.MainActivity' >/dev/null 2>&1 || true
