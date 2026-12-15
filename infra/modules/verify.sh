@@ -325,7 +325,7 @@ probe_report() {
     timeout 40 "${ADB[@]}" shell \
       'am start -W -n com.zelodroid.sensorprobe/.MainActivity' >/dev/null 2>&1 || true
   fi
-  sleep 4
+  sleep 8
   if [[ -n "$CONTAINER" ]]; then
     timeout 20 docker exec "$CONTAINER" cat "$path" 2>/dev/null || true
   else
@@ -338,23 +338,29 @@ if [[ -n "$POLICY_DIR" && -f "${POLICY_DIR}/policy-probe.txt" ]]; then
   if [[ -z "$report" ]]; then
     record "hide:probe" false "visibility.json" "probe produced no report" 1 "the probe APK may be missing or its activity did not start"
   else
-    total_pkgs="$(printf '%s' "$report" | jq -r '.total_packages // 0' 2>/dev/null || echo 0)"
-    if [[ "$total_pkgs" =~ ^[0-9]+$ && "$total_pkgs" -gt 0 ]]; then
-      record "hide:probe" true "> 0 packages" "${total_pkgs} package(s) visible to the probe"
+    probe_state="$(printf '%s' "$report" | jq -r '.state // "unknown"' 2>/dev/null || echo unknown)"
+    total_pkgs="$(printf '%s' "$report" | jq -r '.data.total_packages // 0' 2>/dev/null || echo 0)"
+    if [[ "$probe_state" != "done" ]]; then
+      # "starting" means getInstalledPackages() never returned inside the target.
+      record "hide:probe" false "state=done" "state=${probe_state}" 0 "package enumeration did not finish inside the target app (a blocked hook would look like this)"
+    elif [[ "$total_pkgs" =~ ^[0-9]+$ && "$total_pkgs" -gt 0 ]]; then
+      record "hide:probe" true "state=done" "${total_pkgs} package(s) visible to the probe"
     else
-      record "hide:probe" false "> 0 packages" "${total_pkgs:-0} package(s) visible to the probe"
+      record "hide:probe" false "> 0 packages" "${total_pkgs:-0} package(s) visible to the probe" 0 "QUERY_ALL_PACKAGES may be missing from the installed probe"
     fi
     for pair in "magisk_app:com.topjohnwu.magisk" "lsposed_manager:org.lsposed.manager" "hma:com.tsng.hidemyapplist"; do
       label="${pair%%:*}"
       target="${pair#*:}"
-      visible="$(printf '%s' "$report" | jq -r --arg p "$target" '.packages[$p] // "unknown"' 2>/dev/null || echo unknown)"
+      visible="$(printf '%s' "$report" | jq -r --arg p "$target" '.data.packages[$p] // "unknown"' 2>/dev/null || echo unknown)"
       if [[ "$visible" == "false" ]]; then
         record "hide:${label}" true "hidden" "hidden (probe cannot see ${target})"
+      elif [[ "$visible" == "unknown" ]]; then
+        record "hide:${label}" false "hidden" "no verdict (probe state ${probe_state})" 1 "the probe did not report this package"
       else
         record "hide:${label}" false "hidden" "visible=${visible} (${target})"
       fi
     done
-    su_state="$(printf '%s' "$report" | jq -r '.root.su // "unknown"' 2>/dev/null || echo unknown)"
+    su_state="$(printf '%s' "$report" | jq -r '.data.root.su // "unknown"' 2>/dev/null || echo unknown)"
     if [[ "$su_state" == "false" ]]; then
       record "hide:su_binary" true "hidden" "no su binary visible to the probe"
     else

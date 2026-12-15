@@ -452,9 +452,6 @@ fi
 
 # The identity module is staged on the host and pushed after the module stack is
 # installed, so the first (clean) boot is never blocked by identity scripts.
-if [[ "$SKIP_IDENTITY" == "0" && -n "$PROFILE" && -f "${PROFILE}/shamiko-denylist.txt" ]]; then
-  apply_shamiko_policy "${PROFILE}/shamiko-denylist.txt"
-fi
 if [[ "$SKIP_IDENTITY" == "0" && -n "$PROFILE" && -d "${PROFILE}/module" ]]; then
   log "push identity module"
   as_root "rm -rf /data/adb/modules/zelodroid_identity" >/dev/null 2>&1 || true
@@ -539,6 +536,11 @@ if [[ -n "$VECTOR_ZIP" ]]; then
 fi
 
 install_gpu_module
+
+# Denylisting needs the probe APK to exist, so this runs after the APK installs.
+if [[ "$SKIP_IDENTITY" == "0" && -n "$PROFILE" && -f "${PROFILE}/shamiko-denylist.txt" ]]; then
+  apply_shamiko_policy "${PROFILE}/shamiko-denylist.txt"
+fi
 
 if [[ "$DO_REBOOT" == "1" ]]; then
   authorize_adb_key

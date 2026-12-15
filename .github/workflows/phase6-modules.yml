@@ -321,6 +321,8 @@ jobs:
           sleep 10
           adb -s "$ADB_SERIAL" logcat -d -s ZeloProbe ZeloSensor > evidence/zelosensor-probe.txt
           cat evidence/zelosensor-probe.txt
+          docker exec rd-p6 cat /data/user/0/com.zelodroid.sensorprobe/files/visibility.json > evidence/probe-visibility.json 2>/dev/null || true
+          cat evidence/probe-visibility.json 2>/dev/null || true
           grep -q 'sensor_count=' evidence/zelosensor-probe.txt
           grep -q 'probe_complete=1' evidence/zelosensor-probe.txt
 

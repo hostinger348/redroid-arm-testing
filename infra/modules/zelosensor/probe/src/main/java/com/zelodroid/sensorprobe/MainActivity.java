@@ -24,7 +24,8 @@ import java.util.Locale;
  *      enumerating packages as this app's uid and writing the result where the
  *      verifier can read it.
  *
- * The verifier launches this activity, then reads files/visibility.json.
+ * The verifier launches this activity, then reads files/visibility.json. A state
+ * marker is written before enumeration so a hang leaves evidence behind.
  */
 public final class MainActivity extends Activity implements SensorEventListener {
     private static final String TAG = "ZeloProbe";
@@ -73,14 +74,36 @@ public final class MainActivity extends Activity implements SensorEventListener 
             manager.registerListener(this, accelerometer, SensorManager.SENSOR_DELAY_NORMAL);
         }
 
-        String visibility = writeVisibilityReport();
-        status.setText(summary.append('\n').append(visibility).toString());
+        // Enumeration runs off the main thread: if a hook blocks the package
+        // query, the activity must still finish and leave the marker behind.
+        writeState("starting", null);
+        Thread worker = new Thread(this::writeVisibilityReport, "visibility");
+        worker.setDaemon(true);
+        worker.start();
+
+        status.setText(summary);
+    }
+
+    private void writeState(String state, JSONObject extra) {
+        try {
+            JSONObject report = new JSONObject();
+            report.put("state", state);
+            if (extra != null) {
+                report.put("data", extra);
+            }
+            File out = new File(getFilesDir(), "visibility.json");
+            try (FileOutputStream stream = new FileOutputStream(out)) {
+                stream.write(report.toString(2).getBytes(StandardCharsets.UTF_8));
+            }
+        } catch (Exception error) {
+            Log.e(TAG, "state write failed", error);
+        }
     }
 
     /** Package visibility plus root markers, written for the Phase 6 verifier. */
-    private String writeVisibilityReport() {
-        StringBuilder text = new StringBuilder();
+    private void writeVisibilityReport() {
         try {
+            Log.i(TAG, "visibility start");
             List<android.content.pm.PackageInfo> packages =
                     getPackageManager().getInstalledPackages(0);
             int total = packages.size();
@@ -107,28 +130,28 @@ public final class MainActivity extends Activity implements SensorEventListener 
                 }
             }
 
-            JSONObject report = new JSONObject();
-            report.put("packages", found);
-            report.put("total_packages", total);
             JSONObject root = new JSONObject();
             root.put("su", su);
             root.put("build_tags", android.os.Build.TAGS == null ? "" : android.os.Build.TAGS);
             root.put("build_type", android.os.Build.TYPE == null ? "" : android.os.Build.TYPE);
-            report.put("root", root);
 
-            File out = new File(getFilesDir(), "visibility.json");
-            try (FileOutputStream stream = new FileOutputStream(out)) {
-                stream.write(report.toString(2).getBytes(StandardCharsets.UTF_8));
-            }
-            Log.i(TAG, "visibility_json=" + report);
-            text.append("visible packages: ").append(total).append('\n');
-            text.append("magisk app hidden: ").append(!found.optBoolean("com.topjohnwu.magisk", true));
-            text.append("\nsu binary present: ").append(su);
-        } catch (Exception error) {
+            JSONObject data = new JSONObject();
+            data.put("packages", found);
+            data.put("total_packages", total);
+            data.put("root", root);
+
+            writeState("done", data);
+            Log.i(TAG, "visibility json=" + data);
+        } catch (Throwable error) {
             Log.e(TAG, "visibility report failed", error);
-            text.append("visibility report failed: ").append(error);
+            try {
+                JSONObject data = new JSONObject();
+                data.put("error", String.valueOf(error));
+                writeState("error", data);
+            } catch (Exception ignored) {
+                // nothing else to record
+            }
         }
-        return text.toString();
     }
 
     @Override
