@@ -17,7 +17,7 @@ in the Windows-First product plan (that dashboard shipped in Phase 4).
 | T-051 | TrickyStore | `install.sh` + `infra/config/keybox.sh` |
 | T-052 | PlayIntegrityFork | `install.sh` + `infra/config/pif-refresh.sh` |
 | T-053 | Bipan sensor sandbox | Replaced by in-house `infra/modules/zelosensor` |
-| T-054 | KeyCrawler | Pinned tool; never runs live crawling |
+| T-054 | KeyCrawler | Pinned tool; never runs live crawling. `infra/keycrawler/` ships the authorised source list, a fail-closed validator and an idempotent keybox refresh |
 | T-055 | SwiftShader renderer patch | `infra/images/redroid-patched/patch-gpu.sh` |
 | T-056 | Build props override | `infra/identity/inject.sh` |
 | T-057 | Keybox placement | `infra/config/keybox.sh` |

@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "live_crawl": false,
+  "policy": "KeyCrawler is a validation tool only. This pipeline never crawls the network for keyboxes; every keybox must arrive from an authorised provisioning channel and is recorded here with its provenance.",
+  "sources": [],
+  "notes": [
+    "An empty source list is intentional: live crawling stays disabled and no community key material is shipped with the product.",
+    "To add an owner-provisioned keybox, append an entry with id, provenance, authorised_by, authorised=true and the archive path plus sha256; validate-sources.sh fails closed on anything else."
+  ]
+}

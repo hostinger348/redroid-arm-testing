@@ -17,7 +17,7 @@ tagged release or commit and verified by SHA256.
 | TrickyStore | v1.4.1 | `tricky_store` | Source closed since 1.1.0 |
 | PlayIntegrityFork | v19 | `playintegrityfix` | Config is `custom.pif.prop` |
 | Hide My Applist | v3.8.3 | `icu.nullptr.hidemyapplist` | LSPosed APK, not Magisk |
-| KeyCrawler | commit ea3c0b2 | tool | Pinned; never runs live crawling |
+| KeyCrawler | commit ea3c0b2 | tool | Pinned; never runs live crawling — see `infra/keycrawler/` |
 | ZeloSensor | 0.1.0 | `com.zelodroid.zelosensor` | In-house Bipan replacement |
 | Bipan | — | blocked | Upstream repository does not exist |
 
