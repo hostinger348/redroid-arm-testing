@@ -147,23 +147,18 @@ fi
 # Hiding policy: Shamiko reads Magisk's denylist (enforcement off) and HMA
 # hooks the staged GMS targets with the zelodroid-tools template.
 # ---------------------------------------------------------------------------
-# Magisk's denylist and its enforcement flag live in /data/adb/magisk.db. Reading
-# the database is deterministic, whereas `--denylist status` prints nothing on
-# this build and `add`/`ls` wording varies between forks. Magisk keeps the DB in
-# WAL mode, so the -wal/-shm sidecars must be copied too or recent writes vanish.
+# Magisk's denylist and Vector's scope both live in SQLite databases under
+# /data/adb. The file is read with `cat` inside the container (the same way the
+# diagnostics step does it): copying the -wal/-shm sidecars separately can pair a
+# database with a stale journal and make SQLite refuse to open it.
 copy_db() {
-  local src="$1" dest="$2" suffix
+  local src="$1" dest="$2"
   if [[ -n "$CONTAINER" ]]; then
-    docker cp "${CONTAINER}:${src}" "$dest" >/dev/null 2>&1 || return 1
-    for suffix in -wal -shm; do
-      docker cp "${CONTAINER}:${src}${suffix}" "${dest}${suffix}" >/dev/null 2>&1 || true
-    done
+    docker exec "$CONTAINER" cat "$src" > "$dest" 2>/dev/null || return 1
   else
-    "${ADB[@]}" pull "$src" "$dest" >/dev/null 2>&1 || return 1
-    for suffix in -wal -shm; do
-      "${ADB[@]}" pull "${src}${suffix}" "${dest}${suffix}" >/dev/null 2>&1 || true
-    done
+    "${ADB[@]}" exec-out cat "$src" > "$dest" 2>/dev/null || return 1
   fi
+  [[ -s "$dest" ]]
 }
 
 db_query() {
@@ -174,10 +169,10 @@ db_query() {
     return 1
   fi
   if command -v sqlite3 >/dev/null; then
-    out="$(sqlite3 "${dir}/db" "$sql" 2>/dev/null || true)"
+    out="$(sqlite3 "${dir}/db" "$sql" 2>&1 || true)"
   elif command -v python3 >/dev/null; then
     # The ubuntu runner images ship python3 but not always the sqlite3 CLI.
-    out="$(python3 - "$sql" "${dir}/db" <<'PY' 2>/dev/null || true
+    out="$(python3 - "$sql" "${dir}/db" <<'PY' 2>&1 || true
 import sqlite3, sys
 sql, path = sys.argv[1], sys.argv[2]
 con = sqlite3.connect(path)
