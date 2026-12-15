@@ -183,7 +183,10 @@ seed_vector_db() {
   fi
   command -v sqlite3 >/dev/null || { log "warning: sqlite3 missing; cannot seed Vector DB"; return 0; }
 
-  sql="PRAGMA user_version=5;
+  # Vector v2.2 is DB_VERSION 4. A higher user_version makes the daemon log
+  # "Unknown high version" and wipe the database, which silently drops every
+  # module/scope row we seed here.
+  sql="PRAGMA user_version=4;
     CREATE TABLE IF NOT EXISTS modules (
       mid integer PRIMARY KEY AUTOINCREMENT,
       module_pkg_name text NOT NULL UNIQUE,
@@ -198,12 +201,16 @@ seed_vector_db() {
       PRIMARY KEY (mid, app_pkg_name, user_id),
       CONSTRAINT scope_module_constraint FOREIGN KEY (mid) REFERENCES modules (mid) ON DELETE CASCADE
     );
-    CREATE TABLE IF NOT EXISTS auto_include (
-      mid integer NOT NULL,
+    CREATE TABLE IF NOT EXISTS configs (
+      module_pkg_name text NOT NULL,
       user_id integer NOT NULL,
-      PRIMARY KEY (mid, user_id),
-      CONSTRAINT auto_include_module_constraint FOREIGN KEY (mid) REFERENCES modules (mid) ON DELETE CASCADE
-    );"
+      \`group\` text NOT NULL,
+      \`key\` text NOT NULL,
+      data blob NOT NULL,
+      PRIMARY KEY (module_pkg_name, user_id, \`group\`, \`key\`),
+      CONSTRAINT config_module_constraint FOREIGN KEY (module_pkg_name) REFERENCES modules (module_pkg_name) ON DELETE CASCADE
+    );
+    CREATE INDEX IF NOT EXISTS configs_idx ON configs (module_pkg_name, user_id);"
 
   for row in "$@"; do
     pkg="${row%%:*}"
