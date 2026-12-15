@@ -240,12 +240,13 @@ seed_vector_db() {
   # insertWithOnConflict right after "Mapping modules and scopes"). Registering
   # the manager row, disabled, gives those inserts a parent to point at.
   manager_apk="$(shell "pm path org.lsposed.manager" | sed 's/^package://' | head -n1 || true)"
-  if [[ -n "$manager_apk" ]]; then
-    sql+="
+  # Register the row even when the APK cannot be resolved: Vector's own
+  # enableModule() inserts with apk_path='', and what matters here is that the
+  # parent row exists for the cache rebuild's inserts.
+  sql+="
     INSERT INTO modules (module_pkg_name, apk_path, enabled)
       VALUES ('org.lsposed.manager', '${manager_apk}', 0)
       ON CONFLICT(module_pkg_name) DO UPDATE SET apk_path=excluded.apk_path;"
-  fi
 
   tmp="$(mktemp)"
   sqlite3 "$tmp" "$sql"
