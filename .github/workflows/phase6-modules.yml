@@ -303,6 +303,10 @@ jobs:
           docker exec rd-p6 logcat -d -v threadtime > /tmp/logcat-full.txt 2>&1
           grep -B 8 -A 40 'SQLiteConstraintException' /tmp/logcat-full.txt > evidence/vector-fk-trace.txt
           { docker exec rd-p6 pidof com.tsng.hidemyapplist || echo "not-running"; } > evidence/hma-process.txt 2>&1
+          docker exec rd-p6 cat /data/local/tmp/zelodroid-hma-pid > evidence/hma-pid-at-verify.txt 2>&1
+          docker exec rd-p6 cat /data/user/0/com.zelodroid.sensorprobe/files/visibility.json > evidence/probe-visibility-verify.json 2>&1
+          cat evidence/hma-pid-at-verify.txt
+          cat evidence/probe-visibility-verify.json
           grep -iE 'hidemyapplist|HMA|PackageManager' /tmp/logcat-full.txt | tail -n 80 > evidence/hma-logcat.txt
           docker exec rd-p6 ls -la /data/adb/lspd /data/adb/lspd/config > evidence/vector-files.txt 2>&1
           docker exec rd-p6 cat /data/adb/lspd/config/modules_config.db > evidence/modules_config.db 2>/dev/null

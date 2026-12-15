@@ -337,6 +337,10 @@ probe_report() {
       'am start -W -n com.tsng.hidemyapplist/icu.nullptr.hidemyapplist.ui.activity.MainActivity' >/dev/null 2>&1 || true
   fi
   sleep 3
+  # Record whether the wake-up actually produced a process; the collect step
+  # reads this file, because the earlier probe step's copy of the report is not
+  # the one this measurement produced.
+  shell "pidof com.tsng.hidemyapplist > /data/local/tmp/zelodroid-hma-pid 2>/dev/null || echo not-running > /data/local/tmp/zelodroid-hma-pid" >/dev/null 2>&1 || true
   if [[ -n "$CONTAINER" ]]; then
     timeout 40 docker exec "$CONTAINER" /system/bin/sh -c \
       'am start -W -n com.zelodroid.sensorprobe/.MainActivity' >/dev/null 2>&1 || true
