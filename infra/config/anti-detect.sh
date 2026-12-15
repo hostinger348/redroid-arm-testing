@@ -69,8 +69,14 @@ fi
 TEMPLATE="zelodroid-tools"
 HMA_CONFIG_VERSION=65
 
-printf '%s\n' "${TARGETS[@]}" > "${OUT}/shamiko-denylist.txt"
-printf '%s\n' "${TARGETS[@]}" > "${OUT}/hma-scope.txt"
+# Shamiko only ever hides root from the GMS surface. The probe stays out of the
+# denylist because Zygisk Next skips Shamiko entirely ("skip shamiko" at boot), so
+# denylisting it would only risk losing the HMA hook it exists to measure.
+printf '%s\n' "${DEFAULT_TARGETS[@]}" > "${OUT}/shamiko-denylist.txt"
+# HMA is a modern libxposed module whose module.prop declares staticScope=true
+# with scope.list=system. Vector prunes any per-app scope row for such a module,
+# so the only scope that sticks is "system" (mapped to system_server, uid 1000).
+printf 'system\n' > "${OUT}/hma-scope.txt"
 printf '%s\n' "$PROBE" > "${OUT}/policy-probe.txt"
 
 tools_json="$(printf '%s\n' "${TOOLS[@]}" | jq -R . | jq -s 'map(select(length > 0))')"
@@ -98,6 +104,7 @@ jq -n \
   }' > "${OUT}/hma-config.json"
 
 jq -e . "${OUT}/hma-config.json" >/dev/null
-echo "shamiko denylist : ${#TARGETS[@]} package(s)"
-echo "hma scope        : ${#TARGETS[@]} package(s)"
+echo "shamiko denylist : ${#DEFAULT_TARGETS[@]} package(s)"
+echo "hma scope        : system (system_server)"
+echo "hma config scope : ${#TARGETS[@]} app(s)"
 echo "hma template     : ${TEMPLATE} (${#TOOLS[@]} app(s))"
