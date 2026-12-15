@@ -3,13 +3,15 @@
 #
 # Usage: anti-detect.sh --profile PROFILE.json --out STAGE_DIR
 #
-# Writes three files into STAGE_DIR:
+# Writes four files into STAGE_DIR:
 #   shamiko-denylist.txt  packages whose processes Shamiko must hide root from
 #                         (applied through `magisk --denylist add`, enforcement
 #                         stays off because that is how Shamiko works)
 #   hma-scope.txt         packages HMA must hook (the Vector scope)
 #   hma-config.json       HMA's own policy file (templates + per-app scope),
 #                         pushed to /data/user/0/<hma>/files/config.json
+#   policy-probe.txt      the probe app that is itself a target, so the verifier
+#                         can read what a hooked process still sees
 set -euo pipefail
 
 PROFILE=""
@@ -38,7 +40,6 @@ DEFAULT_TOOLS=(
   org.lsposed.manager
   com.tsng.hidemyapplist
   com.zelodroid.zelosensor
-  com.zelodroid.sensorprobe
 )
 
 read_list() {
@@ -56,11 +57,21 @@ read_list '.anti_detect.targets[]?' TARGETS
 read_list '.anti_detect.hidden_apps[]?' TOOLS
 [[ "${#TOOLS[@]}" -gt 0 ]] || TOOLS=("${DEFAULT_TOOLS[@]}")
 
+# The probe app is a hiding target on purpose: the verifier launches it and reads
+# back which packages it can still see, so the policy is proven from inside a
+# hooked process instead of inferred from configuration rows.
+PROBE="$(get '.anti_detect.probe')"
+[[ -n "$PROBE" ]] || PROBE=com.zelodroid.sensorprobe
+if [[ " ${TARGETS[*]} " != *" ${PROBE} "* ]]; then
+  TARGETS+=("$PROBE")
+fi
+
 TEMPLATE="zelodroid-tools"
 HMA_CONFIG_VERSION=65
 
 printf '%s\n' "${TARGETS[@]}" > "${OUT}/shamiko-denylist.txt"
 printf '%s\n' "${TARGETS[@]}" > "${OUT}/hma-scope.txt"
+printf '%s\n' "$PROBE" > "${OUT}/policy-probe.txt"
 
 tools_json="$(printf '%s\n' "${TOOLS[@]}" | jq -R . | jq -s 'map(select(length > 0))')"
 

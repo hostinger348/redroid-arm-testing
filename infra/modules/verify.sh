@@ -311,6 +311,58 @@ if [[ -n "$POLICY_DIR" && -f "${POLICY_DIR}/hma-scope.txt" ]]; then
   fi
 fi
 
+# ---------------------------------------------------------------------------
+# In-process proof: the probe is itself a hiding target, so what it can see is
+# what a real target app would see.
+# ---------------------------------------------------------------------------
+probe_report() {
+  local path="/data/user/0/com.zelodroid.sensorprobe/files/visibility.json"
+  shell "rm -f $path" >/dev/null 2>&1 || true
+  if [[ -n "$CONTAINER" ]]; then
+    timeout 40 docker exec "$CONTAINER" /system/bin/sh -c \
+      'am start -W -n com.zelodroid.sensorprobe/.MainActivity' >/dev/null 2>&1 || true
+  else
+    timeout 40 "${ADB[@]}" shell \
+      'am start -W -n com.zelodroid.sensorprobe/.MainActivity' >/dev/null 2>&1 || true
+  fi
+  sleep 4
+  if [[ -n "$CONTAINER" ]]; then
+    timeout 20 docker exec "$CONTAINER" cat "$path" 2>/dev/null || true
+  else
+    timeout 20 "${ADB[@]}" exec-out cat "$path" 2>/dev/null || true
+  fi
+}
+
+if [[ -n "$POLICY_DIR" && -f "${POLICY_DIR}/policy-probe.txt" ]]; then
+  report="$(probe_report)"
+  if [[ -z "$report" ]]; then
+    record "hide:probe" false "visibility.json" "probe produced no report" 1 "the probe APK may be missing or its activity did not start"
+  else
+    total_pkgs="$(printf '%s' "$report" | jq -r '.total_packages // 0' 2>/dev/null || echo 0)"
+    if [[ "$total_pkgs" =~ ^[0-9]+$ && "$total_pkgs" -gt 0 ]]; then
+      record "hide:probe" true "> 0 packages" "${total_pkgs} package(s) visible to the probe"
+    else
+      record "hide:probe" false "> 0 packages" "${total_pkgs:-0} package(s) visible to the probe"
+    fi
+    for pair in "magisk_app:com.topjohnwu.magisk" "lsposed_manager:org.lsposed.manager" "hma:com.tsng.hidemyapplist"; do
+      label="${pair%%:*}"
+      target="${pair#*:}"
+      visible="$(printf '%s' "$report" | jq -r --arg p "$target" '.packages[$p] // "unknown"' 2>/dev/null || echo unknown)"
+      if [[ "$visible" == "false" ]]; then
+        record "hide:${label}" true "hidden" "hidden (probe cannot see ${target})"
+      else
+        record "hide:${label}" false "hidden" "visible=${visible} (${target})"
+      fi
+    done
+    su_state="$(printf '%s' "$report" | jq -r '.root.su // "unknown"' 2>/dev/null || echo unknown)"
+    if [[ "$su_state" == "false" ]]; then
+      record "hide:su_binary" true "hidden" "no su binary visible to the probe"
+    else
+      record "hide:su_binary" false "hidden" "su=${su_state}" 1 "informational: Shamiko hides root, but a visible marker alone is not a verdict"
+    fi
+  fi
+fi
+
 pif_config=""
 for pif_dir in playintegrityfix playintegrityfork; do
   if shell "[ -f /data/adb/modules/${pif_dir}/custom.pif.prop ] && echo yes" | grep -q yes; then
