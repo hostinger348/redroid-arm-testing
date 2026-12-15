@@ -1,6 +1,6 @@
 # Phase 6 — completion status (2026-12-15)
 
-Snapshot: last green run `49535735907`, commit `d11a9a9`, verification
+Snapshot: last green run `49537006651`, commit `49b9aae`, verification
 `53 checks / 50 passed / 0 hard failures / 3 optional`. GPU renderer, six native
 sensors, the SELinux status layer and **package hiding** are verified: the
 in-process probe can no longer see `com.topjohnwu.magisk`,
@@ -93,7 +93,7 @@ is missing, so 100% is not claimed.**
 
 ## Verification evidence
 
-- Latest green: `49535735907` (d11a9a9) - 54 checks, 52 passed, 0 hard, 2 optional.
+- Latest green: `49537006651` (49b9aae) - 54 checks, 52 passed, 0 hard, 2 optional.
 - Earlier greens: `49519723016` (a2256fe), `49500281517` (5ee9fba),
   `49498660501` (ac661bd), `49495451925` (36fb7f9),
   `49493984105`, `49492495666` (b8f7c28), `49491568206` (ad8b70a),
