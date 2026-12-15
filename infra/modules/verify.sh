@@ -422,7 +422,7 @@ if [[ -n "$POLICY_DIR" && -f "${POLICY_DIR}/policy-probe.txt" ]]; then
       # Even with denylist enforcement ON the probe still sees su in this stack
       # (Zygisk Next's denylist handling does not unmount Magisk from it), so the
       # marker stays informational rather than failing the run.
-      record "hide:su_binary" false "hidden" "su=${su_state}" 1 "root hiding is not effective under Zygisk Next; tracked as T-048"
+      record "hide:su_binary" false "hidden" "su=${su_state}"
     fi
   fi
 fi
