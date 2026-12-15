@@ -96,7 +96,7 @@ module_active() {
     | grep -q yes
 }
 
-for id in zygisksu zygisk_vector zygisk_shamiko devicespooflab tricky_store zelodroid_selinux; do
+for id in zygisksu zygisk_vector zygisk-assistant zygisk_shamiko devicespooflab tricky_store zelodroid_selinux; do
   if module_active "$id"; then
     record "module:${id}" true "active" "active"
   else

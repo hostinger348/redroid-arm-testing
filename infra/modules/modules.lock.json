@@ -2,7 +2,10 @@
   "schema_version": 1,
   "phase": 6,
   "generated": "2026-12-14",
-  "android_targets": [12, 14],
+  "android_targets": [
+    12,
+    14
+  ],
   "install_order": [
     "litegapps",
     "zygisk-next",
@@ -126,6 +129,14 @@
       "version": "0.1.0",
       "source": "infra/images/redroid-patched/swiftshader-patch.sh",
       "note": "Patches the SwiftShader renderer/vendor strings to the profile GPU signature. Verified from dumpsys SurfaceFlinger; fallback is documented in infra/images/redroid-patched/README.md."
+    },
+    "zygisk-assistant": {
+      "kind": "module",
+      "version": "v2.1.4 (1013f8a)",
+      "url": "https://github.com/snake-4/Zygisk-Assistant/releases/download/v2.1.4/Zygisk-Assistant-v2.1.4-1013f8a-release.zip",
+      "sha256": "9eca30a269dc676a66f67a9339185dee55cccd47dc1fc8eeea5416124626d67a",
+      "source": "https://github.com/snake-4/Zygisk-Assistant",
+      "note": "Root hiding for Zygisk Next, which skips Shamiko. Module id zygisk-assistant."
     }
   }
 }

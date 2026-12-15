@@ -491,6 +491,8 @@ if [[ "$SKIP_GAPPS" == "0" ]]; then
   install_module "litegapps-${ANDROID}" "$(find_archive "litegapps-${ANDROID}-*.zip")"
 fi
 install_module "zygisk-next" "$(find_archive 'zygisk-next-*.zip')"
+# Zygisk Next skips Shamiko, so root hiding is delegated to Zygisk Assistant.
+install_module "zygisk-assistant" "$(find_archive 'zygisk-assistant-*.zip')"
 install_module "lsposed" "$(find_archive 'lsposed-*.zip')"
 install_module "shamiko" "$(find_archive 'shamiko-*.zip')"
 install_module "devicespooflab" "$(find_archive 'devicespooflab-*.zip')"

@@ -69,13 +69,12 @@ fi
 TEMPLATE="zelodroid-tools"
 HMA_CONFIG_VERSION=65
 
-# Root hiding now goes through Magisk's denylist with enforcement ON, because
-# Zygisk Next skips Shamiko entirely ("skip shamiko" at boot). PlayIntegrityFork
-# requires GMS to stay OFF the denylist while enforcement is enabled, so the
-# denylist covers the Store, GSF and the probe (the probe is listed on purpose so
-# the verifier can measure root hiding from inside a denylisted target).
-printf '1\n' > "${OUT}/shamiko-enforce.txt"
-DENYLIST=(com.android.vending com.google.android.gsf "$PROBE")
+# Root hiding runs through Zygisk Assistant (Zygisk Next skips Shamiko). Like
+# Shamiko it consumes Magisk's denylist and needs enforcement OFF, so GMS can be
+# listed again and PIF's "no GMS on the denylist while enforcing" rule does not
+# apply.
+printf '0\n' > "${OUT}/shamiko-enforce.txt"
+DENYLIST=("${DEFAULT_TARGETS[@]}" "$PROBE")
 printf '%s\n' "${DENYLIST[@]}" > "${OUT}/shamiko-denylist.txt"
 # HMA is a modern libxposed module whose module.prop declares staticScope=true
 # with scope.list=system. Vector prunes any per-app scope row for such a module,
@@ -108,7 +107,7 @@ jq -n \
   }' > "${OUT}/hma-config.json"
 
 jq -e . "${OUT}/hma-config.json" >/dev/null
-echo "shamiko denylist : ${#DENYLIST[@]} package(s), enforcement ON"
+echo "shamiko denylist : ${#DENYLIST[@]} package(s), enforcement OFF (Zygisk Assistant)"
 echo "hma scope        : system (system_server)"
 echo "hma config scope : ${#TARGETS[@]} app(s)"
 echo "hma template     : ${TEMPLATE} (${#TOOLS[@]} app(s))"
