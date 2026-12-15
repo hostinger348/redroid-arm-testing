@@ -220,14 +220,19 @@ seed_vector_db() {
       continue
     fi
     apk_path="$(shell "pm path $pkg" | sed 's/^package://' | head -n1)"
-    # Only the module row is seeded. Scope rows written by hand were the most
-    # likely source of Vector's "FOREIGN KEY constraint failed": a static-scope
-    # module (HMA) claims its scope in module.prop, and Vector prunes any row
-    # that disagrees with the claim.
+    # Vector maps a module into system_server from a scope row whose
+    # app_pkg_name is exactly "system" (ModuleDatabase.systemServerModuleRows),
+    # and a static-scope module such as HMA is pruned to that single claim. The
+    # row is therefore required; per-app rows are not written by hand.
     sql+="
     INSERT INTO modules (module_pkg_name, apk_path, enabled)
       VALUES ('${pkg}', '${apk_path}', 1)
       ON CONFLICT(module_pkg_name) DO UPDATE SET enabled=1, apk_path=excluded.apk_path;"
+    if [[ "$scope" == "system" ]]; then
+      sql+="
+    INSERT OR IGNORE INTO scope (mid, app_pkg_name, user_id)
+      SELECT mid, 'system', 0 FROM modules WHERE module_pkg_name='${pkg}';"
+    fi
   done
 
   tmp="$(mktemp)"

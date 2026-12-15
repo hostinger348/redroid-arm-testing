@@ -292,18 +292,20 @@ else
 fi
 
 if [[ -n "$POLICY_DIR" && -f "${POLICY_DIR}/hma-scope.txt" ]]; then
-  # HMA fixes its scope in module.prop (staticScope=true, scope.list=system), so
-  # there is no scope row to count. What must hold is an enabled module row,
-  # because Vector only maps and injects enabled modules.
+  # HMA fixes its scope in module.prop (staticScope=true, scope.list=system).
+  # Vector still needs a scope row with app_pkg_name 'system' to map the module
+  # into system_server, so both the enabled flag and that row are checked.
   hma_enabled="$(db_query "/data/adb/lspd/config/modules_config.db" \
     "select enabled from modules where module_pkg_name = 'com.tsng.hidemyapplist'" || true)"
+  hma_system="$(db_query "/data/adb/lspd/config/modules_config.db" \
+    "select count(*) from scope s join modules m on m.mid = s.mid where m.module_pkg_name = 'com.tsng.hidemyapplist' and s.app_pkg_name = 'system'" || true)"
   claimed="$(tr -d '\n' < "${POLICY_DIR}/hma-scope.txt")"
-  if [[ "$hma_enabled" == "1" ]]; then
-    record "hma:scope" true "static ${claimed}" "enabled=1, scope claimed by module.prop (${claimed})"
-  elif [[ -z "$hma_enabled" ]]; then
-    record "hma:scope" false "enabled module row" "row missing or unreadable"
+  if [[ "$hma_enabled" != "1" ]]; then
+    record "hma:scope" false "enabled=1" "enabled=${hma_enabled:-missing}"
+  elif [[ "$hma_system" != "1" ]]; then
+    record "hma:scope" false "system scope row" "system rows=${hma_system:-0}"
   else
-    record "hma:scope" false "enabled=1" "enabled=${hma_enabled}"
+    record "hma:scope" true "static ${claimed}" "enabled=1 with a system scope row (${claimed})"
   fi
 fi
 
