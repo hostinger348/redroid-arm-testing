@@ -160,11 +160,21 @@ jobs:
               androidboot.redroid_height=2400 \
               androidboot.redroid_dpi=420
             booted=0
-            for attempt in $(seq 1 60); do
+            # A healthy Redroid boot reaches boot_completed in ~25s. The vold
+            # flake never starts logd, so probe that after ~60s and abandon the
+            # attempt instead of idling for the full timeout.
+            for attempt in $(seq 1 30); do
               timeout 5 adb connect "$ADB_SERIAL" >/dev/null 2>&1 || true
               if [ "$(timeout 5 adb -s "$ADB_SERIAL" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ]; then
                 booted=1
                 break
+              fi
+              if [ "$attempt" -eq 20 ]; then
+                logd_state="$(timeout 8 docker exec rd-p6 /system/bin/sh -c 'getprop init.svc.logd' 2>/dev/null | tr -d '\r' || true)"
+                if [ "$logd_state" != "running" ]; then
+                  echo "logd=${logd_state:-missing} after ${attempt} probes; abandoning this boot attempt"
+                  break
+                fi
               fi
               sleep 3
             done
