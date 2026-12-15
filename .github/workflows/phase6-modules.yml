@@ -115,7 +115,7 @@ jobs:
         run: |
           mkdir -p evidence
           set +e
-          bash infra/images/redroid-patched/build.sh --android 14 --tag zelodroid/redroid:14-p6 --with-gapps 2>&1 | tee evidence/image-build.log
+          bash infra/images/redroid-patched/build.sh --android 14 --tag zelodroid/redroid:14-p6 --with-gapps --with-sensors 2>&1 | tee evidence/image-build.log
           status=${PIPESTATUS[0]}
           set -e
           if [ "$status" -ne 0 ]; then
