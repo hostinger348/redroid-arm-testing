@@ -167,14 +167,30 @@ copy_db() {
 }
 
 db_query() {
-  local db="$1" sql="$2" dir
-  command -v sqlite3 >/dev/null || return 1
+  local db="$1" sql="$2" dir out
   dir="$(mktemp -d)"
   if ! copy_db "$db" "${dir}/db"; then
     rm -rf "$dir"
     return 1
   fi
-  sqlite3 "${dir}/db" "$sql" 2>/dev/null
+  if command -v sqlite3 >/dev/null; then
+    out="$(sqlite3 "${dir}/db" "$sql" 2>/dev/null || true)"
+  elif command -v python3 >/dev/null; then
+    # The ubuntu runner images ship python3 but not always the sqlite3 CLI.
+    out="$(python3 - "$sql" "${dir}/db" <<'PY' 2>/dev/null || true
+import sqlite3, sys
+sql, path = sys.argv[1], sys.argv[2]
+con = sqlite3.connect(path)
+for row in con.execute(sql):
+    print("|".join("" if v is None else str(v) for v in row))
+con.close()
+PY
+)"
+  else
+    rm -rf "$dir"
+    return 1
+  fi
+  printf '%s\n' "$out"
   rm -rf "$dir"
 }
 
@@ -245,7 +261,21 @@ if [[ -n "$MAGISK" ]]; then
   if shell "[ -s /data/adb/shamiko/.tmp/status ] && echo yes" | grep -q yes; then
     record "shamiko:status" true "active" "status file present"
   else
-    record "shamiko:status" false "active" "no status file" 1 "Shamiko writes it once a hidden process starts"
+    # Shamiko only writes the status file once it hides a denylisted process, so
+    # launch one (Play Store) and look again before calling it inconclusive.
+    if [[ -n "$CONTAINER" ]]; then
+      timeout 25 docker exec "$CONTAINER" /system/bin/sh -c \
+        'monkey -p com.android.vending -c android.intent.category.LAUNCHER 1' >/dev/null 2>&1 || true
+    else
+      timeout 25 "${ADB[@]}" shell \
+        'monkey -p com.android.vending -c android.intent.category.LAUNCHER 1' >/dev/null 2>&1 || true
+    fi
+    sleep 6
+    if shell "[ -s /data/adb/shamiko/.tmp/status ] && echo yes" | grep -q yes; then
+      record "shamiko:status" true "active" "status file present after launching a denylisted app"
+    else
+      record "shamiko:status" false "active" "no status file" 1 "Shamiko writes it once a hidden process starts"
+    fi
   fi
 fi
 
