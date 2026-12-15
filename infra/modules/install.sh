@@ -248,6 +248,24 @@ seed_vector_db() {
       VALUES ('org.lsposed.manager', '${manager_apk}', 0)
       ON CONFLICT(module_pkg_name) DO UPDATE SET apk_path=excluded.apk_path;"
 
+  # The cache rebuild also writes rows keyed by the packages that ask for their
+  # scope, so every hooked target needs a modules row too (disabled, apk_path
+  # may be empty). The list is preloaded: adb consumes stdin, and a `while read`
+  # loop that runs adb inside it would stop after the first entry.
+  if [[ -n "${PROFILE:-}" && -f "${PROFILE}/shamiko-denylist.txt" ]]; then
+    local_deny=()
+    while IFS= read -r deny_pkg; do
+      [[ -n "$deny_pkg" ]] && local_deny+=("$deny_pkg")
+    done < "${PROFILE}/shamiko-denylist.txt"
+    for deny_pkg in "${local_deny[@]}"; do
+      deny_apk="$(shell "pm path $deny_pkg" | sed 's/^package://' | head -n1 || true)"
+      sql+="
+    INSERT INTO modules (module_pkg_name, apk_path, enabled)
+      VALUES ('${deny_pkg}', '${deny_apk}', 0)
+      ON CONFLICT(module_pkg_name) DO UPDATE SET apk_path=excluded.apk_path;"
+    done
+  fi
+
   tmp="$(mktemp)"
   sqlite3 "$tmp" "$sql"
 
