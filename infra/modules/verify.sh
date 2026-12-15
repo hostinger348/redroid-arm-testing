@@ -349,10 +349,23 @@ probe_report() {
       'am start -W -n com.zelodroid.sensorprobe/.MainActivity' >/dev/null 2>&1 || true
   fi
   sleep 8
+  local file_report log_json
   if [[ -n "$CONTAINER" ]]; then
-    timeout 20 docker exec "$CONTAINER" cat "$path" 2>/dev/null || true
+    file_report="$(timeout 20 docker exec "$CONTAINER" cat "$path" 2>/dev/null || true)"
+    log_json="$(timeout 20 docker exec "$CONTAINER" logcat -d -s ZeloProbe 2>/dev/null \
+      | grep -o 'visibility json={.*}' | tail -n1 | sed 's/^visibility json=//' || true)"
   else
-    timeout 20 "${ADB[@]}" exec-out cat "$path" 2>/dev/null || true
+    file_report="$(timeout 20 "${ADB[@]}" exec-out cat "$path" 2>/dev/null || true)"
+    log_json="$(timeout 20 "${ADB[@]}" logcat -d -s ZeloProbe 2>/dev/null \
+      | grep -o 'visibility json={.*}' | tail -n1 | sed 's/^visibility json=//' || true)"
+  fi
+  # The file can disappear before the diagnostics step copies it, and the probe
+  # also logs the same JSON, so prefer whichever source actually carries the
+  # package map.
+  if [[ -n "$log_json" ]] && printf '%s' "$log_json" | jq -e '.data.packages' >/dev/null 2>&1; then
+    printf '%s\n' "$log_json"
+  else
+    printf '%s\n' "$file_report"
   fi
 }
 
