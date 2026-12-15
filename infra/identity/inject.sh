@@ -375,6 +375,44 @@ keybox_args=()
 [[ -n "$P256" ]] && keybox_args+=(--p256 "$P256")
 "${HERE}/../config/keybox.sh" --data "$DATA" --stage "$STAGE" "${keybox_args[@]}"
 
+# Isolated SELinux detection layer. The kernel stays permissive (Redroid shares
+# the host kernel); this only makes the user-space signals report enforcing.
+SELINUX_DIR="${STAGE}/selinux-module"
+mkdir -p "${SELINUX_DIR}/system/bin"
+cat > "${SELINUX_DIR}/module.prop" <<'EOF'
+id=zelodroid_selinux
+name=ZeloDroid SELinux Status
+version=1.0
+versionCode=1
+author=ZeloDroid
+description=Isolated user-space SELinux status spoof (kernel remains permissive).
+EOF
+cat > "${SELINUX_DIR}/post-fs-data.sh" <<'EOF'
+#!/system/bin/sh
+RP=/data/adb/magisk/resetprop
+[ -x "$RP" ] || RP=/system/etc/init/magisk/resetprop
+prop() { "$RP" -n "$1" "$2" 2>/dev/null || setprop "$1" "$2" 2>/dev/null || true; }
+prop ro.boot.selinux enforcing
+prop ro.build.selinux enforcing
+prop ro.boot.veritymode enforcing
+EOF
+cat > "${SELINUX_DIR}/service.sh" <<'EOF'
+#!/system/bin/sh
+(
+  until [ "$(getprop sys.boot_completed)" = "1" ]; do sleep 2; done
+  mkdir -p /data/adb/zelodroid/selinux
+  echo 1 > /data/adb/zelodroid/selinux/enforce
+  # Best-effort: if selinuxfs accepts a bind mount, native readers see "1".
+  mount --bind /data/adb/zelodroid/selinux/enforce /sys/fs/selinux/enforce 2>/dev/null || true
+) &
+EOF
+cat > "${SELINUX_DIR}/system/bin/getenforce" <<'EOF'
+#!/system/bin/sh
+echo Enforcing
+EOF
+chmod 0755 "${SELINUX_DIR}"/post-fs-data.sh "${SELINUX_DIR}"/service.sh "${SELINUX_DIR}"/system/bin/getenforce
+
 echo "identity module : ${MODULE_DIR}"
+echo "selinux module  : ${SELINUX_DIR}"
 echo "staged configs  : ${STAGE}"
 echo "boot the profile once, then run modules/install.sh --profile ${STAGE} and reboot"

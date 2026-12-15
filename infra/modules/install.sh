@@ -384,6 +384,20 @@ if [[ "$SKIP_IDENTITY" == "0" && -n "$PROFILE" && -d "${PROFILE}/module" ]]; the
   as_root "chmod 0644 /data/adb/modules/zelodroid_identity/module.prop /data/adb/modules/zelodroid_identity/system.prop" >/dev/null 2>&1 || true
 fi
 
+# Isolated SELinux detection layer; the kernel remains permissive.
+if [[ "$SKIP_IDENTITY" == "0" && -n "$PROFILE" && -d "${PROFILE}/selinux-module" ]]; then
+  log "push selinux status module"
+  as_root "rm -rf /data/adb/modules/zelodroid_selinux" >/dev/null 2>&1 || true
+  as_root "mkdir -p /data/adb/modules/zelodroid_selinux/system/bin" >/dev/null
+  for file in module.prop post-fs-data.sh service.sh system/bin/getenforce; do
+    if [[ -f "${PROFILE}/selinux-module/${file}" ]]; then
+      "${ADB[@]}" push "${PROFILE}/selinux-module/${file}" "/data/adb/modules/zelodroid_selinux/${file}" >/dev/null
+    fi
+  done
+  as_root "chmod 0755 /data/adb/modules/zelodroid_selinux/post-fs-data.sh /data/adb/modules/zelodroid_selinux/service.sh /data/adb/modules/zelodroid_selinux/system/bin/getenforce" >/dev/null 2>&1 || true
+  as_root "chmod 0644 /data/adb/modules/zelodroid_selinux/module.prop" >/dev/null 2>&1 || true
+fi
+
 # Hide My Applist is an LSPosed APK, not a Magisk module.
 HMA="$(find "$CACHE" -maxdepth 1 -type f -name 'hide-my-applist-*.apk' | head -n1 || true)"
 if [[ -n "$HMA" ]]; then
