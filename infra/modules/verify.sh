@@ -228,10 +228,12 @@ if [[ -n "$MAGISK" ]]; then
   if [[ -n "$POLICY_DIR" && -f "${POLICY_DIR}/shamiko-denylist.txt" ]]; then
     deny_list="$(magisk_db "SELECT package_name FROM denylist" || true)"
     [[ -n "$deny_list" ]] || deny_list="$(shell "$MAGISK --denylist ls" || true)"
+    # `--denylist ls` prints "package|process" rows, the DB returns package only.
+    deny_norm="${deny_list//|/$'\n'}"
     missing=""
     while IFS= read -r pkg; do
       [[ -n "$pkg" ]] || continue
-      [[ $'\n'"${deny_list}"$'\n' == *$'\n'"${pkg}"$'\n'* ]] || missing+=" ${pkg}"
+      [[ $'\n'"${deny_norm}"$'\n' == *$'\n'"${pkg}"$'\n'* ]] || missing+=" ${pkg}"
     done < "${POLICY_DIR}/shamiko-denylist.txt"
     if [[ -z "$missing" ]]; then
       record "shamiko:denylist" true "all staged targets" "denylist matches"
