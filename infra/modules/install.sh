@@ -235,6 +235,18 @@ seed_vector_db() {
     fi
   done
 
+  # Vector maps its own manager while rebuilding the cache and inserts rows that
+  # reference it (evidence: FOREIGN KEY constraint failed inside
+  # insertWithOnConflict right after "Mapping modules and scopes"). Registering
+  # the manager row, disabled, gives those inserts a parent to point at.
+  manager_apk="$(shell "pm path org.lsposed.manager" | sed 's/^package://' | head -n1 || true)"
+  if [[ -n "$manager_apk" ]]; then
+    sql+="
+    INSERT INTO modules (module_pkg_name, apk_path, enabled)
+      VALUES ('org.lsposed.manager', '${manager_apk}', 0)
+      ON CONFLICT(module_pkg_name) DO UPDATE SET apk_path=excluded.apk_path;"
+  fi
+
   tmp="$(mktemp)"
   sqlite3 "$tmp" "$sql"
 
@@ -529,10 +541,6 @@ else
   VECTOR_PAIRS+=("com.zelodroid.zelosensor:com.zelodroid.sensorprobe")
 fi
 
-if [[ "${#VECTOR_PAIRS[@]}" -gt 0 ]]; then
-  seed_vector_db "${VECTOR_PAIRS[@]}"
-fi
-
 VECTOR_ZIP="$(find "$CACHE" -maxdepth 1 -type f -name 'lsposed-*.zip' | head -n1 || true)"
 if [[ -n "$VECTOR_ZIP" ]]; then
   log "install Vector manager"
@@ -547,6 +555,12 @@ if [[ -n "$VECTOR_ZIP" ]]; then
   if [[ "$manager_status" -ne 0 ]]; then
     log "warning: Vector manager install failed"
   fi
+fi
+
+# Seeded after the manager APK exists: the seed also registers the manager row,
+# which Vector's cache rebuild references.
+if [[ "${#VECTOR_PAIRS[@]}" -gt 0 ]]; then
+  seed_vector_db "${VECTOR_PAIRS[@]}"
 fi
 
 install_gpu_module
