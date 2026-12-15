@@ -154,6 +154,11 @@ jobs:
           sudo mkdir -p /dev/binderfs
           if sudo mount -t binder binder /dev/binderfs >/dev/null 2>&1; then
             echo "binderfs=mounted"
+            # binderfs creates the nodes 0600 root:root, but inside the container
+            # servicemanager runs as uid 1000 and aborts with "Binder driver could
+            # not be opened" unless the nodes are world-writable.
+            sudo chmod 0666 /dev/binderfs/binder /dev/binderfs/hwbinder \
+              /dev/binderfs/vndbinder /dev/binderfs/binder-control 2>/dev/null || true
             binder_args=(-v /dev/binderfs:/dev/binderfs)
           else
             echo "binderfs=unavailable"
