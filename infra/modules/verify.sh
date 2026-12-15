@@ -241,8 +241,11 @@ if [[ -n "$MAGISK" ]]; then
   fi
 
   if [[ -n "$POLICY_DIR" && -f "${POLICY_DIR}/shamiko-denylist.txt" ]]; then
+    # Merge both sources: the copied database can lag behind (WAL) while the CLI
+    # reads the live list, and either one proving a package is enough.
     deny_list="$(magisk_db "SELECT package_name FROM denylist" || true)"
-    [[ -n "$deny_list" ]] || deny_list="$(shell "$MAGISK --denylist ls" || true)"
+    deny_live="$(shell "$MAGISK --denylist ls" || true)"
+    deny_list="${deny_list}"$'\n'"${deny_live}"
     # `--denylist ls` prints "package|process" rows, the DB returns package only.
     deny_norm="${deny_list//|/$'\n'}"
     missing=""
