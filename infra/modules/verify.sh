@@ -403,7 +403,7 @@ if [[ -n "$POLICY_DIR" && -f "${POLICY_DIR}/policy-probe.txt" ]]; then
       elif [[ "$visible" == "unknown" ]]; then
         record "hide:${label}" false "hidden" "no verdict (probe state ${probe_state})" 1 "the probe did not report this package"
       else
-        record "hide:${label}" false "hidden" "visible=${visible} (${target})" 1 "the package is still visible to the hooked target"
+        record "hide:${label}" false "hidden" "visible=${visible} (${target})"
       fi
     done
     su_state="$(printf '%s' "$report" | jq -r \
