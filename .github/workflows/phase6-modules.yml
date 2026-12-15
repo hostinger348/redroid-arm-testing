@@ -159,7 +159,13 @@ jobs:
             # not be opened" unless the nodes are world-writable.
             sudo chmod 0666 /dev/binderfs/binder /dev/binderfs/hwbinder \
               /dev/binderfs/vndbinder /dev/binderfs/binder-control 2>/dev/null || true
+            # Android opens /dev/binder*, not /dev/binderfs/*, so expose both.
             binder_args=(-v /dev/binderfs:/dev/binderfs)
+            for node in binder hwbinder vndbinder; do
+              if [ -e "/dev/binderfs/${node}" ]; then
+                binder_args+=(-v "/dev/binderfs/${node}:/dev/${node}")
+              fi
+            done
           else
             echo "binderfs=unavailable"
           fi
