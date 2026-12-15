@@ -325,13 +325,16 @@ probe_report() {
   fi
   shell "rm -f $path" >/dev/null 2>&1 || true
   # HMA serves its policy from its own app process, so wake it before measuring:
-  # a module that loads without a live provider cannot filter anything.
+  # a module that loads without a live provider cannot filter anything. The
+  # activity lives in the icu.nullptr namespace even though the package id is
+  # com.tsng.hidemyapplist, and the app has no LAUNCHER entry, so `monkey -p`
+  # alone leaves it dead (observed as pidof = not-running).
   if [[ -n "$CONTAINER" ]]; then
-    timeout 25 docker exec "$CONTAINER" /system/bin/sh -c \
-      'monkey -p com.tsng.hidemyapplist -c android.intent.category.LAUNCHER 1' >/dev/null 2>&1 || true
+    timeout 30 docker exec "$CONTAINER" /system/bin/sh -c \
+      'am start -W -n com.tsng.hidemyapplist/icu.nullptr.hidemyapplist.ui.activity.MainActivity' >/dev/null 2>&1 || true
   else
-    timeout 25 "${ADB[@]}" shell \
-      'monkey -p com.tsng.hidemyapplist -c android.intent.category.LAUNCHER 1' >/dev/null 2>&1 || true
+    timeout 30 "${ADB[@]}" shell \
+      'am start -W -n com.tsng.hidemyapplist/icu.nullptr.hidemyapplist.ui.activity.MainActivity' >/dev/null 2>&1 || true
   fi
   sleep 3
   if [[ -n "$CONTAINER" ]]; then
