@@ -16,7 +16,7 @@ in the Windows-First product plan (that dashboard shipped in Phase 4).
 | T-050 | DeviceSpoofLab-Magisk | `install.sh` + generated configs |
 | T-051 | TrickyStore | `install.sh` + `infra/config/keybox.sh` |
 | T-052 | PlayIntegrityFork | `install.sh` + `infra/config/pif-refresh.sh` |
-| T-053 | Bipan sensor sandbox | Replaced by in-house `infra/modules/zelosensor` |
+| T-053 | Bipan sensor sandbox | **Closed (not adopted)** 2026-12-15: Bipan blocks sensor mapping for targeted apps, which fights the baked mock HAL; six native sensors already pass |
 | T-054 | KeyCrawler | Pinned tool; never runs live crawling. `infra/keycrawler/` ships the authorised source list, a fail-closed validator and an idempotent keybox refresh |
 | T-055 | SwiftShader renderer patch | `infra/images/redroid-patched/patch-gpu.sh` |
 | T-056 | Build props override | `infra/identity/inject.sh` |
@@ -45,10 +45,13 @@ These were verified against the live repositories on 2026-12-14:
    `magisk --install-module`.
 4. **PlayIntegrityFork reads `custom.pif.prop`, not `pif.prop`.** The generated
    file uses the current upstream format.
-5. **`OmarMesqq/Bipan` does not exist.** GitHub search returns zero results and
-   Redroid documents no sensor HAL. `zelosensor` is the in-house replacement; it
-   hooks the Java `SensorManager` surface. Native-only sensor consumers remain
-   outside this layer and are recorded as a follow-up.
+5. **`OmarMesqq/Bipan` exists but is a sensor-blinding sandbox, not an injector.**
+   It is GPL-3.0, ships `bipan-6.10.0-5.zip` + `Bipan-Manager-1.1.1.apk`, installs
+   as the Magisk module `bipan` and **blocks** sensor mapping for the packages
+   listed in `/data/adb/modules/bipan/targets/`. That is the opposite of what
+   Phase 6 needs, so T-053 is closed as "not adopted": sensors come from the
+   baked Redroid 11 mock HAL (`android.hardware.sensors@2.1-service.mock`) and
+   `zelosensor` stays an optional in-house layer.
 6. **Redroid has no Magisk.** `adb root` is not Magisk. The golden image adds the
    Redroid-patched Magisk 31.1 build (the official APK lacks `--auto-selinux`
    and `--setup-sbin`, which the container boot recipe requires).
@@ -103,7 +106,7 @@ ARM64 hardware run:
 | Item | Reason | Owner action |
 |---|---|---|
 | Real Play Integrity attestation | Needs `keybox.xml` / `p256.key`; must never enter the repository | Supply through the secret store, then rerun with `--keybox`/`--p256` |
-| Native sensor HAL | Bipan repository missing; Java hook covers SDK-level signals only | Decide whether native-only consumers are in scope |
+| ~~Bipan sensor sandbox~~ | Closed 2026-12-15: Bipan blinds sensors instead of injecting them, and the native mock HAL already supplies six sensors | None; revisit only if a sensor-blinding mode is ever wanted |
 | SwiftShader binary patch | String layout differs per image; script is best-effort | Run `patch-gpu.sh --dry-run` on the built image, then verify `dumpsys SurfaceFlinger` |
 | LSPosed scope for production apps | `staticScope=true` covers the probe; real target apps need their package names in `scope.list` or the manager UI | Add target packages to the profile policy |
 | KeyCrawler live crawling | Legal/provenance risk; keyboxes must come from an authorised channel | Never enable live crawling in CI |
