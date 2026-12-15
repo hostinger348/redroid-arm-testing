@@ -1,0 +1,62 @@
+{
+  "phase": 6,
+  "verified_at": "2026-12-15",
+  "workflow": "ZeloDroid Phase 6 — Module integration (ARM64)",
+  "run_id": 49500281517,
+  "commit": "5ee9fba",
+  "run_url": "https://github.com/hostinger348/redroid-arm-testing/actions/runs/49500281517",
+  "summary": {
+    "total": 53,
+    "passed": 47,
+    "failed": 0,
+    "optional_failed": 6
+  },
+  "verified": [
+    "magisk:version",
+    "module:zygisksu",
+    "module:zygisk_vector",
+    "module:zygisk_shamiko",
+    "module:devicespooflab",
+    "module:tricky_store",
+    "module:playintegrityfix",
+    "module:zelodroid_selinux",
+    "gms:com.google.android.gms",
+    "gms:com.android.vending",
+    "gms:com.google.android.gsf",
+    "hma:package",
+    "hma:config",
+    "hma:config_owner",
+    "hma:scope",
+    "shamiko:enforce_off",
+    "shamiko:denylist",
+    "hide:probe",
+    "layer1:manufacturer/brand/model/device/fingerprint/build_id/security_patch/serialno",
+    "layer2:android_id",
+    "layer3:operator_numeric/operator_alpha",
+    "layer4:wifi_mac",
+    "layer6:screen_size/density",
+    "layer8:battery_level",
+    "layer10:bootloader_locked",
+    "layer10:selinux",
+    "layer5:gpu_renderer",
+    "layer7:accelerometer/gyroscope/magnetometer/proximity/light/barometer",
+    "layer11:locale/timezone",
+    "pif:config",
+    "tricky_store:keybox"
+  ],
+  "optional_failed": [
+    "hide:magisk_app — the probe still sees com.topjohnwu.magisk; Vector logs SQLiteConstraintException FOREIGN KEY constraint failed at boot, so its module cache never publishes and HMA is never injected",
+    "hide:hma — same cause; com.tsng.hidemyapplist is still visible to the probe",
+    "hide:lsposed_manager — the manager package is not installed in this image, so there is no verdict",
+    "hide:su_binary — Zygisk-Next logs `skip shamiko`, so Shamiko hides nothing and su stays visible",
+    "shamiko:status — Shamiko only writes /data/adb/shamiko/.tmp/status once it hides a live process",
+    "layer7:step_counter — the Redroid 11 mock sensor HAL exposes no step counter (owner-accepted)"
+  ],
+  "notes": [
+    "These six optional checks are the honest state: configuration is applied and verified, but package hiding and root hiding do not work end to end yet. Do not treat hiding as delivered.",
+    "Vector v2.2 needs PRAGMA user_version=4. A v5 seed makes the daemon log 'Unknown high version (5). Resetting database from scratch' and wipe every row (fixed in 4c9bfef).",
+    "HMA is a libxposed API 102 module with staticScope=true and scope.list=system, so it is enabled with a module row only; per-app scope rows are pruned by Vector (fixed in 570358f/cf2a45f).",
+    "Boot reliability: vold aborts with 'Binder driver could not be opened' when the runner has no binder devices; the workflow loads binder_linux, mounts /dev/binderfs and chmods the nodes to 0666 before docker run (ad8b70a, ac661bd), and a dead attempt is abandoned after ~60s on a missing init.svc.logd.",
+    "Verification reads policy databases with docker exec cat plus sqlite3/python3, and captures sudo dmesg plus in-container dmesg when a boot attempt dies."
+  ]
+}
