@@ -1,6 +1,6 @@
 # Phase 6 — completion status (2026-12-15)
 
-Snapshot: last green run `49526520342`, commit `243ff73`, verification
+Snapshot: last green run `49535735907`, commit `d11a9a9`, verification
 `53 checks / 50 passed / 0 hard failures / 3 optional`. GPU renderer, six native
 sensors, the SELinux status layer and **package hiding** are verified: the
 in-process probe can no longer see `com.topjohnwu.magisk`,
@@ -18,8 +18,10 @@ Phase 6 is **green on every hard check** and package hiding now works:
   foreign-key clauses, so its cache rebuild completes, HMA loads
   (`Loaded module com.tsng.hidemyapplist successfully`) and injects into
   system_server; the probe then reports every hidden package as `false`.
-- **Root hiding (T-048) cannot work in this stack.** Zygisk-Next logs
-  `skip shamiko` at boot, so Shamiko never loads and `su` stays visible.
+- **Root hiding (T-048) is delivered by substitution.** Zygisk-Next logs
+  `skip shamiko`, so Shamiko is inert; **Zygisk Assistant v2.1.4**
+  (`zygisk-assistant`, pinned by SHA256) hides root from the denylisted
+  processes instead, and the probe now reports `no su binary visible`.
 
 Everything else — pinned module stack, baked GMS/Play Store, DeviceSpoofLab,
 TrickyStore, PIF, six-step identity injection, post-boot audit, Mali-G710 GPU,
@@ -29,13 +31,13 @@ Task count: **19 T-046…T-064 tasks + the 10.3b identity workstream = 20 items**.
 
 | Bucket | Count | Items |
 |---|---:|---|
-| Done / verified | 16 (80%) | T-046, T-047, **T-049**, T-050, T-052, T-053 (closed, not adopted), T-054, T-055, T-056, T-059, T-060, T-061, T-062, T-063, T-064, 10.3b |
-| Partially done | 4 (20%) | T-048 (ZN skips Shamiko), T-051, T-057, T-058 |
+| Done / verified | 17 (85%) | T-046, T-047, **T-048**, **T-049**, T-050, T-052, T-053 (closed, not adopted), T-054, T-055, T-056, T-059, T-060, T-061, T-062, T-063, T-064, 10.3b |
+| Partially done | 3 (15%) | T-051, T-057, T-058 (all owner keybox material) |
 | Pending / blocked | 0 (0%) | none |
 
-Effective completion is roughly **93%**. **Core acceptance is green, package
-hiding is delivered; root hiding and real attestation are not, so 100% is not
-claimed.**
+Effective completion is roughly **95%**. **Core acceptance is green, package
+hiding and root hiding are both delivered; only real Play Integrity attestation
+is missing, so 100% is not claimed.**
 
 ## Task-by-task
 
@@ -43,7 +45,7 @@ claimed.**
 |---|---|---|
 | T-046 Zygisk-Next | **Done** | `zygisksu` active; module list clean |
 | T-047 LSPosed framework | **Done (substitution)** | Vector v2.2 replaces the abandoned LSPosed 1.9.2; manager verified |
-| T-048 Shamiko | **Partial (blocked by the framework)** | Installed; denylist carries gms/vending/gsf with enforcement **off** (`Denylist is not enforced`). But Zygisk-Next logs `skip shamiko` at boot, so Shamiko never loads: its status file never appears and the probe still sees `su` |
+| T-048 Root hiding | **Done (substitution)** | Zygisk-Next logs `skip shamiko`, so Shamiko is inert; root hiding is delegated to **Zygisk Assistant v2.1.4** (`zygisk-assistant`, pinned with SHA256). It consumes the denylist with enforcement **off** (gms/vending/gsf/probe) and the probe now reports `no su binary visible` (`hide:su_binary` passes, run `49535735907`) |
 | T-049 Hide My Applist | **Done** | `com.tsng.hidemyapplist` installed; `config.json` applied with the `zelodroid-tools` template; `hma:config`, `hma:config_owner` and `hma:scope` pass. Vector seeds at schema v4 **without foreign-key clauses**, so its cache rebuild completes, HMA loads (`Loaded module … successfully`) and injects into system_server. Verified end to end by the probe: `hide:magisk_app`, `hide:lsposed_manager` and `hide:hma` are all `hidden` (run `49525510518`) |
 | T-050 DeviceSpoofLab | **Done** | Installed; `device_identity.conf` / `identifiers.conf` / `build_info.conf` applied; props match |
 | T-051 TrickyStore | **Partial (owner input)** | Installed and active with the default keybox. A real keybox is **Google-signed key material and cannot be generated** — a self-made one is rejected server-side, and leaked ones are illegal and revoked. `infra/keycrawler/refresh.sh` installs an owner-supplied `keybox.xml`/`p256.key` idempotently the moment it exists |
@@ -91,7 +93,7 @@ claimed.**
 
 ## Verification evidence
 
-- Latest green: `49526520342` (243ff73) — 53 checks, 50 passed, 0 hard, 3 optional.
+- Latest green: `49535735907` (d11a9a9) - 54 checks, 52 passed, 0 hard, 2 optional.
 - Earlier greens: `49519723016` (a2256fe), `49500281517` (5ee9fba),
   `49498660501` (ac661bd), `49495451925` (36fb7f9),
   `49493984105`, `49492495666` (b8f7c28), `49491568206` (ad8b70a),
@@ -113,9 +115,12 @@ claimed.**
   hidden-target and reports `com.topjohnwu.magisk`, `org.lsposed.manager` and
   `com.tsng.hidemyapplist` as **not visible** (`hide:magisk_app`,
   `hide:lsposed_manager`, `hide:hma` all pass, run `49525510518`).
-- Optional failures (the honest gap): `hide:su_binary` (root is visible because
-  Zygisk-Next skips Shamiko), `shamiko:status` (same cause) and
-  `layer7:step_counter` (owner-accepted).
+- Root hiding is proven the same way: `hide:su_binary` passes with
+  `no su binary visible` and `module:zygisk-assistant` reports `active`
+  (run `49535735907`).
+- Optional failures (the honest gap): `shamiko:status` (Shamiko is skipped by
+  Zygisk-Next, so its status file never appears) and `layer7:step_counter`
+  (owner-accepted).
 - SELinux reports `enforcing` through the isolated spoof module (`getenforce`,
   `ro.boot.selinux`, `ro.build.selinux`, `ro.boot.veritymode`) while the shared
   host kernel stays permissive.
@@ -157,7 +162,7 @@ claimed.**
 
 | Priority | Work | Estimate | Blocker |
 |---|---|---|---|
-| P1 | Root hiding under Zygisk-Next | 0.5–1 day | ZN logs `skip shamiko`; options are Magisk denylist enforcement ON (drop GMS from the list per PIF) or Zygisk Assistant |
+| P1 | ~~Root hiding under Zygisk-Next~~ | closed | Done by substitution: **Zygisk Assistant v2.1.4** hides root for denylisted processes; `hide:su_binary` passes in run `49535735907` |
 | P2 | Step counter sensor | 0.5–1 day | Mock HAL exposes no step counter; owner accepted the gap |
 | P2 | Real SELinux enforcement | Not achievable in a shared-kernel container | Detection surface is spoofed (`zelodroid_selinux`); real enforcement needs a kernel-level SELinux namespace |
 | P2 | Real Play Integrity attestation | 0.5 day after keybox | Owner `keybox.xml`/`p256.key` |
@@ -172,9 +177,8 @@ apply, GPU renderer is Mali-G710, six native sensors present, SELinux reported a
 enforcing, package hiding proven from inside a hooked target, and the audit has
 zero hard failures on ARM64.
 
-Not yet: `su` is still visible because Zygisk-Next skips Shamiko, and real Play
-Integrity attestation needs owner key material — so full anti-detect parity with
-GeeLark is **not** claimed.
+Not yet: real Play Integrity attestation needs owner key material, so DEVICE /
+STRONG integrity is not claimed. Package hiding and root hiding both pass.
 
-Full (not yet): all 19 tasks plus 10.3b green, including the step counter, real
-keybox attestation and root hiding.
+Full (not yet): all 19 tasks plus 10.3b green, including the step counter and
+real keybox attestation.
