@@ -131,7 +131,7 @@
       "note": "Patches the SwiftShader renderer/vendor strings to the profile GPU signature. Verified from dumpsys SurfaceFlinger; fallback is documented in infra/images/redroid-patched/README.md."
     },
     "zygisk-assistant": {
-      "kind": "module",
+      "kind": "magisk-module",
       "version": "v2.1.4 (1013f8a)",
       "url": "https://github.com/snake-4/Zygisk-Assistant/releases/download/v2.1.4/Zygisk-Assistant-v2.1.4-1013f8a-release.zip",
       "sha256": "9eca30a269dc676a66f67a9339185dee55cccd47dc1fc8eeea5416124626d67a",
