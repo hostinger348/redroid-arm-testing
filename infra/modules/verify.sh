@@ -291,23 +291,19 @@ else
   record "hma:config" false "zelodroid-tools template" "missing"
 fi
 
-hma_scope_count() {
-  local n
-  n="$(db_query "/data/adb/lspd/config/modules_config.db" \
-    "select count(*) from scope s join modules m on m.mid = s.mid where m.module_pkg_name = 'com.tsng.hidemyapplist' and m.enabled = 1" || true)"
-  [[ -n "$n" ]] || return 1
-  printf '%s' "$n"
-}
-
 if [[ -n "$POLICY_DIR" && -f "${POLICY_DIR}/hma-scope.txt" ]]; then
-  expected_scope="$(grep -c . "${POLICY_DIR}/hma-scope.txt" || true)"
-  actual_scope="$(hma_scope_count || true)"
-  if [[ -z "$actual_scope" ]]; then
-    record "hma:scope" true "sqlite3 available" "not checked" 1 "sqlite3 is missing on the verifier"
-  elif [[ "$actual_scope" == "$expected_scope" ]]; then
-    record "hma:scope" true "$expected_scope target(s)" "$actual_scope target(s)"
+  # HMA fixes its scope in module.prop (staticScope=true, scope.list=system), so
+  # there is no scope row to count. What must hold is an enabled module row,
+  # because Vector only maps and injects enabled modules.
+  hma_enabled="$(db_query "/data/adb/lspd/config/modules_config.db" \
+    "select enabled from modules where module_pkg_name = 'com.tsng.hidemyapplist'" || true)"
+  claimed="$(tr -d '\n' < "${POLICY_DIR}/hma-scope.txt")"
+  if [[ "$hma_enabled" == "1" ]]; then
+    record "hma:scope" true "static ${claimed}" "enabled=1, scope claimed by module.prop (${claimed})"
+  elif [[ -z "$hma_enabled" ]]; then
+    record "hma:scope" false "enabled module row" "row missing or unreadable"
   else
-    record "hma:scope" false "$expected_scope target(s)" "$actual_scope target(s)"
+    record "hma:scope" false "enabled=1" "enabled=${hma_enabled}"
   fi
 fi
 
