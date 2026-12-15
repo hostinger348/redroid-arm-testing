@@ -145,6 +145,21 @@ jobs:
           mkdir -p evidence
           adb kill-server >/dev/null 2>&1 || true
           booted=0
+          # vold aborts with "Binder driver could not be opened" when the host has
+          # no binder devices for the container, and then servicemanager never
+          # becomes ready. Load the module and mount binderfs first; pass it into
+          # the container only when the mount actually succeeded.
+          binder_args=()
+          sudo modprobe binder_linux devices="binder,hwbinder,vndbinder" >/dev/null 2>&1 || true
+          sudo mkdir -p /dev/binderfs
+          if sudo mount -t binder binder /dev/binderfs >/dev/null 2>&1; then
+            echo "binderfs=mounted"
+            binder_args=(-v /dev/binderfs:/dev/binderfs)
+          else
+            echo "binderfs=unavailable"
+          fi
+          ls -l /dev/binder* > evidence/binder-devices.txt 2>&1 || true
+          grep binder /proc/filesystems >> evidence/binder-devices.txt 2>&1 || true
           for boot_attempt in 1 2 3 4 5; do
             echo "boot attempt ${boot_attempt}"
             docker rm -f rd-p6 >/dev/null 2>&1 || true
@@ -153,6 +168,7 @@ jobs:
             docker run -d --privileged --name rd-p6 \
               -p 127.0.0.1:5555:5555 \
               -v rd-p6-data:/data \
+              "${binder_args[@]}" \
               zelodroid/redroid:14-p6 \
               androidboot.use_memfd=true \
               androidboot.redroid_gpu_mode=guest \
