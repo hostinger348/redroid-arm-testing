@@ -21,6 +21,7 @@ TAG=""
 BASE_IMAGE=""
 MAGISK_APK=""
 WITH_GAPPS=0
+WITH_SENSORS=0
 NO_CACHE=0
 
 usage() { sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'; }
@@ -32,6 +33,7 @@ while [[ $# -gt 0 ]]; do
     --base-image) BASE_IMAGE="${2:?--base-image needs an image}"; shift 2 ;;
     --magisk-apk) MAGISK_APK="${2:?--magisk-apk needs a file}"; shift 2 ;;
     --with-gapps) WITH_GAPPS=1; shift ;;
+    --with-sensors) WITH_SENSORS=1; shift ;;
     --no-cache) NO_CACHE=1; shift ;;
     -h|--help) usage; exit 0 ;;
     *) echo "unknown argument: $1" >&2; usage >&2; exit 2 ;;
@@ -153,7 +155,7 @@ fi
 
 mkdir -p "${BUILD_DIR}/sensors"
 touch "${BUILD_DIR}/sensors/.keep"
-if [[ -d "${HERE}/sensor-hal/vendor" ]]; then
+if [[ "$WITH_SENSORS" == "1" && -d "${HERE}/sensor-hal/vendor" ]]; then
   cp -a "${HERE}/sensor-hal/vendor" "${BUILD_DIR}/sensors/"
   chmod 0755 "${BUILD_DIR}"/sensors/vendor/bin/hw/*
   chmod 0644 "${BUILD_DIR}"/sensors/vendor/etc/init/*.rc \
