@@ -130,6 +130,75 @@ else
   record "hma:package" false "installed" "not installed"
 fi
 
+# ---------------------------------------------------------------------------
+# Hiding policy: Shamiko reads Magisk's denylist (enforcement off) and HMA
+# hooks the staged GMS targets with the zelodroid-tools template.
+# ---------------------------------------------------------------------------
+if [[ -n "$MAGISK" ]]; then
+  deny_status="$(shell "$MAGISK --denylist status" || true)"
+  if printf '%s' "$deny_status" | grep -qi 'disabled'; then
+    record "shamiko:enforce_off" true "disabled" "$deny_status"
+  else
+    record "shamiko:enforce_off" false "disabled" "${deny_status:-no output}"
+  fi
+
+  if [[ -n "$PROFILE" && -f "${PROFILE}/shamiko-denylist.txt" ]]; then
+    deny_list="$(shell "$MAGISK --denylist ls" || true)"
+    missing=""
+    while IFS= read -r pkg; do
+      [[ -n "$pkg" ]] || continue
+      printf '%s\n' "$deny_list" | grep -qF "$pkg" || missing+=" ${pkg}"
+    done < "${PROFILE}/shamiko-denylist.txt"
+    if [[ -z "$missing" ]]; then
+      record "shamiko:denylist" true "all staged targets" "denylist matches"
+    else
+      record "shamiko:denylist" false "all staged targets" "missing:${missing}"
+    fi
+  fi
+
+  if shell "[ -s /data/adb/shamiko/.tmp/status ] && echo yes" | grep -q yes; then
+    record "shamiko:status" true "active" "status file present"
+  else
+    record "shamiko:status" false "active" "no status file" 1 "Shamiko writes it once a hidden process starts"
+  fi
+fi
+
+if shell "[ -f /data/user/0/com.tsng.hidemyapplist/files/config.json ] && echo yes" | grep -q yes; then
+  if shell "grep -q zelodroid-tools /data/user/0/com.tsng.hidemyapplist/files/config.json && echo yes" | grep -q yes; then
+    record "hma:config" true "zelodroid-tools template" "present"
+  else
+    record "hma:config" false "zelodroid-tools template" "config present without the template"
+  fi
+else
+  record "hma:config" false "zelodroid-tools template" "missing"
+fi
+
+hma_scope_count() {
+  local db="/data/adb/lspd/config/modules_config.db" tmp n
+  command -v sqlite3 >/dev/null || return 1
+  tmp="$(mktemp)"
+  if [[ -n "$CONTAINER" ]]; then
+    docker cp "${CONTAINER}:${db}" "$tmp" >/dev/null 2>&1 || { rm -f "$tmp"; return 1; }
+  else
+    "${ADB[@]}" pull "$db" "$tmp" >/dev/null 2>&1 || { rm -f "$tmp"; return 1; }
+  fi
+  n="$(sqlite3 "$tmp" "select count(*) from scope s join modules m on m.mid = s.mid where m.module_pkg_name = 'com.tsng.hidemyapplist' and m.enabled = 1" 2>/dev/null || echo 0)"
+  rm -f "$tmp"
+  printf '%s' "${n:-0}"
+}
+
+if [[ -n "$PROFILE" && -f "${PROFILE}/hma-scope.txt" ]]; then
+  expected_scope="$(grep -c . "${PROFILE}/hma-scope.txt" || true)"
+  actual_scope="$(hma_scope_count || true)"
+  if [[ -z "$actual_scope" ]]; then
+    record "hma:scope" true "sqlite3 available" "not checked" 1 "sqlite3 is missing on the verifier"
+  elif [[ "$actual_scope" == "$expected_scope" ]]; then
+    record "hma:scope" true "$expected_scope target(s)" "$actual_scope target(s)"
+  else
+    record "hma:scope" false "$expected_scope target(s)" "$actual_scope target(s)"
+  fi
+fi
+
 pif_config=""
 for pif_dir in playintegrityfix playintegrityfork; do
   if shell "[ -f /data/adb/modules/${pif_dir}/custom.pif.prop ] && echo yes" | grep -q yes; then

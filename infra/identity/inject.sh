@@ -367,6 +367,9 @@ chmod 0755 "${MODULE_DIR}/service.sh"
 "${HERE}/../config/bootloader.sh" --profile "$PROFILE" > "${STAGE}/bootloader.sh"
 "${HERE}/../config/screen.sh" --profile "$PROFILE" > "${STAGE}/screen.sh"
 
+# T-048 / T-049 hiding policy: Shamiko's denylist plus HMA's template and scope.
+"${HERE}/../config/anti-detect.sh" --profile "$PROFILE" --out "${STAGE}"
+
 jq 'if .profile then .profile else . end | {android_version, sensors}' "$PROFILE" > "${STAGE}/sensors.json"
 jq 'if .profile then .profile else . end' "$PROFILE" > "${STAGE}/profile.json"
 

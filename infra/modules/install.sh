@@ -171,8 +171,11 @@ enable_lsposed_module() {
 # Vector creates its DB on first boot. Seeding the v5 schema through adb writes
 # into the bind-mounted /data volume, not the container overlay: docker cp
 # followed by docker restart triggers the overlay2 pivot_root failure.
+#
+# Arguments are "module_pkg:scope_pkg" pairs, one scope row per argument, so a
+# single seed can register both HMA (three GMS scopes) and ZeloSensor.
 seed_vector_db() {
-  local pkg="$1" scope_pkg="$2" db tmp apk_path
+  local db tmp row pkg scope apk_path sql
   db="/data/adb/lspd/config/modules_config.db"
   if as_root "[ -f $db ]" >/dev/null 2>&1; then
     log "Vector database already exists; skipping seed"
@@ -180,10 +183,7 @@ seed_vector_db() {
   fi
   command -v sqlite3 >/dev/null || { log "warning: sqlite3 missing; cannot seed Vector DB"; return 0; }
 
-  apk_path="$(shell "pm path $pkg" | sed 's/^package://' | head -n1)"
-  tmp="$(mktemp)"
-  sqlite3 "$tmp" "
-    PRAGMA user_version=5;
+  sql="PRAGMA user_version=5;
     CREATE TABLE IF NOT EXISTS modules (
       mid integer PRIMARY KEY AUTOINCREMENT,
       module_pkg_name text NOT NULL UNIQUE,
@@ -203,21 +203,79 @@ seed_vector_db() {
       user_id integer NOT NULL,
       PRIMARY KEY (mid, user_id),
       CONSTRAINT auto_include_module_constraint FOREIGN KEY (mid) REFERENCES modules (mid) ON DELETE CASCADE
-    );
+    );"
+
+  for row in "$@"; do
+    pkg="${row%%:*}"
+    scope="${row#*:}"
+    if [[ -z "$pkg" || "$pkg" == "$row" || -z "$scope" ]]; then
+      log "warning: skipping malformed module pair '${row}'"
+      continue
+    fi
+    apk_path="$(shell "pm path $pkg" | sed 's/^package://' | head -n1)"
+    sql+="
     INSERT INTO modules (module_pkg_name, apk_path, enabled)
       VALUES ('${pkg}', '${apk_path}', 1)
       ON CONFLICT(module_pkg_name) DO UPDATE SET enabled=1, apk_path=excluded.apk_path;
     INSERT OR IGNORE INTO scope (mid, app_pkg_name, user_id)
-      SELECT mid, '${scope_pkg}', 0 FROM modules WHERE module_pkg_name='${pkg}';"
+      SELECT mid, '${scope}', 0 FROM modules WHERE module_pkg_name='${pkg}';"
+  done
+
+  tmp="$(mktemp)"
+  sqlite3 "$tmp" "$sql"
 
   if as_root "mkdir -p /data/adb/lspd/config" >/dev/null 2>&1 \
      && timeout 60 "${ADB[@]}" push "$tmp" "$db" >/dev/null 2>&1; then
     as_root "chmod 600 $db" >/dev/null 2>&1 || true
-    log "seeded Vector DB for $pkg (apk_path=${apk_path:-unresolved})"
+    log "seeded Vector DB ($# scope row(s))"
   else
-    log "warning: could not seed Vector DB; ZeloSensor will stay disabled"
+    log "warning: could not seed Vector DB; LSPosed modules will stay disabled"
   fi
   rm -f "$tmp"
+}
+
+# Shamiko reads Magisk's denylist and hides root from those processes. Its own
+# README requires denylist *enforcement* to stay off, so the packages are added
+# without enabling enforcement.
+apply_shamiko_policy() {
+  local list="$1" pkg added=0
+  [[ -f "$list" ]] || { log "warning: no shamiko denylist staged; skipping"; return 0; }
+  log "configure shamiko denylist (enforcement stays off)"
+  as_root "$MAGISK --denylist disable" >/dev/null 2>&1 || true
+  while IFS= read -r pkg; do
+    [[ -n "$pkg" ]] || continue
+    if as_root "$MAGISK --denylist add $pkg" >/dev/null 2>&1; then
+      added=$((added + 1))
+    else
+      log "warning: denylist add ${pkg} failed"
+    fi
+  done < "$list"
+  log "denylist entries applied: ${added}"
+  as_root "$MAGISK --denylist status" 2>/dev/null | sed 's/^/shamiko: /' || true
+}
+
+# HMA keeps its policy in its own files dir as config.json (the exported file is
+# called HMA_Config.json). The daemon parses it on boot, so it must be written
+# with the app's uid and SELinux label or HMA rejects it.
+apply_hma_policy() {
+  local config="$1" scope_list="$2" pkg="com.tsng.hidemyapplist"
+  local files_dir="/data/user/0/${pkg}/files" uid
+  [[ -f "$config" ]] || { log "warning: no HMA config staged; skipping"; return 0; }
+  if ! shell "pm path $pkg" | grep -q "package:"; then
+    log "warning: ${pkg} not installed; HMA policy skipped"
+    return 0
+  fi
+  uid="$(shell "dumpsys package $pkg" | tr -d '\r' | awk -F'userId=' '/userId=/{print $2; exit}' | awk '{print $1}' || true)"
+  [[ -n "$uid" ]] || uid=10100
+  log "apply HMA config (uid ${uid}, scope $(wc -l < "$scope_list" | tr -d ' ') target(s))"
+  as_root "mkdir -p $files_dir" >/dev/null 2>&1 || true
+  if timeout 60 "${ADB[@]}" push "$config" "${files_dir}/config.json" >/dev/null 2>&1; then
+    as_root "chown ${uid}:${uid} ${files_dir}/config.json" >/dev/null 2>&1 || true
+    as_root "chmod 600 ${files_dir}/config.json" >/dev/null 2>&1 || true
+    as_root "restorecon -RF $files_dir" >/dev/null 2>&1 || true
+  else
+    log "warning: could not push HMA config to ${files_dir}"
+  fi
 }
 
 authorize_adb_key() {
@@ -371,6 +429,9 @@ fi
 
 # The identity module is staged on the host and pushed after the module stack is
 # installed, so the first (clean) boot is never blocked by identity scripts.
+if [[ "$SKIP_IDENTITY" == "0" && -n "$PROFILE" && -f "${PROFILE}/shamiko-denylist.txt" ]]; then
+  apply_shamiko_policy "${PROFILE}/shamiko-denylist.txt"
+fi
 if [[ "$SKIP_IDENTITY" == "0" && -n "$PROFILE" && -d "${PROFILE}/module" ]]; then
   log "push identity module"
   as_root "rm -rf /data/adb/modules/zelodroid_identity" >/dev/null 2>&1 || true
@@ -399,6 +460,7 @@ if [[ "$SKIP_IDENTITY" == "0" && -n "$PROFILE" && -d "${PROFILE}/selinux-module"
 fi
 
 # Hide My Applist is an LSPosed APK, not a Magisk module.
+VECTOR_PAIRS=()
 HMA="$(find "$CACHE" -maxdepth 1 -type f -name 'hide-my-applist-*.apk' | head -n1 || true)"
 if [[ -n "$HMA" ]]; then
   log "install hide-my-applist APK"
@@ -413,6 +475,14 @@ if [[ -n "$HMA" ]]; then
   log "hide-my-applist packages: $(shell "pm list packages | grep -iE 'hide|hma' | tr '\n' ' '")"
 fi
 
+if [[ -n "$PROFILE" && -f "${PROFILE}/hma-scope.txt" ]]; then
+  while IFS= read -r target; do
+    [[ -n "$target" ]] || continue
+    VECTOR_PAIRS+=("com.tsng.hidemyapplist:${target}")
+  done < "${PROFILE}/hma-scope.txt"
+  apply_hma_policy "${PROFILE}/hma-config.json" "${PROFILE}/hma-scope.txt"
+fi
+
 # ZeloSensor is our in-house LSPosed sensor module and its probe app.
 while IFS= read -r SENSOR; do
   [[ -n "$SENSOR" ]] || continue
@@ -422,7 +492,11 @@ done < <(find "$CACHE" -maxdepth 1 -type f -name 'zelosensor-*.apk' | sort)
 if ! find "$CACHE" -maxdepth 1 -type f -name 'zelosensor-*.apk' | grep -q .; then
   log "zelosensor APKs not built yet; sensor layer will be reported as pending"
 else
-  seed_vector_db com.zelodroid.zelosensor com.zelodroid.sensorprobe
+  VECTOR_PAIRS+=("com.zelodroid.zelosensor:com.zelodroid.sensorprobe")
+fi
+
+if [[ "${#VECTOR_PAIRS[@]}" -gt 0 ]]; then
+  seed_vector_db "${VECTOR_PAIRS[@]}"
 fi
 
 VECTOR_ZIP="$(find "$CACHE" -maxdepth 1 -type f -name 'lsposed-*.zip' | head -n1 || true)"
