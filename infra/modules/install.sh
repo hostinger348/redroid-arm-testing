@@ -236,43 +236,61 @@ seed_vector_db() {
 
 # Shamiko reads Magisk's denylist and hides root from those processes. Its own
 # README requires denylist *enforcement* to stay off, so the packages are added
-# without enabling enforcement.
+# without enabling enforcement. `--denylist add` exits non-zero for some system
+# packages even when the row lands, so success is judged by re-reading the list.
 apply_shamiko_policy() {
-  local list="$1" pkg added=0
+  local list="$1" pkg added=0 listed output enforce
   [[ -f "$list" ]] || { log "warning: no shamiko denylist staged; skipping"; return 0; }
   log "configure shamiko denylist (enforcement stays off)"
   as_root "$MAGISK --denylist disable" >/dev/null 2>&1 || true
   while IFS= read -r pkg; do
     [[ -n "$pkg" ]] || continue
-    if as_root "$MAGISK --denylist add $pkg" >/dev/null 2>&1; then
-      added=$((added + 1))
+    output="$(as_root "$MAGISK --denylist add $pkg" 2>&1 || true)"
+    [[ -n "$output" ]] && log "denylist add ${pkg}: ${output}"
+    added=$((added + 1))
+  done < "$list"
+
+  listed="$(as_root "$MAGISK --denylist ls" 2>&1 | tr -d '\r' || true)"
+  while IFS= read -r pkg; do
+    [[ -n "$pkg" ]] || continue
+    if printf '%s\n' "$listed" | grep -qF "$pkg"; then
+      log "denylist entry present: ${pkg}"
     else
-      log "warning: denylist add ${pkg} failed"
+      log "warning: ${pkg} is still missing from the denylist"
     fi
   done < "$list"
-  log "denylist entries applied: ${added}"
-  as_root "$MAGISK --denylist status" 2>/dev/null | sed 's/^/shamiko: /' || true
+
+  enforce="$(as_root "$MAGISK --sqlite \"SELECT value FROM settings WHERE key='denylist_enforce'\"" 2>&1 | tr -d '\r' || true)"
+  log "denylist_enforce=${enforce:-unknown} (requested ${added} entry(ies))"
+  log "denylist contents: ${listed:-empty}"
 }
 
 # HMA keeps its policy in its own files dir as config.json (the exported file is
 # called HMA_Config.json). The daemon parses it on boot, so it must be written
-# with the app's uid and SELinux label or HMA rejects it.
+# with the app's uid and SELinux label or HMA rejects it. The files dir itself is
+# created by root, so it has to be handed to the app uid as well.
 apply_hma_policy() {
   local config="$1" scope_list="$2" pkg="com.tsng.hidemyapplist"
-  local files_dir="/data/user/0/${pkg}/files" uid
+  local files_dir="/data/user/0/${pkg}/files" uid found
   [[ -f "$config" ]] || { log "warning: no HMA config staged; skipping"; return 0; }
   if ! shell "pm path $pkg" | grep -q "package:"; then
     log "warning: ${pkg} not installed; HMA policy skipped"
     return 0
   fi
-  uid="$(shell "dumpsys package $pkg" | tr -d '\r' | awk -F'userId=' '/userId=/{print $2; exit}' | awk '{print $1}' || true)"
-  [[ -n "$uid" ]] || uid=10100
-  log "apply HMA config (uid ${uid}, scope $(wc -l < "$scope_list" | tr -d ' ') target(s))"
+  uid="$(shell "pm list packages -U $pkg" | tr -d '\r' | awk '/uid:/{sub("uid:", "", $2); print $2; exit}' || true)"
+  if [[ -z "$uid" ]]; then
+    uid="$(shell "stat -c %u /data/user/0/$pkg" | tr -d '\r' || true)"
+  fi
+  [[ -n "$uid" ]] || { log "warning: could not resolve the HMA uid; policy not applied"; return 0; }
+  log "apply HMA config (uid ${uid}, scope $(grep -c . "$scope_list" || true) target(s))"
   as_root "mkdir -p $files_dir" >/dev/null 2>&1 || true
   if timeout 60 "${ADB[@]}" push "$config" "${files_dir}/config.json" >/dev/null 2>&1; then
-    as_root "chown ${uid}:${uid} ${files_dir}/config.json" >/dev/null 2>&1 || true
+    as_root "chown -R ${uid}:${uid} $files_dir" >/dev/null 2>&1 || true
+    as_root "chmod 755 $files_dir" >/dev/null 2>&1 || true
     as_root "chmod 600 ${files_dir}/config.json" >/dev/null 2>&1 || true
     as_root "restorecon -RF $files_dir" >/dev/null 2>&1 || true
+    found="$(as_root "ls -l ${files_dir}/config.json" 2>&1 | tr -d '\r' || true)"
+    log "hma config: ${found:-missing}"
   else
     log "warning: could not push HMA config to ${files_dir}"
   fi
@@ -535,5 +553,13 @@ log "installed modules"
 as_root "ls /data/adb/modules" || true
 
 if [[ "$SKIP_CHECKS" == "0" && "$SKIP_GAPPS" == "0" && "$SKIP_IDENTITY" == "0" && -x "${HERE}/verify.sh" ]]; then
-  "${HERE}/verify.sh" --serial "$SERIAL" --android "$ANDROID" ${PROFILE:+--profile "$PROFILE"}
+  verify_args=(--serial "$SERIAL" --android "$ANDROID")
+  if [[ -n "$PROFILE" ]]; then
+    if [[ -f "${PROFILE}/profile.json" ]]; then
+      verify_args+=(--profile "${PROFILE}/profile.json" --stage "$PROFILE")
+    else
+      verify_args+=(--profile "$PROFILE")
+    fi
+  fi
+  "${HERE}/verify.sh" "${verify_args[@]}"
 fi

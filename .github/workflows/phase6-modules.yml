@@ -320,6 +320,7 @@ jobs:
             --container rd-p6 \
             --android 14 \
             --profile "$PROFILE" \
+            --stage "$STAGE_DIR/identity" \
             --json-out evidence/phase6-verify.json \
             --allow-optional
 

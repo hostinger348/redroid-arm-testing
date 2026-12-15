@@ -3,22 +3,26 @@
 #
 # Usage:
 #   verify.sh --serial 127.0.0.1:5555 [--container rd-p6] [--android 14]
-#             [--profile profile.json] [--json-out evidence/phase6-modules.json]
-#             [--allow-optional]
+#             [--profile profile.json] [--stage STAGE_DIR]
+#             [--json-out evidence/phase6-modules.json] [--allow-optional]
 #
 # --container runs the checks through docker exec (root), which is required
 # because the adb shell user cannot read /data/adb after a spoofed boot.
+# --stage points at the staged identity directory that holds the hiding policy
+# (shamiko-denylist.txt, hma-scope.txt, hma-config.json); it defaults to the
+# profile's directory.
 set -euo pipefail
 
 SERIAL=""
 CONTAINER=""
 ANDROID=""
 PROFILE=""
+STAGE=""
 JSON_OUT=""
 ALLOW_OPTIONAL=0
 
 usage() {
-  sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'
 }
 
 while [[ $# -gt 0 ]]; do
@@ -27,12 +31,21 @@ while [[ $# -gt 0 ]]; do
     --container) CONTAINER="${2:?--container needs a docker name}"; shift 2 ;;
     --android) ANDROID="${2:?--android needs 12 or 14}"; shift 2 ;;
     --profile) PROFILE="${2:?--profile needs a JSON file}"; shift 2 ;;
+    --stage) STAGE="${2:?--stage needs a directory}"; shift 2 ;;
     --json-out) JSON_OUT="${2:?--json-out needs a path}"; shift 2 ;;
     --allow-optional) ALLOW_OPTIONAL=1; shift ;;
     -h|--help) usage; exit 0 ;;
     *) echo "unknown argument: $1" >&2; usage >&2; exit 2 ;;
   esac
 done
+
+if [[ -n "$STAGE" ]]; then
+  POLICY_DIR="$STAGE"
+elif [[ -n "$PROFILE" ]]; then
+  POLICY_DIR="$(cd "$(dirname "$PROFILE")" && pwd)"
+else
+  POLICY_DIR=""
+fi
 
 if [[ -z "$CONTAINER" && -z "$SERIAL" ]]; then
   echo "--serial or --container is required" >&2
@@ -134,21 +147,48 @@ fi
 # Hiding policy: Shamiko reads Magisk's denylist (enforcement off) and HMA
 # hooks the staged GMS targets with the zelodroid-tools template.
 # ---------------------------------------------------------------------------
-if [[ -n "$MAGISK" ]]; then
-  deny_status="$(shell "$MAGISK --denylist status" || true)"
-  if printf '%s' "$deny_status" | grep -qi 'disabled'; then
-    record "shamiko:enforce_off" true "disabled" "$deny_status"
+# Magisk's denylist and its enforcement flag live in /data/adb/magisk.db. Reading
+# the database is deterministic, whereas `--denylist status` prints nothing on
+# this build and `add`/`ls` wording varies between forks.
+magisk_db() {
+  local sql="$1" db="/data/adb/magisk.db" tmp
+  command -v sqlite3 >/dev/null || return 1
+  tmp="$(mktemp)"
+  if [[ -n "$CONTAINER" ]]; then
+    docker cp "${CONTAINER}:${db}" "$tmp" >/dev/null 2>&1 || { rm -f "$tmp"; return 1; }
   else
-    record "shamiko:enforce_off" false "disabled" "${deny_status:-no output}"
+    "${ADB[@]}" pull "$db" "$tmp" >/dev/null 2>&1 || { rm -f "$tmp"; return 1; }
+  fi
+  sqlite3 "$tmp" "$sql" 2>/dev/null
+  rm -f "$tmp"
+}
+
+if [[ -n "$MAGISK" ]]; then
+  enforce_value="$(magisk_db "SELECT value FROM settings WHERE key = 'denylist_enforce'" || true)"
+  if [[ -z "$enforce_value" ]]; then
+    enforce_value="$(shell "$MAGISK --sqlite \"SELECT value FROM settings WHERE key='denylist_enforce'\"" || true)"
+  fi
+  if [[ -z "$enforce_value" ]]; then
+    deny_status="$(shell "$MAGISK --denylist status" || true)"
+    if printf '%s' "$deny_status" | grep -qi 'disabled'; then
+      record "shamiko:enforce_off" true "0" "disabled (${deny_status})"
+    else
+      record "shamiko:enforce_off" false "0" "${deny_status:-no output}"
+    fi
+  elif [[ "$enforce_value" == "0" ]]; then
+    record "shamiko:enforce_off" true "0" "0"
+  else
+    record "shamiko:enforce_off" false "0" "$enforce_value"
   fi
 
-  if [[ -n "$PROFILE" && -f "${PROFILE}/shamiko-denylist.txt" ]]; then
-    deny_list="$(shell "$MAGISK --denylist ls" || true)"
+  if [[ -n "$POLICY_DIR" && -f "${POLICY_DIR}/shamiko-denylist.txt" ]]; then
+    deny_list="$(magisk_db "SELECT package_name FROM denylist" || true)"
+    [[ -n "$deny_list" ]] || deny_list="$(shell "$MAGISK --denylist ls" || true)"
     missing=""
     while IFS= read -r pkg; do
       [[ -n "$pkg" ]] || continue
       printf '%s\n' "$deny_list" | grep -qF "$pkg" || missing+=" ${pkg}"
-    done < "${PROFILE}/shamiko-denylist.txt"
+    done < "${POLICY_DIR}/shamiko-denylist.txt"
     if [[ -z "$missing" ]]; then
       record "shamiko:denylist" true "all staged targets" "denylist matches"
     else
@@ -169,6 +209,13 @@ if shell "[ -f /data/user/0/com.tsng.hidemyapplist/files/config.json ] && echo y
   else
     record "hma:config" false "zelodroid-tools template" "config present without the template"
   fi
+  hma_uid="$(shell "pm list packages -U com.tsng.hidemyapplist" | tr -d '\r' | awk '/uid:/{sub("uid:", "", $2); print $2; exit}' || true)"
+  file_uid="$(shell "stat -c %u /data/user/0/com.tsng.hidemyapplist/files/config.json" | tr -d '\r' || true)"
+  if [[ -n "$hma_uid" && "$hma_uid" == "$file_uid" ]]; then
+    record "hma:config_owner" true "$hma_uid" "$file_uid"
+  else
+    record "hma:config_owner" false "${hma_uid:-app uid}" "${file_uid:-missing}"
+  fi
 else
   record "hma:config" false "zelodroid-tools template" "missing"
 fi
@@ -187,8 +234,8 @@ hma_scope_count() {
   printf '%s' "${n:-0}"
 }
 
-if [[ -n "$PROFILE" && -f "${PROFILE}/hma-scope.txt" ]]; then
-  expected_scope="$(grep -c . "${PROFILE}/hma-scope.txt" || true)"
+if [[ -n "$POLICY_DIR" && -f "${POLICY_DIR}/hma-scope.txt" ]]; then
+  expected_scope="$(grep -c . "${POLICY_DIR}/hma-scope.txt" || true)"
   actual_scope="$(hma_scope_count || true)"
   if [[ -z "$actual_scope" ]]; then
     record "hma:scope" true "sqlite3 available" "not checked" 1 "sqlite3 is missing on the verifier"
