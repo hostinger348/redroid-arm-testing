@@ -302,6 +302,17 @@ jobs:
           docker exec rd-p6 ls -la /data/adb/lspd /data/adb/lspd/config > evidence/vector-files.txt 2>&1
           docker exec rd-p6 cat /data/adb/lspd/config/modules_config.db > evidence/modules_config.db 2>/dev/null
           sqlite3 evidence/modules_config.db ".tables" "pragma user_version;" "select mid,module_pkg_name,apk_path,enabled from modules;" "select * from scope;" > evidence/vector-db.txt 2>&1
+          {
+            sqlite3 evidence/modules_config.db ".schema"
+            echo "--- configs rows"
+            sqlite3 evidence/modules_config.db "select module_pkg_name,user_id,\`group\`,\`key\`,length(data) from configs;"
+            echo "--- scope fks"
+            sqlite3 evidence/modules_config.db "pragma foreign_key_list(scope);"
+            echo "--- configs fks"
+            sqlite3 evidence/modules_config.db "pragma foreign_key_list(configs);"
+            echo "--- modules fks"
+            sqlite3 evidence/modules_config.db "pragma foreign_key_list(modules);"
+          } > evidence/vector-schema.txt 2>&1
           docker exec rd-p6 sh -c 'find /data/adb/lspd -maxdepth 4 -type f -name "*.log" -exec tail -n 100 {} \;' > evidence/vector-logs.txt 2>&1
           docker exec rd-p6 ls -la /data/adb/lspd/log > evidence/lspd-log-files.txt 2>&1
           docker exec rd-p6 sh -c 'for f in /data/adb/lspd/log/*; do [ -f "$f" ] && echo "=== $f ===" && cat "$f"; done' > evidence/lspd-logs.txt 2>&1
