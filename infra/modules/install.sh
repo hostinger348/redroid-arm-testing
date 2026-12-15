@@ -258,7 +258,7 @@ apply_shamiko_policy() {
 
   listed="$(as_root "$MAGISK --denylist ls" 2>&1 </dev/null | tr -d '\r' || true)"
   for pkg in "${pkgs[@]}"; do
-    if printf '%s\n' "$listed" | grep -qF "$pkg"; then
+    if [[ $'\n'"${listed}"$'\n' == *$'\n'"${pkg}"$'\n'* || $'\n'"${listed}"$'\n' == *"${pkg}"* ]]; then
       log "denylist entry present: ${pkg}"
     else
       log "warning: ${pkg} is still missing from the denylist"

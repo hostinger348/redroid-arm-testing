@@ -198,6 +198,12 @@ jobs:
             docker exec rd-p6 /system/bin/sh -c 'getprop sys.boot_completed; getprop init.svc.zygote; getprop init.svc.surfaceflinger; getprop init.svc.bootanim; getprop init.svc.logd' > evidence/container-boot-props.txt 2>&1 || true
             docker exec rd-p6 /system/bin/sh -c 'ls -la /data/adb /data/adb/magisk /data/adb/modules 2>&1' > evidence/container-data.txt 2>&1 || true
             docker exec rd-p6 /system/bin/sh -c 'logcat -d -t 300' > evidence/container-logcat.txt 2>&1 || true
+            # The vold/servicemanager crash leaves no logcat, so capture the
+            # storage view and the host kernel log instead.
+            timeout 15 docker exec rd-p6 /system/bin/sh -c 'mount 2>/dev/null | grep -E " /data | /dev " ; df -h /data 2>/dev/null; ls -la /data 2>/dev/null' > evidence/container-data-mount.txt 2>&1 || true
+            dmesg --time-format=iso 2>/dev/null | tail -80 > evidence/host-dmesg.txt || true
+            free -m > evidence/host-memory.txt 2>&1 || true
+            docker inspect rd-p6 --format '{{json .Mounts}} {{.Image}} {{.State.Status}} {{.State.ExitCode}}' > evidence/container-inspect.txt 2>&1 || true
             exit 1
           fi
           echo "redroid_boot=ok"

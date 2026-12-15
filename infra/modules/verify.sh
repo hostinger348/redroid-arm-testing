@@ -185,30 +185,34 @@ magisk_db() {
 if [[ -n "$MAGISK" ]]; then
   # Magisk prints the enforcement line on stderr ("Denylist is not enforced") and
   # exits 1 in that case, so capture stderr and the exit code together. The DB key
-  # is 'denylist', not 'denylist_enforce'.
-  shell_capture() {
+  # is 'denylist', not 'denylist_enforce'. The capture runs in the current shell
+  # (not a command substitution) so the exit code survives.
+  DENY_STATUS=""
+  DENY_RC=0
+  capture_denylist_status() {
     local out
     if [[ -n "$CONTAINER" ]]; then
-      if out="$(docker exec "$CONTAINER" /system/bin/sh -c "$*" 2>&1)"; then
-        SHELL_RC=0
+      if out="$(docker exec "$CONTAINER" /system/bin/sh -c "$MAGISK --denylist status" 2>&1)"; then
+        DENY_RC=0
       else
-        SHELL_RC=$?
+        DENY_RC=$?
       fi
     else
-      if out="$("${ADB[@]}" shell "$@" 2>&1)"; then
-        SHELL_RC=0
+      if out="$("${ADB[@]}" shell "$MAGISK --denylist status" 2>&1)"; then
+        DENY_RC=0
       else
-        SHELL_RC=$?
+        DENY_RC=$?
       fi
     fi
-    printf '%s' "$out" | tr -d '\r'
+    DENY_STATUS="${out//$'\r'/}"
   }
+  capture_denylist_status
 
-  deny_status="$(shell_capture "$MAGISK --denylist status")"
-  if printf '%s' "$deny_status" | grep -qi 'not enforced'; then
-    record "shamiko:enforce_off" true "not enforced" "${deny_status} (rc=${SHELL_RC})"
-  elif printf '%s' "$deny_status" | grep -qi 'is enforced'; then
-    record "shamiko:enforce_off" false "not enforced" "$deny_status"
+  deny_status_lc="${DENY_STATUS,,}"
+  if [[ "$deny_status_lc" == *"not enforced"* ]]; then
+    record "shamiko:enforce_off" true "not enforced" "${DENY_STATUS} (rc=${DENY_RC})"
+  elif [[ "$deny_status_lc" == *"is enforced"* ]]; then
+    record "shamiko:enforce_off" false "not enforced" "$DENY_STATUS"
   else
     enforce_value="$(magisk_db "SELECT value FROM settings WHERE key = 'denylist'" || true)"
     if [[ "$enforce_value" == "0" ]]; then
@@ -217,7 +221,7 @@ if [[ -n "$MAGISK" ]]; then
       record "shamiko:enforce_off" false "0" "$enforce_value"
     else
       settings_dump="$(magisk_db "SELECT group_concat(key || '=' || value, ',') FROM settings" || true)"
-      record "shamiko:enforce_off" false "not enforced" "${deny_status:-no output}" 0 "settings: ${settings_dump:-unreadable}"
+      record "shamiko:enforce_off" false "not enforced" "${DENY_STATUS:-no output}" 0 "settings: ${settings_dump:-unreadable}"
     fi
   fi
 
@@ -227,7 +231,7 @@ if [[ -n "$MAGISK" ]]; then
     missing=""
     while IFS= read -r pkg; do
       [[ -n "$pkg" ]] || continue
-      printf '%s\n' "$deny_list" | grep -qF "$pkg" || missing+=" ${pkg}"
+      [[ $'\n'"${deny_list}"$'\n' == *$'\n'"${pkg}"$'\n'* ]] || missing+=" ${pkg}"
     done < "${POLICY_DIR}/shamiko-denylist.txt"
     if [[ -z "$missing" ]]; then
       record "shamiko:denylist" true "all staged targets" "denylist matches"
