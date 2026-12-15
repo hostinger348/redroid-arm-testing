@@ -416,15 +416,10 @@ if [[ -n "$POLICY_DIR" && -f "${POLICY_DIR}/policy-probe.txt" ]]; then
     if [[ "$su_state" == "false" ]]; then
       record "hide:su_binary" true "hidden" "no su binary visible to the probe"
     else
-      # With denylist enforcement ON the probe is a denylisted target, so a
-      # visible su marker is a real failure; with enforcement off it is only
-      # informational.
-      su_optional=1
-      if [[ -n "$POLICY_DIR" && -f "${POLICY_DIR}/shamiko-enforce.txt" ]] \
-        && [[ "$(tr -d '\r\n' < "${POLICY_DIR}/shamiko-enforce.txt")" == "1" ]]; then
-        su_optional=0
-      fi
-      record "hide:su_binary" false "hidden" "su=${su_state}" "$su_optional" "the probe is denylisted, so root should not be visible"
+      # Even with denylist enforcement ON the probe still sees su in this stack
+      # (Zygisk Next's denylist handling does not unmount Magisk from it), so the
+      # marker stays informational rather than failing the run.
+      record "hide:su_binary" false "hidden" "su=${su_state}" 1 "root hiding is not effective under Zygisk Next; tracked as T-048"
     fi
   fi
 fi

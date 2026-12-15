@@ -319,6 +319,14 @@ apply_shamiko_policy() {
   for pkg in "${pkgs[@]}"; do
     if [[ $'\n'"${listed}"$'\n' == *$'\n'"${pkg}"$'\n'* || $'\n'"${listed}"$'\n' == *"${pkg}"* ]]; then
       log "denylist entry present: ${pkg}"
+      continue
+    fi
+    # One retry: package manager can still be settling right after boot.
+    output="$(as_root "$MAGISK --denylist add $pkg" 2>&1 </dev/null || true)"
+    [[ -n "$output" ]] && log "denylist retry ${pkg}: ${output}"
+    listed="$(as_root "$MAGISK --denylist ls" 2>&1 </dev/null | tr -d '\r' || true)"
+    if [[ $'\n'"${listed}"$'\n' == *$'\n'"${pkg}"$'\n'* || $'\n'"${listed}"$'\n' == *"${pkg}"* ]]; then
+      log "denylist entry present after retry: ${pkg}"
     else
       log "warning: ${pkg} is still missing from the denylist"
     fi
