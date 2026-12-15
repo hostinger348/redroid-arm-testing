@@ -145,28 +145,31 @@ jobs:
           mkdir -p evidence
           adb kill-server >/dev/null 2>&1 || true
           booted=0
-          # vold aborts with "Binder driver could not be opened" when the host has
-          # no binder devices for the container, and then servicemanager never
-          # becomes ready. Load the module and mount binderfs first; pass it into
-          # the container only when the mount actually succeeded.
-          binder_args=()
+          # vold/servicemanager abort with "Binder driver could not be opened" when the
+          # container cannot open a binder node, and then boot never completes.
+          # binderfs is remounted before every attempt: a stale mount from an
+          # earlier failed attempt is the one thing we can actually reset.
           sudo modprobe binder_linux devices="binder,hwbinder,vndbinder" >/dev/null 2>&1 || true
-          sudo mkdir -p /dev/binderfs
-          if sudo mount -t binder binder /dev/binderfs >/dev/null 2>&1; then
-            echo "binderfs=mounted"
-            # binderfs creates the nodes 0600 root:root, but inside the container
-            # servicemanager runs as uid 1000 and aborts with "Binder driver could
-            # not be opened" unless the nodes are world-writable.
-            sudo chmod 0666 /dev/binderfs/binder /dev/binderfs/hwbinder \
-              /dev/binderfs/vndbinder /dev/binderfs/binder-control 2>/dev/null || true
-            binder_args=(-v /dev/binderfs:/dev/binderfs)
-          else
-            echo "binderfs=unavailable"
-          fi
           ls -l /dev/binder* > evidence/binder-devices.txt 2>&1 || true
           grep binder /proc/filesystems >> evidence/binder-devices.txt 2>&1 || true
+          refresh_binderfs() {
+            binder_args=()
+            sudo umount /dev/binderfs >/dev/null 2>&1 || true
+            sudo mkdir -p /dev/binderfs
+            if sudo mount -t binder binder /dev/binderfs >/dev/null 2>&1; then
+              # binderfs creates the nodes 0600 root:root while servicemanager
+              # runs as uid 1000 inside the container.
+              sudo chmod 0666 /dev/binderfs/binder /dev/binderfs/hwbinder \
+                /dev/binderfs/vndbinder /dev/binderfs/binder-control 2>/dev/null || true
+              binder_args=(-v /dev/binderfs:/dev/binderfs)
+              echo "binderfs=mounted"
+            else
+              echo "binderfs=unavailable"
+            fi
+          }
           for boot_attempt in 1 2 3 4 5; do
             echo "boot attempt ${boot_attempt}"
+            refresh_binderfs
             docker rm -f rd-p6 >/dev/null 2>&1 || true
             docker volume rm -f rd-p6-data >/dev/null 2>&1 || true
             docker volume create rd-p6-data >/dev/null
