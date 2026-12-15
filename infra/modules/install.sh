@@ -265,8 +265,8 @@ apply_shamiko_policy() {
     fi
   done
 
-  enforce="$(as_root "$MAGISK --sqlite \"SELECT value FROM settings WHERE key='denylist_enforce'\"" 2>&1 </dev/null | tr -d '\r' || true)"
-  log "denylist_enforce=${enforce:-unknown} (requested ${added} entry(ies))"
+  enforce="$(as_root "$MAGISK --denylist status" 2>&1 </dev/null | tr -d '\r' || true)"
+  log "denylist status: ${enforce:-no output} (requested ${added} entry(ies))"
   log "denylist contents: ${listed:-empty}"
 }
 
