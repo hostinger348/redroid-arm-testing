@@ -198,17 +198,21 @@ seed_vector_db() {
       mid integer,
       app_pkg_name text NOT NULL,
       user_id integer NOT NULL,
-      PRIMARY KEY (mid, app_pkg_name, user_id),
-      CONSTRAINT scope_module_constraint FOREIGN KEY (mid) REFERENCES modules (mid) ON DELETE CASCADE
+      PRIMARY KEY (mid, app_pkg_name, user_id)
     );
+    -- No FOREIGN KEY clauses on purpose. Vector's cache rebuild inserts rows
+    -- keyed by packages that are not module rows yet and logs
+    -- SQLiteConstraintException FOREIGN KEY constraint failed for every such
+    -- insert, which aborts the mapping and leaves every module uninjected.
+    -- The schema we seed is the one Vector keeps, because it only issues
+    -- CREATE TABLE IF NOT EXISTS.
     CREATE TABLE IF NOT EXISTS configs (
       module_pkg_name text NOT NULL,
       user_id integer NOT NULL,
       \`group\` text NOT NULL,
       \`key\` text NOT NULL,
       data blob NOT NULL,
-      PRIMARY KEY (module_pkg_name, user_id, \`group\`, \`key\`),
-      CONSTRAINT config_module_constraint FOREIGN KEY (module_pkg_name) REFERENCES modules (module_pkg_name) ON DELETE CASCADE
+      PRIMARY KEY (module_pkg_name, user_id, \`group\`, \`key\`)
     );
     CREATE INDEX IF NOT EXISTS configs_idx ON configs (module_pkg_name, user_id);"
 
