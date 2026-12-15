@@ -317,6 +317,14 @@ fi
 # ---------------------------------------------------------------------------
 probe_report() {
   local path="/data/user/0/com.zelodroid.sensorprobe/files/visibility.json"
+  # Force-stop first: `am start` on a running activity only brings it forward, so
+  # onCreate (which writes the report) would not run again.
+  if [[ -n "$CONTAINER" ]]; then
+    timeout 20 docker exec "$CONTAINER" /system/bin/sh -c \
+      'am force-stop com.zelodroid.sensorprobe' >/dev/null 2>&1 || true
+  else
+    timeout 20 "${ADB[@]}" shell 'am force-stop com.zelodroid.sensorprobe' >/dev/null 2>&1 || true
+  fi
   shell "rm -f $path" >/dev/null 2>&1 || true
   if [[ -n "$CONTAINER" ]]; then
     timeout 40 docker exec "$CONTAINER" /system/bin/sh -c \

@@ -282,13 +282,17 @@ jobs:
           docker exec rd-p6 ls -la /data/adb/lspd/log > evidence/lspd-log-files.txt 2>&1
           docker exec rd-p6 sh -c 'for f in /data/adb/lspd/log/*; do [ -f "$f" ] && echo "=== $f ===" && cat "$f"; done' > evidence/lspd-logs.txt 2>&1
           docker exec rd-p6 /data/adb/lspd/cli --help > evidence/lspd-cli.txt 2>&1
-          docker exec rd-p6 /data/adb/lspd/cli --json modules ls > evidence/cli-modules.json 2>&1
-          docker exec rd-p6 /data/adb/lspd/cli --json modules ls -e > evidence/cli-enabled.json 2>&1
-          docker exec rd-p6 /data/adb/lspd/cli --json scope ls com.zelodroid.zelosensor > evidence/cli-scope.json 2>&1
+          docker exec rd-p6 /data/adb/lspd/cli status > evidence/cli-status.txt 2>&1
+          docker exec rd-p6 /data/adb/lspd/cli modules ls > evidence/cli-modules.json 2>&1
+          docker exec rd-p6 /data/adb/lspd/cli modules ls -e > evidence/cli-enabled.json 2>&1
+          docker exec rd-p6 /data/adb/lspd/cli scope ls com.tsng.hidemyapplist > evidence/cli-scope.json 2>&1
+          docker exec rd-p6 /data/adb/lspd/cli config get verbose-log > evidence/cli-verbose-state.txt 2>&1
           docker exec rd-p6 /data/adb/lspd/cli log cat -v > evidence/cli-verbose.log 2>&1
+          cat evidence/cli-status.txt
           cat evidence/cli-modules.json
           cat evidence/cli-enabled.json
           cat evidence/cli-scope.json
+          cat evidence/cli-verbose-state.txt
           tail -n 120 evidence/cli-verbose.log
           cat evidence/vector-files.txt
           cat evidence/vector-db.txt
@@ -316,6 +320,9 @@ jobs:
             exit 0
           fi
           set -euo pipefail
+          # Turn on the daemon's verbose log before the probe starts so a failed
+          # injection leaves a trace we can read afterwards.
+          docker exec rd-p6 /data/adb/lspd/cli config set verbose-log true >/dev/null 2>&1 || true
           adb -s "$ADB_SERIAL" shell am force-stop com.zelodroid.sensorprobe
           adb -s "$ADB_SERIAL" shell am start -n com.zelodroid.sensorprobe/.MainActivity
           sleep 10
