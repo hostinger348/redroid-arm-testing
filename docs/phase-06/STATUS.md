@@ -1,6 +1,6 @@
-ï»¿# Phase 6 â€” completion status (2026-12-15)
+# Phase 6 — completion status (2026-12-15)
 
-Snapshot: last green run `49500281517`, commit `5ee9fba`, verification
+Snapshot: last green run `49519723016`, commit `a2256fe`, verification
 `53 checks / 47 passed / 0 hard failures / 6 optional`. GPU renderer, six native
 sensors, the SELinux status layer and the *configuration* of the hiding policy
 are verified. An in-process probe shows the hiding **effect** is still missing:
@@ -8,7 +8,7 @@ the target app can see the Magisk app, HMA and `su`.
 
 Three later pushes (`faac0fd`, `102cd59`, `280113b`) failed at **Boot the golden
 image** with `Abort message: 'Binder driver could not be opened. Terminating.'`
-â€” the container died before any Phase 6 script ran, so those runs carry no
+— the container died before any Phase 6 script ran, so those runs carry no
 verify evidence and are an environment strike, not a product regression. The
 `/dev/binder*` experiment (`102cd59`) stopped the container from starting and was
 reverted (`280113b`).
@@ -26,12 +26,12 @@ open:
 - **Root hiding (T-048) cannot work in this stack.** Zygisk-Next logs
   `skip shamiko` at boot, so Shamiko never loads and `su` stays visible.
 
-Everything else â€” pinned module stack, baked GMS/Play Store, DeviceSpoofLab,
+Everything else — pinned module stack, baked GMS/Play Store, DeviceSpoofLab,
 TrickyStore, PIF, six-step identity injection, post-boot audit, Mali-G710 GPU,
-six native sensors, enforcing SELinux detection surface, boot reliability â€”
+six native sensors, enforcing SELinux detection surface, boot reliability —
 passes.
 
-Task count: **19 T-046â€¦T-064 tasks + the 10.3b identity workstream = 20 items**.
+Task count: **19 T-046…T-064 tasks + the 10.3b identity workstream = 20 items**.
 
 | Bucket | Count | Items |
 |---|---:|---|
@@ -51,7 +51,7 @@ not delivered and 100% is not claimed.**
 | T-048 Shamiko | **Partial (blocked by the framework)** | Installed; denylist carries gms/vending/gsf with enforcement **off** (`Denylist is not enforced`). But Zygisk-Next logs `skip shamiko` at boot, so Shamiko never loads: its status file never appears and the probe still sees `su` |
 | T-049 Hide My Applist | **Partial (blocked by the framework)** | `com.tsng.hidemyapplist` installed; `config.json` applied with the `zelodroid-tools` template; `hma:config`, `hma:config_owner` and `hma:scope` pass (enabled module row **plus** the `system` scope row Vector needs for system_server). Vector still logs `FOREIGN KEY constraint failed` on any boot where that scope row exists, its cache rebuild never publishes, HMA is never injected, and the probe still sees the Magisk app |
 | T-050 DeviceSpoofLab | **Done** | Installed; `device_identity.conf` / `identifiers.conf` / `build_info.conf` applied; props match |
-| T-051 TrickyStore | **Partial (owner input)** | Installed and active with the default keybox. A real keybox is **Google-signed key material and cannot be generated** â€” a self-made one is rejected server-side, and leaked ones are illegal and revoked. `infra/keycrawler/refresh.sh` installs an owner-supplied `keybox.xml`/`p256.key` idempotently the moment it exists |
+| T-051 TrickyStore | **Partial (owner input)** | Installed and active with the default keybox. A real keybox is **Google-signed key material and cannot be generated** — a self-made one is rejected server-side, and leaked ones are illegal and revoked. `infra/keycrawler/refresh.sh` installs an owner-supplied `keybox.xml`/`p256.key` idempotently the moment it exists |
 | T-052 PlayIntegrityFork | **Done** | Installed; `custom.pif.prop` present under `playintegrityfork`; `pif:config` passes |
 | T-053 Bipan sensor sandbox | **Closed (not adopted)** | Repo confirmed real (GPL-3.0, `bipan-6.10.0-5`), but it **blinds** sensor mapping for targeted packages, which fights the baked Redroid 11 mock HAL that already supplies six sensors. Decision recorded 2026-12-15; nothing installed |
 | T-054 KeyCrawler | **Done** | `infra/keycrawler/`: empty authorised source list with `live_crawl=false`, `validate-sources.sh` fails closed on crawling/unauthorised entries/SHA mismatch, `refresh.sh` installs an owner keybox idempotently (`--dry-run` supported) |
@@ -69,25 +69,25 @@ not delivered and 100% is not claimed.**
 
 ## What was delivered
 
-- `infra/modules/modules.lock.json` â€” 13 pinned entries with release URLs and
+- `infra/modules/modules.lock.json` — 13 pinned entries with release URLs and
   SHA256 (Magisk, LiteGapps, Zygisk-Next, Vector, Shamiko, DeviceSpoofLab,
   TrickyStore, PIF, HMA, KeyCrawler, ZeloSensor, Bipan, SwiftShader).
-- `infra/modules/{fetch,install,verify}.sh` â€” download/verify, module install
+- `infra/modules/{fetch,install,verify}.sh` — download/verify, module install
   (BOOTMODE + MAGISK_VER_CODE), identity/config push, Docker-root audit.
-- `infra/images/redroid-patched/` â€” Android 14 golden image: Redroid + Magisk
+- `infra/images/redroid-patched/` — Android 14 golden image: Redroid + Magisk
   31.1 + GApps baked in; SwiftShader string patcher; run without `/bin/sh` RUN.
-- `infra/identity/inject.sh` â€” six-step identity module (props, settings, MAC,
+- `infra/identity/inject.sh` — six-step identity module (props, settings, MAC,
   telephony, locale, screen, battery, GAID, keybox stage) plus the isolated
   `zelodroid_selinux` detection layer (`getenforce` wrapper, SELinux props,
   best-effort enforce bind mount; the kernel stays permissive).
-- `infra/config/` â€” keybox, PIF refresh, bootloader, locale, carrier, screen,
+- `infra/config/` — keybox, PIF refresh, bootloader, locale, carrier, screen,
   and `anti-detect.sh`, which emits the hiding policy: Shamiko's denylist
   (`shamiko-denylist.txt`), HMA's Vector scope (`hma-scope.txt`) and HMA's own
   `config.json` (`hma-config.json`, template `zelodroid-tools`).
 - `config/profile-schema.json`, `control-plane/internal/profile/identity.go`,
   `cmd/profile-validate`, `cmd/profile-template`; tests pass.
-- `infra/profiles/pixel7-a14` and `pixel6a-a12` â€” validated profiles.
-- `infra/modules/zelosensor` â€” in-house Java sensor sandbox + probe. Both
+- `infra/profiles/pixel7-a14` and `pixel6a-a12` — validated profiles.
+- `infra/modules/zelosensor` — in-house Java sensor sandbox + probe. Both
   libxposed API-102 and classic Xposed entries are packaged; Vector does not
   instantiate either, so it is frozen and inactive.
 - `infra/modules/zelosensor` classic conversion, Vector manager install, DB
@@ -96,7 +96,7 @@ not delivered and 100% is not claimed.**
 
 ## Verification evidence
 
-- Latest green: `49500281517` (5ee9fba) â€” 53 checks, 47 passed, 0 hard, 6 optional.
+- Latest green: `49500281517` (5ee9fba) — 53 checks, 47 passed, 0 hard, 6 optional.
 - Earlier greens: `49498660501` (ac661bd), `49495451925` (36fb7f9),
   `49493984105`, `49492495666` (b8f7c28), `49491568206` (ad8b70a),
   `49480017605` (35deff3), `49479109875`, `49478297380` (3e38d1a),
@@ -106,9 +106,9 @@ not delivered and 100% is not claimed.**
 - Boot strikes after the last green (no verify evidence): `49501217371`,
   `49507165115`, `49508812961`. All three aborted in `servicemanager`/`vold`
   with `Binder driver could not be opened`, with `binderfs=mounted` and
-  `crw-rw-rw-` nodes present â€” the same recipe that booted six times before.
+  `crw-rw-rw-` nodes present — the same recipe that booted six times before.
 - Hard-check pass: Magisk, Zygisk-Next, Vector, Shamiko, DeviceSpoofLab,
-  TrickyStore, PIF, HMA, `zelodroid_selinux`, GMS/Play Store/GSF, layers 1â€“4, 6,
+  TrickyStore, PIF, HMA, `zelodroid_selinux`, GMS/Play Store/GSF, layers 1–4, 6,
   8, 10 (bootloader and SELinux), Mali-G710 GPU renderer, six native sensors,
   the probe itself (`hide:probe`) and the hiding configuration
   (`shamiko:enforce_off`, `shamiko:denylist`, `hma:config`, `hma:config_owner`,
@@ -159,9 +159,9 @@ not delivered and 100% is not claimed.**
 
 | Priority | Work | Estimate | Blocker |
 |---|---|---|---|
-| P1 | Fix Vector's `FOREIGN KEY constraint failed` so its module cache publishes | 1â€“2 days | Needs the failing SQL statement (verbose log + stack); the module-only seed (cf2a45f) did not help |
-| P1 | Root hiding under Zygisk-Next | 0.5â€“1 day | ZN logs `skip shamiko`; options are Magisk denylist enforcement ON (drop GMS from the list per PIF) or Zygisk Assistant |
-| P2 | Step counter sensor | 0.5â€“1 day | Mock HAL exposes no step counter; owner accepted the gap |
+| P1 | Fix Vector's `FOREIGN KEY constraint failed` so its module cache publishes | 1–2 days | Needs the failing SQL statement (verbose log + stack); the module-only seed (cf2a45f) did not help |
+| P1 | Root hiding under Zygisk-Next | 0.5–1 day | ZN logs `skip shamiko`; options are Magisk denylist enforcement ON (drop GMS from the list per PIF) or Zygisk Assistant |
+| P2 | Step counter sensor | 0.5–1 day | Mock HAL exposes no step counter; owner accepted the gap |
 | P2 | Real SELinux enforcement | Not achievable in a shared-kernel container | Detection surface is spoofed (`zelodroid_selinux`); real enforcement needs a kernel-level SELinux namespace |
 | P2 | Real Play Integrity attestation | 0.5 day after keybox | Owner `keybox.xml`/`p256.key` |
 | P3 | KeyCrawler authorised source entry | 0.25 day | Needs the owner to name a provisioning channel; `infra/keycrawler/` already validates and refreshes |
@@ -174,7 +174,7 @@ Core (achieved): pinned module stack installed, GApps present, identity layers
 apply, GPU renderer is Mali-G710, six native sensors present, SELinux reported as
 enforcing, hiding policy applied, and the audit has zero hard failures on ARM64.
 
-Not yet: apps cannot actually see a hidden Magisk app, and `su` is still visible â€”
+Not yet: apps cannot actually see a hidden Magisk app, and `su` is still visible —
 so anti-detect parity with GeeLark is **not** reached.
 
 Full (not yet): all 19 tasks plus 10.3b green, including the step counter, real
