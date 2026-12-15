@@ -149,18 +149,37 @@ fi
 # ---------------------------------------------------------------------------
 # Magisk's denylist and its enforcement flag live in /data/adb/magisk.db. Reading
 # the database is deterministic, whereas `--denylist status` prints nothing on
-# this build and `add`/`ls` wording varies between forks.
-magisk_db() {
-  local sql="$1" db="/data/adb/magisk.db" tmp
-  command -v sqlite3 >/dev/null || return 1
-  tmp="$(mktemp)"
+# this build and `add`/`ls` wording varies between forks. Magisk keeps the DB in
+# WAL mode, so the -wal/-shm sidecars must be copied too or recent writes vanish.
+copy_db() {
+  local src="$1" dest="$2" suffix
   if [[ -n "$CONTAINER" ]]; then
-    docker cp "${CONTAINER}:${db}" "$tmp" >/dev/null 2>&1 || { rm -f "$tmp"; return 1; }
+    docker cp "${CONTAINER}:${src}" "$dest" >/dev/null 2>&1 || return 1
+    for suffix in -wal -shm; do
+      docker cp "${CONTAINER}:${src}${suffix}" "${dest}${suffix}" >/dev/null 2>&1 || true
+    done
   else
-    "${ADB[@]}" pull "$db" "$tmp" >/dev/null 2>&1 || { rm -f "$tmp"; return 1; }
+    "${ADB[@]}" pull "$src" "$dest" >/dev/null 2>&1 || return 1
+    for suffix in -wal -shm; do
+      "${ADB[@]}" pull "${src}${suffix}" "${dest}${suffix}" >/dev/null 2>&1 || true
+    done
   fi
-  sqlite3 "$tmp" "$sql" 2>/dev/null
-  rm -f "$tmp"
+}
+
+db_query() {
+  local db="$1" sql="$2" dir
+  command -v sqlite3 >/dev/null || return 1
+  dir="$(mktemp -d)"
+  if ! copy_db "$db" "${dir}/db"; then
+    rm -rf "$dir"
+    return 1
+  fi
+  sqlite3 "${dir}/db" "$sql" 2>/dev/null
+  rm -rf "$dir"
+}
+
+magisk_db() {
+  db_query "/data/adb/magisk.db" "$1"
 }
 
 if [[ -n "$MAGISK" ]]; then
@@ -173,7 +192,8 @@ if [[ -n "$MAGISK" ]]; then
     if printf '%s' "$deny_status" | grep -qi 'disabled'; then
       record "shamiko:enforce_off" true "0" "disabled (${deny_status})"
     else
-      record "shamiko:enforce_off" false "0" "${deny_status:-no output}"
+      settings_dump="$(magisk_db "SELECT group_concat(key || '=' || value, ',') FROM settings" || true)"
+      record "shamiko:enforce_off" false "0" "${deny_status:-no output}" 0 "settings: ${settings_dump:-unreadable}"
     fi
   elif [[ "$enforce_value" == "0" ]]; then
     record "shamiko:enforce_off" true "0" "0"
@@ -221,17 +241,11 @@ else
 fi
 
 hma_scope_count() {
-  local db="/data/adb/lspd/config/modules_config.db" tmp n
-  command -v sqlite3 >/dev/null || return 1
-  tmp="$(mktemp)"
-  if [[ -n "$CONTAINER" ]]; then
-    docker cp "${CONTAINER}:${db}" "$tmp" >/dev/null 2>&1 || { rm -f "$tmp"; return 1; }
-  else
-    "${ADB[@]}" pull "$db" "$tmp" >/dev/null 2>&1 || { rm -f "$tmp"; return 1; }
-  fi
-  n="$(sqlite3 "$tmp" "select count(*) from scope s join modules m on m.mid = s.mid where m.module_pkg_name = 'com.tsng.hidemyapplist' and m.enabled = 1" 2>/dev/null || echo 0)"
-  rm -f "$tmp"
-  printf '%s' "${n:-0}"
+  local n
+  n="$(db_query "/data/adb/lspd/config/modules_config.db" \
+    "select count(*) from scope s join modules m on m.mid = s.mid where m.module_pkg_name = 'com.tsng.hidemyapplist' and m.enabled = 1" || true)"
+  [[ -n "$n" ]] || return 1
+  printf '%s' "$n"
 }
 
 if [[ -n "$POLICY_DIR" && -f "${POLICY_DIR}/hma-scope.txt" ]]; then

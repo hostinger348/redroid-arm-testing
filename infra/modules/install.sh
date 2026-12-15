@@ -240,27 +240,32 @@ seed_vector_db() {
 # packages even when the row lands, so success is judged by re-reading the list.
 apply_shamiko_policy() {
   local list="$1" pkg added=0 listed output enforce
+  local -a pkgs=()
   [[ -f "$list" ]] || { log "warning: no shamiko denylist staged; skipping"; return 0; }
-  log "configure shamiko denylist (enforcement stays off)"
-  as_root "$MAGISK --denylist disable" >/dev/null 2>&1 || true
+  # Read the list up front: adb consumes stdin, so a `while read` loop that runs
+  # adb inside it would swallow the remaining packages after the first entry.
   while IFS= read -r pkg; do
-    [[ -n "$pkg" ]] || continue
-    output="$(as_root "$MAGISK --denylist add $pkg" 2>&1 || true)"
-    [[ -n "$output" ]] && log "denylist add ${pkg}: ${output}"
-    added=$((added + 1))
+    [[ -n "$pkg" ]] && pkgs+=("$pkg")
   done < "$list"
 
-  listed="$(as_root "$MAGISK --denylist ls" 2>&1 | tr -d '\r' || true)"
-  while IFS= read -r pkg; do
-    [[ -n "$pkg" ]] || continue
+  log "configure shamiko denylist (enforcement stays off, ${#pkgs[@]} target(s))"
+  as_root "$MAGISK --denylist disable" >/dev/null 2>&1 || true
+  for pkg in "${pkgs[@]}"; do
+    output="$(as_root "$MAGISK --denylist add $pkg" 2>&1 </dev/null || true)"
+    [[ -n "$output" ]] && log "denylist add ${pkg}: ${output}"
+    added=$((added + 1))
+  done
+
+  listed="$(as_root "$MAGISK --denylist ls" 2>&1 </dev/null | tr -d '\r' || true)"
+  for pkg in "${pkgs[@]}"; do
     if printf '%s\n' "$listed" | grep -qF "$pkg"; then
       log "denylist entry present: ${pkg}"
     else
       log "warning: ${pkg} is still missing from the denylist"
     fi
-  done < "$list"
+  done
 
-  enforce="$(as_root "$MAGISK --sqlite \"SELECT value FROM settings WHERE key='denylist_enforce'\"" 2>&1 | tr -d '\r' || true)"
+  enforce="$(as_root "$MAGISK --sqlite \"SELECT value FROM settings WHERE key='denylist_enforce'\"" 2>&1 </dev/null | tr -d '\r' || true)"
   log "denylist_enforce=${enforce:-unknown} (requested ${added} entry(ies))"
   log "denylist contents: ${listed:-empty}"
 }
