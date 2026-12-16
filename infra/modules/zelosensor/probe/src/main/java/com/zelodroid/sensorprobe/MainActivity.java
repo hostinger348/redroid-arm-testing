@@ -317,17 +317,17 @@ public final class MainActivity extends Activity implements SensorEventListener 
             CameraManager cameras = (CameraManager) getSystemService(CAMERA_SERVICE);
             features.put("camera_ids", cameras == null ? -1 : cameras.getCameraIdList().length);
         } catch (Throwable error) {
-            features.put("camera_ids", -1);
+            safePut(features, "camera_ids", -1);
         }
         try {
             features.put("bluetooth_adapter", BluetoothAdapter.getDefaultAdapter() != null);
         } catch (Throwable error) {
-            features.put("bluetooth_adapter", "unknown");
+            safePut(features, "bluetooth_adapter", "unknown");
         }
         try {
             features.put("nfc_adapter", NfcAdapter.getDefaultAdapter(this) != null);
         } catch (Throwable error) {
-            features.put("nfc_adapter", "unknown");
+            safePut(features, "nfc_adapter", "unknown");
         }
         try {
             features.put("adb_enabled", Settings.Global.getInt(getContentResolver(),
@@ -335,10 +335,19 @@ public final class MainActivity extends Activity implements SensorEventListener 
             features.put("development_settings_enabled", Settings.Global.getInt(getContentResolver(),
                     Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, -1));
         } catch (Throwable error) {
-            features.put("adb_enabled", -1);
-            features.put("development_settings_enabled", -1);
+            safePut(features, "adb_enabled", -1);
+            safePut(features, "development_settings_enabled", -1);
         }
         return features;
+    }
+
+    /** put() throws JSONException; a diagnostics write must never fail the probe. */
+    private static void safePut(JSONObject target, String key, Object value) {
+        try {
+            target.put(key, value);
+        } catch (Exception ignored) {
+            // the field is skipped rather than aborting the report
+        }
     }
 
     /** Dumps the property space with one getprop call; no root required. */
