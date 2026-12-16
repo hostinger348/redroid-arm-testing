@@ -1,0 +1,68 @@
+name: Camera HAL inventory — AOSP emulator arm64
+
+# Evidence-only: downloads an AOSP emulator arm64 system image and lists every
+# camera-related file (provider service, HAL modules, VINTF entries). The goal is
+# to find a prebuilt camera provider we can port into Redroid, the way the
+# Redroid 11 sensor HAL was ported.
+
+on:
+  push:
+    paths:
+      - '.github/workflows/camera-hal-inventory.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  inventory:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
+      - name: Install the emulator system image
+        run: |
+          set -euo pipefail
+          yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          sdkmanager "system-images;android-34;google_apis;arm64-v8a" >/dev/null
+      - name: Mount the images and list camera paths
+        run: |
+          set -euo pipefail
+          IMG_DIR="${ANDROID_SDK_ROOT}/system-images/android-34/google_apis/arm64-v8a"
+          mkdir -p out
+          ls -lh "$IMG_DIR" | tee out/images.txt
+          for img in system.img system_ext.img product.img vendor.img; do
+            [ -f "$IMG_DIR/$img" ] || continue
+            mp="/mnt/$img"
+            sudo mkdir -p "$mp"
+            sudo mount -o loop,ro "$IMG_DIR/$img" "$mp" 2>/dev/null || {
+              echo "mount failed: $img" | tee -a out/mount-errors.txt
+              continue
+            }
+          done
+          find /mnt -iname '*camera*' -printf '%p\n' 2>/dev/null | sed 's|^/mnt/||' | sort > out/camera-paths.txt || true
+          {
+            echo "== camera paths =="
+            cat out/camera-paths.txt
+            echo
+            echo "== camera provider services =="
+            find /mnt -type f \( -name '*provider*camera*' -o -name 'android.hardware.camera*' \) -printf '%p %s bytes\n' 2>/dev/null | sed 's|^/mnt/||' | sort || true
+            echo
+            echo "== camera HAL modules =="
+            find /mnt -type f -path '*hw*camera*' -printf '%p %s bytes\n' 2>/dev/null | sed 's|^/mnt/||' | sort || true
+            echo
+            echo "== camera VINTF entries =="
+            grep -rl 'camera' /mnt/*/etc/vintf 2>/dev/null | sed 's|^/mnt/||' | sort || true
+          } | tee out/summary.txt
+      - name: Upload inventory
+        uses: actions/upload-artifact@v4
+        with:
+          name: camera-hal-inventory
+          path: out/
+          retention-days: 14
