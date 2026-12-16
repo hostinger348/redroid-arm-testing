@@ -546,6 +546,8 @@ if [[ "$SKIP_IDENTITY" == "0" && -n "$PROFILE" && -d "${PROFILE}/selinux-module"
 fi
 
 # Telephony feature surface; rild and com.android.phone already run in the image.
+# Pushed directly like zelodroid_selinux, because it only overlays
+# /system/etc/permissions and needs no Magisk installer.
 if [[ "$SKIP_IDENTITY" == "0" && -n "$PROFILE" && -d "${PROFILE}/telephony-module" ]]; then
   log "push telephony feature module"
   as_root "rm -rf /data/adb/modules/zelodroid_telephony" >/dev/null 2>&1 || true
