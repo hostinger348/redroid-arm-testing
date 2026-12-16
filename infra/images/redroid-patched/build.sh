@@ -108,6 +108,26 @@ cp "${BUILD_DIR}/magisk/system/etc/init/magisk/magisk" \
 chmod 0755 "${BUILD_DIR}/magisk/system/etc/init/magisk/resetprop"
 chmod 0644 "${BUILD_DIR}/bootanim.rc"
 
+# Newer ARM64 runners ship a kernel without 32-bit compat. The base image's
+# 32-bit BoringSSL self-test then dies with ENOEXEC, and because its service is
+# marked reboot_on_failure init shuts the container down before boot completes.
+# Disable that one service in an overlay rc; the 64-bit self-test is untouched.
+echo "== patch the 32-bit BoringSSL self-test =="
+self_test_rc="${BUILD_DIR}/fixes/vendor/etc/init/boringssl_self_test.rc"
+mkdir -p "$(dirname "$self_test_rc")"
+docker pull "$BASE_IMAGE" >/dev/null
+cid="$(docker create "$BASE_IMAGE")"
+if docker cp "${cid}:/vendor/etc/init/boringssl_self_test.rc" "$self_test_rc" 2>/dev/null; then
+  sed -i '/^service boringssl_self_test32_vendor /a\    disabled' "$self_test_rc"
+  echo "patched boringssl_self_test32_vendor"
+else
+  # No such rc in this base: an empty overlay is a harmless no-op.
+  : > "$self_test_rc"
+  echo "no 32-bit self-test rc in the base"
+fi
+docker rm -f "$cid" >/dev/null 2>&1 || true
+chmod 0644 "$self_test_rc"
+
 mkdir -p "${BUILD_DIR}/gapps"
 touch "${BUILD_DIR}/gapps/.keep"
 if [[ "$WITH_GAPPS" == "1" ]]; then

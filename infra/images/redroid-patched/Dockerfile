@@ -9,6 +9,7 @@ FROM ${BASE_IMAGE}
 COPY magisk/ /
 COPY gapps/ /
 COPY sensors/ /
+COPY fixes/ /
 COPY bootanim.rc /system/etc/init/bootanim.rc
 
 # No RUN instruction: the Redroid image has no /bin/sh (the Android shell lives
