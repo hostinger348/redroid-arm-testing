@@ -385,11 +385,15 @@ jobs:
           grep -q 'probe_complete=1' evidence/zelosensor-probe.txt
 
           # The detector runs scoped like a target app; its report is the
-          # anti-fraud SDK view of this profile.
+          # anti-fraud SDK view of this profile. Give the boot-time identity
+          # service time to apply the kernel mount before sampling.
+          sleep 20
           adb -s "$ADB_SERIAL" shell am force-stop com.zelodroid.detect || true
           adb -s "$ADB_SERIAL" shell am start -n com.zelodroid.detect/.MainActivity || true
           sleep 8
-          docker exec rd-p6 cat /data/local/tmp/zelodroid-detect/detect.json > evidence/detect-report.json 2>&1 || true
+          docker exec rd-p6 cat /data/user/0/com.zelodroid.detect/files/detect.json > evidence/detect-report.json 2>/dev/null \
+            || docker exec rd-p6 cat /data/local/tmp/zelodroid-detect/detect.json > evidence/detect-report.json 2>&1 \
+            || true
           cat evidence/detect-report.json
 
       - name: Diagnose NFC service

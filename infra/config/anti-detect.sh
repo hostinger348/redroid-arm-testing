@@ -66,6 +66,16 @@ if [[ " ${TARGETS[*]} " != *" ${PROBE} "* ]]; then
   TARGETS+=("$PROBE")
 fi
 
+# The detector plays the part of an ad/anti-fraud SDK, so it must be protected
+# exactly like a production target: HMA hides the tools from it and the denylist
+# lets Zygisk Assistant unmount root in its process. Its report is then the
+# "protected target" view rather than the raw device truth.
+DETECT="$(get '.anti_detect.detector')"
+[[ -n "$DETECT" ]] || DETECT=com.zelodroid.detect
+if [[ " ${TARGETS[*]} " != *" ${DETECT} "* ]]; then
+  TARGETS+=("$DETECT")
+fi
+
 TEMPLATE="zelodroid-tools"
 HMA_CONFIG_VERSION=65
 
@@ -74,7 +84,7 @@ HMA_CONFIG_VERSION=65
 # listed again and PIF's "no GMS on the denylist while enforcing" rule does not
 # apply.
 printf '0\n' > "${OUT}/shamiko-enforce.txt"
-DENYLIST=("${DEFAULT_TARGETS[@]}" "$PROBE")
+DENYLIST=("${DEFAULT_TARGETS[@]}" "$PROBE" "$DETECT")
 printf '%s\n' "${DENYLIST[@]}" > "${OUT}/shamiko-denylist.txt"
 # HMA is a modern libxposed module whose module.prop declares staticScope=true
 # with scope.list=system. Vector prunes any per-app scope row for such a module,

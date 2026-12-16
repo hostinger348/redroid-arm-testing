@@ -608,6 +608,7 @@ else
   # The probe writes its report here first; root can always read this path, while
   # the app's own files dir has gone missing mid-run before.
   as_root "mkdir -p /data/local/tmp/zelodroid-probe && chmod 0777 /data/local/tmp/zelodroid-probe" >/dev/null 2>&1 || true
+  as_root "mkdir -p /data/local/tmp/zelodroid-detect && chmod 0777 /data/local/tmp/zelodroid-detect" >/dev/null 2>&1 || true
 fi
 
 # ZeloDroid BuildHook is injected only into the scoped probe. ro.hardware cannot

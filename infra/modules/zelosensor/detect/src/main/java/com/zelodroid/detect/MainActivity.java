@@ -99,9 +99,14 @@ public final class MainActivity extends Activity {
             // ---- emulator / container -----------------------------------------
             String qemu = "";
             for (String key : QEMU_PROPS) {
-                if (!prop(props, key).isEmpty()) {
-                    qemu += (qemu.isEmpty() ? "" : ", ") + key + "=" + prop(props, key);
+                String value = prop(props, key);
+                // "0", "false" and "no" are the safe values the identity scrub
+                // writes; only a real leftover is a tell.
+                if (value.isEmpty() || "0".equals(value) || "false".equals(value)
+                        || "no".equals(value)) {
+                    continue;
                 }
+                qemu += (qemu.isEmpty() ? "" : ", ") + key + "=" + value;
             }
             flagged += add(checks, "emu.qemu_props", !qemu.isEmpty(), qemu);
             flagged += add(checks, "emu.qemu_files", anyExists(QEMU_FILES), existing(QEMU_FILES));
