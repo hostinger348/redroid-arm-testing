@@ -1,5 +1,6 @@
 package com.zelodroid.buildhook;
 
+import android.content.pm.PackageManager;
 import android.os.Build;
 import android.util.Log;
 
@@ -41,6 +42,12 @@ public final class BuildHook implements IXposedHookLoadPackage {
             "android.hardware.camera.flash",
             "android.hardware.camera.front"));
 
+    /** HMA filters the list queries; a by-name lookup still finds the tools. */
+    private static final Set<String> HIDDEN_PACKAGES = new HashSet<>(Arrays.asList(
+            "com.topjohnwu.magisk",
+            "org.lsposed.manager",
+            "com.tsng.hidemyapplist"));
+
     @Override
     public void handleLoadPackage(LoadPackageParam lpparam) {
         String hardware = prop("ro.product.hardware");
@@ -63,6 +70,7 @@ public final class BuildHook implements IXposedHookLoadPackage {
         hookFeatures(lpparam);
         hookCamera(lpparam);
         hookTelephony(lpparam);
+        hookPackageVisibility(lpparam);
         Log.i(TAG, "build fields replaced pkg=" + lpparam.packageName
                 + " hardware=" + hardware + " host=" + host + " user=" + user);
         XposedBridge.log("ZeloBuild: " + lpparam.packageName + " hardware=" + hardware);
@@ -220,6 +228,33 @@ public final class BuildHook implements IXposedHookLoadPackage {
             Log.i(TAG, "telephony hooked numeric=" + numeric + " alpha=" + alpha + " iso=" + iso);
         } catch (Throwable error) {
             Log.e(TAG, "telephony hook failed", error);
+        }
+    }
+
+    /**
+     * HMA hides the tools from list queries, but a by-name getPackageInfo still
+     * finds them. A real SDK uses the by-name call, so the scoped process sees
+     * the same NameNotFoundException the package manager would throw.
+     */
+    private void hookPackageVisibility(LoadPackageParam lpparam) {
+        try {
+            Class<?> manager = XposedHelpers.findClass(
+                    "android.app.ApplicationPackageManager", lpparam.classLoader);
+            XC_MethodHook hook = new XC_MethodHook() {
+                @Override
+                protected void beforeHookedMethod(MethodHookParam param) {
+                    if (param.args.length >= 1 && param.args[0] instanceof String
+                            && HIDDEN_PACKAGES.contains((String) param.args[0])) {
+                        param.setThrowable(new PackageManager.NameNotFoundException(
+                                (String) param.args[0]));
+                    }
+                }
+            };
+            XposedBridge.hookAllMethods(manager, "getPackageInfo", hook);
+            XposedBridge.hookAllMethods(manager, "getApplicationInfo", hook);
+            Log.i(TAG, "package visibility hooked");
+        } catch (Throwable error) {
+            Log.e(TAG, "package visibility hook failed", error);
         }
     }
 

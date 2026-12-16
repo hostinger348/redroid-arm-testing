@@ -117,6 +117,19 @@ public final class MainActivity extends Activity {
 
             String kernel = readTextFile("/proc/version");
             String kernelHit = tokenHit(kernel.toLowerCase(Locale.US), KERNEL_TOKENS);
+            // The identity service binds the fake kernel after boot_completed;
+            // retry briefly so a detector launched early samples the final state
+            // instead of racing the mount.
+            for (int tries = 0; tries < 3 && !kernelHit.isEmpty(); tries++) {
+                try {
+                    Thread.sleep(5000);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    break;
+                }
+                kernel = readTextFile("/proc/version");
+                kernelHit = tokenHit(kernel.toLowerCase(Locale.US), KERNEL_TOKENS);
+            }
             flagged += add(checks, "emu.kernel", !kernelHit.isEmpty(), kernelHit);
 
             flagged += add(checks, "emu.build_hardware",

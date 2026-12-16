@@ -13,6 +13,7 @@ public abstract class XC_MethodHook {
         public Object thisObject;
 
         private Object result;
+        private Throwable throwable;
 
         public Object getResult() {
             return result;
@@ -20,6 +21,18 @@ public abstract class XC_MethodHook {
 
         public void setResult(Object result) {
             this.result = result;
+        }
+
+        public Throwable getThrowable() {
+            return throwable;
+        }
+
+        public void setThrowable(Throwable throwable) {
+            this.throwable = throwable;
+        }
+
+        public boolean hasThrowable() {
+            return throwable != null;
         }
     }
 
