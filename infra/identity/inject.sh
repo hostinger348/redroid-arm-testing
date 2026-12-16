@@ -329,10 +329,9 @@ cat > "${MODULE_DIR}/service.sh" <<EOF
 
   settings put secure android_id ${ANDROID_ID} >/dev/null 2>&1 || true
   settings put secure bluetooth_address ${BT_ADDRESS} >/dev/null 2>&1 || true
-  # A production device leaves USB debugging off. adbd itself is driven by init
-  # and keeps serving the CI harness over TCP; this only clears the setting an
-  # SDK reads, so the profile stops advertising a developer build.
-  settings put global adb_enabled 0 >/dev/null 2>&1 || true
+  # Do NOT clear Settings.Global.ADB_ENABLED here: Redroid takes adbd offline
+  # when it is 0 ("adb: device offline"), which breaks the CI harness. The
+  # debug.adb tell stays a documented harness constraint instead.
 
   # The image ships NfcNci but never starts it, so INfcAdapter is missing and
   # NfcAdapter stays null. Poke the app's boot receiver with the stopped-package
