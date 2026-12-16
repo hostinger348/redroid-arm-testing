@@ -438,7 +438,29 @@ echo Enforcing
 EOF
 chmod 0755 "${SELINUX_DIR}"/post-fs-data.sh "${SELINUX_DIR}"/service.sh "${SELINUX_DIR}"/system/bin/getenforce
 
+# Isolated telephony feature surface. rild and com.android.phone already run in
+# the image; only the feature declaration PackageManager parses at boot is
+# missing, so this module adds it without touching the system partition.
+TELEPHONY_DIR="${STAGE}/telephony-module"
+mkdir -p "${TELEPHONY_DIR}/system/etc/permissions"
+cat > "${TELEPHONY_DIR}/module.prop" <<'EOF'
+id=zelodroid_telephony
+name=ZeloDroid Telephony Surface
+version=1.0
+versionCode=1
+author=ZeloDroid
+description=Declares the telephony feature set the image's rild already backs.
+EOF
+cat > "${TELEPHONY_DIR}/system/etc/permissions/android.hardware.telephony.xml" <<'EOF'
+<?xml version="1.0" encoding="utf-8"?>
+<permissions>
+    <feature name="android.hardware.telephony" />
+    <feature name="android.hardware.telephony.gsm" />
+</permissions>
+EOF
+
 echo "identity module : ${MODULE_DIR}"
 echo "selinux module  : ${SELINUX_DIR}"
+echo "telephony module: ${TELEPHONY_DIR}"
 echo "staged configs  : ${STAGE}"
 echo "boot the profile once, then run modules/install.sh --profile ${STAGE} and reboot"

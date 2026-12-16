@@ -4,6 +4,9 @@ import android.os.Build;
 import android.util.Log;
 
 import java.lang.reflect.Method;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.Set;
 
 import de.robv.android.xposed.IXposedHookLoadPackage;
 import de.robv.android.xposed.XC_MethodHook;
@@ -30,6 +33,14 @@ public final class BuildHook implements IXposedHookLoadPackage {
     private static final String DEFAULT_HOST = "abfarm-release";
     private static final String DEFAULT_USER = "android-build";
 
+    /** Camera features a Pixel 7 declares; the container ships cameraserver only. */
+    private static final Set<String> CAMERA_FEATURES = new HashSet<>(Arrays.asList(
+            "android.hardware.camera",
+            "android.hardware.camera.any",
+            "android.hardware.camera.autofocus",
+            "android.hardware.camera.flash",
+            "android.hardware.camera.front"));
+
     @Override
     public void handleLoadPackage(LoadPackageParam lpparam) {
         String hardware = prop("ro.product.hardware");
@@ -49,6 +60,8 @@ public final class BuildHook implements IXposedHookLoadPackage {
         setField("HOST", host);
         setField("USER", user);
         hookSystemProperties(hardware);
+        hookFeatures(lpparam);
+        hookCamera(lpparam);
         Log.i(TAG, "build fields replaced pkg=" + lpparam.packageName
                 + " hardware=" + hardware + " host=" + host + " user=" + user);
         XposedBridge.log("ZeloBuild: " + lpparam.packageName + " hardware=" + hardware);
@@ -93,6 +106,59 @@ public final class BuildHook implements IXposedHookLoadPackage {
         } catch (Throwable error) {
             Log.w(TAG, "property read failed: " + key);
             return "";
+        }
+    }
+
+    /**
+     * The image has cameraserver but no camera provider, so the feature flags and
+     * the id list are answered here for the scoped app. A real capture still needs
+     * a camera HAL; like GeeLark, that is a virtual-camera feature, not a flag.
+     */
+    private void hookCamera(LoadPackageParam lpparam) {
+        try {
+            Class<?> manager = XposedHelpers.findClass(
+                    "android.hardware.camera2.CameraManager", lpparam.classLoader);
+            XposedBridge.hookAllMethods(manager, "getCameraIdList", new XC_MethodHook() {
+                @Override
+                protected void afterHookedMethod(MethodHookParam param) {
+                    param.setResult(new String[]{"0", "1"});
+                }
+            });
+            Log.i(TAG, "CameraManager.getCameraIdList hooked");
+        } catch (Throwable error) {
+            Log.e(TAG, "camera2 hook failed", error);
+        }
+        try {
+            Class<?> legacy = XposedHelpers.findClass(
+                    "android.hardware.Camera", lpparam.classLoader);
+            XposedBridge.hookAllMethods(legacy, "getNumberOfCameras", new XC_MethodHook() {
+                @Override
+                protected void afterHookedMethod(MethodHookParam param) {
+                    param.setResult(2);
+                }
+            });
+        } catch (Throwable error) {
+            Log.e(TAG, "legacy camera hook failed", error);
+        }
+    }
+
+    /** Only the camera feature flags are faked; NFC needs a real HAL. */
+    private void hookFeatures(LoadPackageParam lpparam) {
+        try {
+            Class<?> manager = XposedHelpers.findClass(
+                    "android.app.ApplicationPackageManager", lpparam.classLoader);
+            XposedBridge.hookAllMethods(manager, "hasSystemFeature", new XC_MethodHook() {
+                @Override
+                protected void afterHookedMethod(MethodHookParam param) {
+                    if (param.args.length >= 1 && param.args[0] instanceof String
+                            && CAMERA_FEATURES.contains((String) param.args[0])) {
+                        param.setResult(true);
+                    }
+                }
+            });
+            Log.i(TAG, "camera features hooked");
+        } catch (Throwable error) {
+            Log.e(TAG, "feature hook failed", error);
         }
     }
 }

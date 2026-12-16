@@ -11,6 +11,7 @@ import android.hardware.camera2.CameraManager;
 import android.nfc.NfcAdapter;
 import android.os.Bundle;
 import android.provider.Settings;
+import android.telephony.TelephonyManager;
 import android.util.Log;
 import android.widget.TextView;
 
@@ -328,6 +329,19 @@ public final class MainActivity extends Activity implements SensorEventListener 
             features.put("nfc_adapter", NfcAdapter.getDefaultAdapter(this) != null);
         } catch (Throwable error) {
             safePut(features, "nfc_adapter", "unknown");
+        }
+        try {
+            TelephonyManager telephony = (TelephonyManager) getSystemService(TELEPHONY_SERVICE);
+            if (telephony != null) {
+                features.put("sim_state", telephony.getSimState());
+                features.put("phone_type", telephony.getPhoneType());
+                features.put("sim_operator", nullToEmpty(telephony.getSimOperator()));
+                features.put("network_operator", nullToEmpty(telephony.getNetworkOperator()));
+                features.put("sim_operator_name", nullToEmpty(telephony.getSimOperatorName()));
+            }
+        } catch (Throwable error) {
+            safePut(features, "sim_state", -1);
+            safePut(features, "phone_type", -1);
         }
         try {
             features.put("adb_enabled", Settings.Global.getInt(getContentResolver(),

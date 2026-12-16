@@ -545,6 +545,18 @@ if [[ "$SKIP_IDENTITY" == "0" && -n "$PROFILE" && -d "${PROFILE}/selinux-module"
   as_root "chmod 0644 /data/adb/modules/zelodroid_selinux/module.prop" >/dev/null 2>&1 || true
 fi
 
+# Telephony feature surface; rild and com.android.phone already run in the image.
+if [[ "$SKIP_IDENTITY" == "0" && -n "$PROFILE" && -d "${PROFILE}/telephony-module" ]]; then
+  log "push telephony feature module"
+  as_root "rm -rf /data/adb/modules/zelodroid_telephony" >/dev/null 2>&1 || true
+  as_root "mkdir -p /data/adb/modules/zelodroid_telephony/system/etc/permissions" >/dev/null
+  "${ADB[@]}" push "${PROFILE}/telephony-module/module.prop" \
+    /data/adb/modules/zelodroid_telephony/module.prop >/dev/null
+  "${ADB[@]}" push "${PROFILE}/telephony-module/system/etc/permissions/android.hardware.telephony.xml" \
+    /data/adb/modules/zelodroid_telephony/system/etc/permissions/android.hardware.telephony.xml >/dev/null
+  as_root "chmod 0644 /data/adb/modules/zelodroid_telephony/module.prop /data/adb/modules/zelodroid_telephony/system/etc/permissions/android.hardware.telephony.xml" >/dev/null 2>&1 || true
+fi
+
 # Hide My Applist is an LSPosed APK, not a Magisk module.
 VECTOR_PAIRS=()
 HMA="$(find "$CACHE" -maxdepth 1 -type f -name 'hide-my-applist-*.apk' | head -n1 || true)"

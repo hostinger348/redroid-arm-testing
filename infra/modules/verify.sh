@@ -476,20 +476,47 @@ if [[ -n "$POLICY_DIR" && -f "${POLICY_DIR}/policy-probe.txt" ]]; then
       fi
 
       features="$(printf '%s' "$report" | jq -c '.data.markers.features // {}' 2>/dev/null || echo '{}')"
-      feats_ok="$(printf '%s' "$features" | jq -r '
-        [ (.camera_feature == true),
-          ((.camera_ids | type) == "number" and .camera_ids > 0),
-          (.wifi_feature == true),
-          (.bluetooth_feature == true),
-          (.bluetooth_adapter == true),
-          (.nfc_feature == true),
-          (.nfc_adapter == true) ] | all' 2>/dev/null || echo false)"
-      if [[ "$feats_ok" == "true" ]]; then
-        record "marker:hardware_surface" true "camera+wifi+bt+nfc" "all reported present"
+
+      camera_flag="$(printf '%s' "$features" | jq -r '.camera_feature // false' 2>/dev/null || echo false)"
+      camera_ids="$(printf '%s' "$features" | jq -r '.camera_ids // 0' 2>/dev/null || echo 0)"
+      camera_ok="$(printf '%s' "$features" | jq -r '(.camera_feature == true) and ((.camera_ids | type) == "number") and (.camera_ids > 0)' 2>/dev/null || echo false)"
+      if [[ "$camera_ok" == "true" ]]; then
+        record "marker:camera" true "feature + >0 ids" "camera=${camera_flag}, ids=${camera_ids}"
       else
-        record "marker:hardware_surface" false "camera+wifi+bt+nfc" \
-          "camera=$(printf '%s' "$features" | jq -r '.camera_feature // "?"' 2>/dev/null)/ids=$(printf '%s' "$features" | jq -r '.camera_ids // "?"' 2>/dev/null), wifi=$(printf '%s' "$features" | jq -r '.wifi_feature // "?"' 2>/dev/null), bt=$(printf '%s' "$features" | jq -r '.bluetooth_feature // "?"' 2>/dev/null)/$(printf '%s' "$features" | jq -r '.bluetooth_adapter // "?"' 2>/dev/null), nfc=$(printf '%s' "$features" | jq -r '.nfc_feature // "?"' 2>/dev/null)/$(printf '%s' "$features" | jq -r '.nfc_adapter // "?"' 2>/dev/null)" \
-          1 "needs a mock camera/wifi/bt/nfc HAL, tracked as the next isolation step"
+        record "marker:camera" false "feature + >0 ids" "camera=${camera_flag}, ids=${camera_ids}" 1 "cameraserver has no provider; the hook fakes the feature and id list only"
+      fi
+
+      telephony_flag="$(printf '%s' "$features" | jq -r '.telephony_feature // false' 2>/dev/null || echo false)"
+      if [[ "$telephony_flag" == "true" ]]; then
+        record "marker:telephony" true "feature present" "telephony_feature=true"
+      else
+        record "marker:telephony" false "feature present" "telephony_feature=false" 1 "the zelodroid_telephony feature XML did not load"
+      fi
+
+      sim_state="$(printf '%s' "$features" | jq -r '.sim_state // -1' 2>/dev/null || echo -1)"
+      sim_operator="$(printf '%s' "$features" | jq -r '.sim_operator // ""' 2>/dev/null || echo "")"
+      if [[ "$sim_state" == "5" ]]; then
+        record "marker:sim_state" true "READY(5)" "sim_state=5, operator=${sim_operator:-unknown}"
+      else
+        record "marker:sim_state" false "READY(5)" "sim_state=${sim_state}, operator=${sim_operator:-unknown}" 1 "rild runs but reports no READY SIM; a mock modem is the remaining telephony step"
+      fi
+
+      wireless_ok="$(printf '%s' "$features" | jq -r '(.wifi_feature == true) and (.bluetooth_feature == true) and (.bluetooth_adapter == true)' 2>/dev/null || echo false)"
+      if [[ "$wireless_ok" == "true" ]]; then
+        record "marker:wireless" true "wifi+bt" "wifi and bluetooth reported present"
+      else
+        record "marker:wireless" false "wifi+bt" \
+          "wifi=$(printf '%s' "$features" | jq -r '.wifi_feature // false' 2>/dev/null), bt=$(printf '%s' "$features" | jq -r '.bluetooth_feature // false' 2>/dev/null)/$(printf '%s' "$features" | jq -r '.bluetooth_adapter // false' 2>/dev/null)" \
+          1 "the wireless stack is reported by the image itself"
+      fi
+
+      nfc_ok="$(printf '%s' "$features" | jq -r '(.nfc_feature == true) and (.nfc_adapter == true)' 2>/dev/null || echo false)"
+      if [[ "$nfc_ok" == "true" ]]; then
+        record "marker:nfc" true "feature + adapter" "NFC reported present"
+      else
+        record "marker:nfc" false "feature + adapter" \
+          "feature=$(printf '%s' "$features" | jq -r '.nfc_feature // false' 2>/dev/null), adapter=$(printf '%s' "$features" | jq -r '.nfc_adapter // false' 2>/dev/null)" \
+          1 "no NFC service in the image; a native NFC HAL is required (GeeLark does not fake NFC either)"
       fi
 
       hardening="debuggable=$(printf '%s' "$marker_props" | jq -r '."ro.debuggable" // "?"' 2>/dev/null), secure=$(printf '%s' "$marker_props" | jq -r '."ro.secure" // "?"' 2>/dev/null), adb_tcp=$(printf '%s' "$marker_props" | jq -r '."service.adb.tcp.port" // "?"' 2>/dev/null), zygote=$(printf '%s' "$marker_props" | jq -r '."ro.zygote" // "?"' 2>/dev/null)"
