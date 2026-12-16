@@ -36,7 +36,7 @@ jobs:
           gradle-version: '8.9'
       - name: Build ZeloSensor module and probe
         working-directory: infra/modules/zelosensor
-        run: gradle :module:assembleDebug :probe:assembleDebug :buildhook:assembleDebug --no-daemon --stacktrace
+        run: gradle :module:assembleDebug :probe:assembleDebug :buildhook:assembleDebug :detect:assembleDebug --no-daemon --stacktrace
       - uses: actions/upload-artifact@v4
         with:
           name: zelosensor-apks
@@ -44,6 +44,7 @@ jobs:
             infra/modules/zelosensor/module/build/outputs/apk/debug/*.apk
             infra/modules/zelosensor/probe/build/outputs/apk/debug/*.apk
             infra/modules/zelosensor/buildhook/build/outputs/apk/debug/*.apk
+            infra/modules/zelosensor/detect/build/outputs/apk/debug/*.apk
           retention-days: 14
 
   sensorhal:
@@ -256,11 +257,13 @@ jobs:
           MODULE_APK="$(find /tmp/zelosensor-apks -name 'module-debug.apk' | head -n1)"
           PROBE_APK="$(find /tmp/zelosensor-apks -name 'probe-debug.apk' | head -n1)"
           BUILD_APK="$(find /tmp/zelosensor-apks -name 'buildhook-debug.apk' | head -n1)"
-          [ -n "$MODULE_APK" ] && [ -n "$PROBE_APK" ] && [ -n "$BUILD_APK" ]
+          DETECT_APK="$(find /tmp/zelosensor-apks -name 'detect-debug.apk' | head -n1)"
+          [ -n "$MODULE_APK" ] && [ -n "$PROBE_APK" ] && [ -n "$BUILD_APK" ] && [ -n "$DETECT_APK" ]
           cp "$MODULE_APK" infra/modules/cache/zelosensor-module.apk
           cp "$PROBE_APK" infra/modules/cache/zelosensor-probe.apk
           cp "$BUILD_APK" infra/modules/cache/buildhook-module.apk
-          ls -lh infra/modules/cache/zelosensor-*.apk infra/modules/cache/buildhook-*.apk
+          cp "$DETECT_APK" infra/modules/cache/detect-app.apk
+          ls -lh infra/modules/cache/*.apk
 
       - name: Install module stack and reboot
         run: |
@@ -380,6 +383,14 @@ jobs:
           cat evidence/probe-visibility.json 2>/dev/null || true
           grep -q 'sensor_count=' evidence/zelosensor-probe.txt
           grep -q 'probe_complete=1' evidence/zelosensor-probe.txt
+
+          # The detector runs scoped like a target app; its report is the
+          # anti-fraud SDK view of this profile.
+          adb -s "$ADB_SERIAL" shell am force-stop com.zelodroid.detect || true
+          adb -s "$ADB_SERIAL" shell am start -n com.zelodroid.detect/.MainActivity || true
+          sleep 8
+          docker exec rd-p6 cat /data/local/tmp/zelodroid-detect/detect.json > evidence/detect-report.json 2>&1 || true
+          cat evidence/detect-report.json
 
       - name: Diagnose NFC service
         if: always()

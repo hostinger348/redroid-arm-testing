@@ -18,4 +18,5 @@ rootProject.name = "zelosensor"
 include(":module")
 include(":probe")
 include(":buildhook")
+include(":detect")
 include(":xposed-stub")

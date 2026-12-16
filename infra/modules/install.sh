@@ -620,6 +620,15 @@ if [[ -n "$BUILDHOOK_APK" ]]; then
   VECTOR_PAIRS+=("com.zelodroid.buildhook:com.zelodroid.sensorprobe")
 fi
 
+# The detector plays the role of an ad/anti-fraud SDK. It runs scoped like a
+# target app, so what it reports is what such an SDK would see in this profile.
+DETECT_APK="$(find "$CACHE" -maxdepth 1 -type f -name 'detect-*.apk' | head -n1 || true)"
+if [[ -n "$DETECT_APK" ]]; then
+  log "install $(basename "$DETECT_APK")"
+  "${ADB[@]}" install -r -g "$DETECT_APK" >/dev/null
+  VECTOR_PAIRS+=("com.zelodroid.buildhook:com.zelodroid.detect")
+fi
+
 VECTOR_ZIP="$(find "$CACHE" -maxdepth 1 -type f -name 'lsposed-*.zip' | head -n1 || true)"
 if [[ -n "$VECTOR_ZIP" ]]; then
   log "install Vector manager"
