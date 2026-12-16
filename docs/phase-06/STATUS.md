@@ -1,17 +1,19 @@
 # Phase 6 — completion status (2026-12-16)
 
-Snapshot: last green run `49793939486`, commit `bedf9b8`, verification
+Snapshot: last green run `49796881792`, commit `fbcb6cf`, verification
 `61 checks / 57 passed / 0 hard failures / 4 optional`. GPU renderer, six native
-sensors, the SELinux status layer, **package hiding** and the **emulator/VM
-marker audit** are verified: the in-process probe can no longer see
-`com.topjohnwu.magisk`, `org.lsposed.manager` or `com.tsng.hidemyapplist`, and no
-qemu/native-bridge property, emulator file or CPUinfo token is left.
+sensors, the SELinux status layer, **package hiding**, the **emulator/VM marker
+audit** and the **per-app build identity** are verified: the in-process probe can
+no longer see `com.topjohnwu.magisk`, `org.lsposed.manager` or
+`com.tsng.hidemyapplist`, no qemu/native-bridge property, emulator file or
+CPUinfo token is left, and the probe reads `Build.HARDWARE=tensor`,
+`HOST=abfarm-release`, `USER=android-build` instead of the container values.
 
 The four remaining optional gaps are `shamiko:status` (Zygisk-Next skips
 Shamiko, so its status file never appears), `layer7:step_counter`
 (owner-accepted, the mock HAL has no step counter), `marker:hardware_surface`
-(no camera, NFC or telephony HAL) and `marker:build_identity`
-(`Build.HARDWARE` still reads `redroid`).
+(no camera, NFC or telephony HAL) and `marker:kernel` (the shared host kernel
+still reports `azure` / `ubuntu`).
 
 ## Executive summary
 
@@ -88,42 +90,51 @@ is missing, so 100% is not claimed.**
 - `config/profile-schema.json`, `control-plane/internal/profile/identity.go`,
   `cmd/profile-validate`, `cmd/profile-template`; tests pass.
 - `infra/profiles/pixel7-a14` and `pixel6a-a12` — validated profiles.
-- `infra/modules/zelosensor` — in-house Java sensor sandbox + probe. Both
-  libxposed API-102 and classic Xposed entries are packaged; Vector does not
-  instantiate either, so it is frozen and inactive.
+- `infra/modules/zelosensor` — in-house Java sensor sandbox + probe. Vector now
+  loads the entry (the scope row exists) but the module constructor fails
+  because `Looper.getMainLooper()` is null at module-init time
+  (`SensorEngine.java:33`), so it stays inactive; the native HAL supplies the
+  sensors.
+- `infra/modules/zelosensor/buildhook` — `com.zelodroid.buildhook`, a small
+  LSPosed module scoped to the probe that replaces `Build.HARDWARE`/`HOST`/`USER`
+  and `SystemProperties.get("ro.hardware")` inside that process only.
 - `infra/modules/zelosensor` classic conversion, Vector manager install, DB
   seed via adb, module-side logging.
 - `qa-evidence/phase6-arm64-verification.json`, Phase 6 docs and two workflows.
 
-## Emulator / VM marker audit (run `49793939486`)
+## Emulator / VM marker audit (run `49796881792`)
 
-The probe now samples the signals a detection SDK reads from an ordinary app: 19
+The probe samples the signals a detection SDK reads from an ordinary app: 19
 emulator-relevant properties, 9 goldfish/ranchu file paths, CPUinfo and kernel
 tokens, the `Build.*` fields and the hardware feature surface. The identity
-module scrubs the qemu/native-bridge properties at post-fs-data.
+module scrubs the qemu/native-bridge properties at post-fs-data; the app-facing
+`Build` fields are replaced per process by `com.zelodroid.buildhook`.
 
 | Check | Verdict | Actual |
 |---|---|---|
-| `marker:props` (hard) | pass | qemu/native-bridge props empty; `props_count=606` |
+| `marker:props` (hard) | pass | qemu/native-bridge props empty; `props_count=608` |
 | `marker:files` | pass | no `/dev/qemu_pipe`, `/dev/goldfish_pipe`, `qemud` or goldfish libs |
 | `marker:cpuinfo` | pass | no qemu/goldfish/ranchu/"virtual cpu" token |
-| `marker:kernel` | pass | no redroid/goldfish/qemu token (the string is the runner's Ubuntu kernel) |
+| `marker:kernel` | optional fail | `azure`, `ubuntu` (the shared host kernel string) |
 | `marker:hardware_surface` | optional fail | camera `false` (0 ids), NFC `false`, telephony `false`; WiFi, Bluetooth and touchscreen `true`; interface list empty |
-| `marker:build_identity` | optional fail | only `Build.HARDWARE` mismatches: `redroid` instead of `tensor` |
+| `marker:build_identity` (hard) | pass | `Build.*` matches the profile: `hardware=tensor`, `host=abfarm-release`, `user=android-build` |
 | `marker:build_hardening` | pass | `ro.debuggable=0`, `ro.secure=1`, `ro.adb.secure=1`, `service.adb.tcp.port` empty, `ro.zygote=zygote64_32` |
 
 `ro.hardware` and `ro.board.platform` are intentionally **not** rewritten at
-runtime: init resolves HAL module variants from them, so a post-fs-data
-`resetprop` can break sensor/gralloc loading. Closing `marker:build_identity`
-needs an isolated per-app layer (or a build-time change), not a global prop.
+runtime: init resolves `hwcomposer.redroid.so` and `gralloc.redroid.so` from
+them, so a post-fs-data `resetprop` can break SurfaceFlinger. Instead the
+`com.zelodroid.buildhook` LSPosed module is scoped to the probe through a Vector
+scope row and replaces `Build.HARDWARE`/`HOST`/`USER` plus
+`SystemProperties.get("ro.hardware")` inside that process only.
 
-`Build.HOST=build1`, `Build.USER=frank` and the Ubuntu `azure` kernel string are
-also visible to an app and are recorded as the next audit targets.
+The kernel string still names the runner (`Linux version 7.0.0-1020-azure`,
+Ubuntu gcc), and `/proc/version` cannot be faked per app from Java; closing it
+needs a native per-app layer or a custom kernel.
 
 ## Verification evidence
 
-- Latest green: `49793939486` (bedf9b8) - 61 checks, 57 passed, 0 hard, 4 optional.
-- Earlier greens: `49537006651` (49b9aae), `49519723016` (a2256fe), `49500281517` (5ee9fba),
+- Latest green: `49796881792` (fbcb6cf) - 61 checks, 57 passed, 0 hard, 4 optional.
+- Earlier greens: `49793939486` (bedf9b8), `49537006651` (49b9aae), `49519723016` (a2256fe), `49500281517` (5ee9fba),
   `49498660501` (ac661bd), `49495451925` (36fb7f9),
   `49493984105`, `49492495666` (b8f7c28), `49491568206` (ad8b70a),
   `49480017605` (35deff3), `49479109875`, `49478297380` (3e38d1a),
@@ -150,7 +161,7 @@ also visible to an app and are recorded as the next audit targets.
 - Optional failures (the honest gap): `shamiko:status` (Shamiko is skipped by
   Zygisk-Next, so its status file never appears), `layer7:step_counter`
   (owner-accepted), `marker:hardware_surface` (no camera/NFC/telephony HAL) and
-  `marker:build_identity` (`Build.HARDWARE` reads `redroid`).
+  `marker:kernel` (the host kernel string still names `azure`/`ubuntu`).
 - SELinux reports `enforcing` through the isolated spoof module (`getenforce`,
   `ro.boot.selinux`, `ro.build.selinux`, `ro.boot.veritymode`) while the shared
   host kernel stays permissive.
@@ -189,6 +200,8 @@ also visible to an app and are recorded as the next audit targets.
 24. `verify.sh` looked for the staged policy files next to the repository profile instead of the stage directory, so `shamiko:denylist` and `hma:scope` silently did not run; it now takes `--stage` and defaults to the profile's directory.
 25. The first marker build failed because `NetworkInterface` lives in `java.net`, not `android.net`.
 26. `JSONObject.put` throws a checked `JSONException`, so the catch-block writes needed a non-throwing helper (`safePut`).
+27. `seed_vector_db` only wrote the literal `system` scope row, so a normal per-app module was enabled but never injected. It now writes one scope row per pair, which is what made `com.zelodroid.buildhook` load.
+28. Adding `azure`/`ubuntu` to the kernel tokens exposed the real tell: the shared host kernel string is visible to apps and cannot be rewritten from user space.
 
 ## Remaining work (priority order)
 
@@ -199,7 +212,8 @@ also visible to an app and are recorded as the next audit targets.
 | P2 | Real SELinux enforcement | Not achievable in a shared-kernel container | Detection surface is spoofed (`zelodroid_selinux`); real enforcement needs a kernel-level SELinux namespace |
 | P2 | Real Play Integrity attestation | 0.5 day after keybox | Owner `keybox.xml`/`p256.key` |
 | P2 | Camera / NFC / telephony hardware surface | 1–2 days | No mock HAL; `marker:hardware_surface` records camera `false` with 0 ids and NFC/telephony `false` |
-| P2 | `Build.HARDWARE` + `Build.HOST`/`Build.USER` isolation | 0.5–1 day | `ro.hardware` is resolved by `hw_get_module` at boot, so it needs a per-app isolated layer or a build-time change, not a global `resetprop` |
+| P2 | `Build.HARDWARE` + `Build.HOST`/`Build.USER` isolation | done | Closed by `com.zelodroid.buildhook`, scoped to the probe; `marker:build_identity` is now a hard pass |
+| P2 | Kernel string (`/proc/version`) isolation | 1–2 days | The shared host kernel reports `azure`/`ubuntu`; a per-app Java hook cannot change a file read, so this needs a native layer or a custom kernel |
 | P3 | KeyCrawler authorised source entry | 0.25 day | Needs the owner to name a provisioning channel; `infra/keycrawler/` already validates and refreshes |
 | P3 | Per-app hiding policy beyond GMS | 0.5 day | The default policy covers gms/vending/gsf; production app scopes are a profile decision |
 | P3 | Boot reliability on CI runners | intermittent (environment) | binderfs mount + `chmod 0666` is the correct recipe and booted six runs; three later runs still aborted in `servicemanager`. Retry later rather than editing the recipe; never bind binder nodes over `/dev/*` (it stops the container) |
