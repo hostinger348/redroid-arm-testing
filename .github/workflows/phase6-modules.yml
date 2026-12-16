@@ -169,11 +169,23 @@ jobs:
               echo "binderfs=unavailable"
             fi
           }
+          reset_binder_module() {
+            # A crashed attempt can leave the host binder driver with stale
+            # state; unloading/reloading is the only reset available to us. The
+            # binderfs mount pins the module, so unmount it first, and the
+            # container must already be gone.
+            sudo umount /dev/binderfs >/dev/null 2>&1 || true
+            sudo rmmod binder_linux >/dev/null 2>&1 || true
+            sudo modprobe binder_linux devices="binder,hwbinder,vndbinder" >/dev/null 2>&1 || true
+            lsmod | grep '^binder_linux' || echo "binder_linux=not-loaded"
+          }
           for boot_attempt in 1 2 3 4 5 6 7 8; do
             echo "boot attempt ${boot_attempt}"
-            refresh_binderfs
             docker rm -f rd-p6 >/dev/null 2>&1 || true
             docker volume rm -f rd-p6-data >/dev/null 2>&1 || true
+            echo "== attempt ${boot_attempt} ==" >> evidence/binder-reset.txt
+            reset_binder_module >> evidence/binder-reset.txt 2>&1
+            refresh_binderfs
             docker volume create rd-p6-data >/dev/null
             docker run -d --privileged --name rd-p6 \
               -p 127.0.0.1:5555:5555 \
@@ -210,6 +222,7 @@ jobs:
             echo "boot attempt ${boot_attempt} failed"
             docker ps -a || true
             docker logs --tail 80 rd-p6 > "evidence/boot-${boot_attempt}-docker.log" 2>&1 || true
+            { sudo dmesg --time-format=iso 2>/dev/null || dmesg 2>/dev/null || true; } | tail -40 > "evidence/boot-${boot_attempt}-host-dmesg.txt" || true
             timeout 15 docker exec rd-p6 /system/bin/sh -c 'ps -A' > "evidence/boot-${boot_attempt}-ps.txt" 2>&1 || true
             if [ "$boot_attempt" -lt 8 ]; then
               docker volume rm -f rd-p6-data >/dev/null 2>&1 || true
@@ -364,6 +377,7 @@ jobs:
           cat evidence/hal-files.txt
 
       - name: Run the ZeloSensor probe
+        if: success()
         continue-on-error: true
         run: |
           if [ "${SKIP_CHECKS:-0}" = "1" ] || [ "${SKIP_IDENTITY:-0}" = "1" ]; then
@@ -400,17 +414,23 @@ jobs:
         if: always()
         run: |
           set +e
-          docker exec rd-p6 /system/bin/sh -c \
+          # A dead boot must not hang the job on a docker exec against a gone
+          # container: skip unless the container is actually running.
+          if [ "$(docker inspect -f '{{.State.Running}}' rd-p6 2>/dev/null)" != "true" ]; then
+            echo "container not running; skipping NFC diagnosis"
+            exit 0
+          fi
+          timeout 20 docker exec rd-p6 /system/bin/sh -c \
             'pm path com.android.nfc; pm list packages -d | grep -i nfc; dumpsys package com.android.nfc | head -80; pidof com.android.nfc' \
             > evidence/nfc-state.txt 2>&1
-          docker exec rd-p6 /system/bin/sh -c \
+          timeout 20 docker exec rd-p6 /system/bin/sh -c \
             'logcat -d -b all | grep -iE "nfc" | tail -120' \
             > evidence/nfc-logcat.txt 2>&1
-          docker exec rd-p6 /system/bin/sh -c \
+          timeout 20 docker exec rd-p6 /system/bin/sh -c \
             'pm enable com.android.nfc; am broadcast -a android.intent.action.BOOT_COMPLETED -f 32 -n com.android.nfc/.NfcBootCompletedReceiver; sleep 2; pidof com.android.nfc' \
             > evidence/nfc-start.txt 2>&1
           sleep 3
-          docker exec rd-p6 /system/bin/sh -c 'pidof com.android.nfc' >> evidence/nfc-start.txt 2>&1
+          timeout 20 docker exec rd-p6 /system/bin/sh -c 'pidof com.android.nfc' >> evidence/nfc-start.txt 2>&1
           cat evidence/nfc-state.txt
           cat evidence/nfc-start.txt
           docker exec rd-p6 /system/bin/sh -c \
