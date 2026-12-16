@@ -381,6 +381,24 @@ jobs:
           grep -q 'sensor_count=' evidence/zelosensor-probe.txt
           grep -q 'probe_complete=1' evidence/zelosensor-probe.txt
 
+      - name: Diagnose NFC service
+        if: always()
+        run: |
+          set +e
+          docker exec rd-p6 /system/bin/sh -c \
+            'pm path com.android.nfc; pm list packages -d | grep -i nfc; dumpsys package com.android.nfc | head -80; pidof com.android.nfc' \
+            > evidence/nfc-state.txt 2>&1
+          docker exec rd-p6 /system/bin/sh -c \
+            'logcat -d -b all | grep -iE "nfc" | tail -120' \
+            > evidence/nfc-logcat.txt 2>&1
+          docker exec rd-p6 /system/bin/sh -c \
+            'pm enable com.android.nfc; am start-service -n com.android.nfc/.NfcService' \
+            > evidence/nfc-start.txt 2>&1
+          sleep 3
+          docker exec rd-p6 /system/bin/sh -c 'pidof com.android.nfc' >> evidence/nfc-start.txt 2>&1
+          cat evidence/nfc-state.txt
+          cat evidence/nfc-start.txt
+
       - name: Verify identity and module stack
         run: |
           if [ "${SKIP_CHECKS:-0}" = "1" ] || [ "${SKIP_IDENTITY:-0}" = "1" ]; then
