@@ -155,6 +155,13 @@ author=ZeloDroid
 description=Six-step identity injection for this profile (Fleet Addendum 10.3b).
 EOF
 
+# Kernel identity files. /proc/version is a file, so a per-app Java hook cannot
+# change it; the module binds these over the proc entries inside the container.
+cat > "${MODULE_DIR}/kernel-version" <<'EOF'
+Linux version 5.15.110-android14-11-g4b1c2d3e5f6a (android-build@abfarm-release) (Android (10087095, +pgo, +bolt, +lto, +mlgo, based on r487747c) clang version 17.0.2 (https://android.googlesource.com/toolchain/llvm-project 4c2b8a1), LLD 17.0.2) #1 SMP PREEMPT Tue Mar 12 09:14:22 UTC 2024
+EOF
+printf '5.15.110-android14-11-g4b1c2d3e5f6a\n' > "${MODULE_DIR}/kernel-release"
+
 # ---------------------------------------------------------------------------
 # Step 1/3/6 props: one resolver shared by post-fs-data and system.prop.
 # ---------------------------------------------------------------------------
@@ -257,6 +264,16 @@ emit_resetprop() {
   # post-fs-data can break sensor/gralloc loading. They stay in the probe audit
   # (marker:build_identity) until a per-app isolated layer can fake them.
 
+  # Kernel identity: /proc/version is a plain file, so a per-app hook cannot
+  # change it. Bind the module's kernel strings over the proc entries; the
+  # uname(2) syscall still reports the host release (documented limit).
+  if [ -n "\${MODPATH:-}" ] && [ -f "\${MODPATH}/kernel-version" ]; then
+    mount --bind "\${MODPATH}/kernel-version" /proc/version 2>/dev/null || true
+  fi
+  if [ -n "\${MODPATH:-}" ] && [ -f "\${MODPATH}/kernel-release" ]; then
+    mount --bind "\${MODPATH}/kernel-release" /proc/sys/kernel/osrelease 2>/dev/null || true
+  fi
+
   echo 'log -t "$LOG_TAG" "identity props applied"'
 } > "${MODULE_DIR}/post-fs-data.sh"
 chmod 0755 "${MODULE_DIR}/post-fs-data.sh"
@@ -291,6 +308,13 @@ cat > "${MODULE_DIR}/service.sh" <<EOF
     sleep 2
     waited=\$((waited + 2))
   done
+
+  # Re-apply the kernel identity mounts after boot in case the early mount
+  # namespace did not propagate to app processes.
+  if [ -n "\${MODPATH:-}" ]; then
+    [ -f "\${MODPATH}/kernel-version" ] && mount --bind "\${MODPATH}/kernel-version" /proc/version 2>/dev/null || true
+    [ -f "\${MODPATH}/kernel-release" ] && mount --bind "\${MODPATH}/kernel-release" /proc/sys/kernel/osrelease 2>/dev/null || true
+  fi
 
   wm size ${WIDTH}x${HEIGHT} >/dev/null 2>&1 || true
   wm density ${DENSITY} >/dev/null 2>&1 || true
