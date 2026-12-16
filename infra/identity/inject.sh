@@ -300,6 +300,12 @@ cat > "${MODULE_DIR}/service.sh" <<EOF
   settings put secure android_id ${ANDROID_ID} >/dev/null 2>&1 || true
   settings put secure bluetooth_address ${BT_ADDRESS} >/dev/null 2>&1 || true
 
+  # The image ships NfcNci but never starts it, so INfcAdapter is missing and
+  # NfcAdapter stays null. Poke the app's boot receiver; NFC itself remains
+  # disabled without a HAL, which mirrors a real phone with NFC switched off.
+  am broadcast -a android.intent.action.BOOT_COMPLETED \
+    -n com.android.nfc/.NfcBootCompletedReceiver >/dev/null 2>&1 || true
+
   # Step 6: battery. Best-effort; the value can be overwritten by the power HAL.
   dumpsys battery set level ${BATTERY_LEVEL} >/dev/null 2>&1 || true
   dumpsys battery set status ${BATTERY_STATUS_CODE} >/dev/null 2>&1 || true
