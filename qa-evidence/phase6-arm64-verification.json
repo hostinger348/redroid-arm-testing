@@ -2,14 +2,14 @@
     "phase":  6,
     "verified_at":  "2026-12-16",
     "workflow":  "ZeloDroid Phase 6 — Module integration (ARM64)",
-    "run_id":  49817247990,
-    "commit":  "8edaf4e",
-    "run_url":  "https://github.com/hostinger348/redroid-arm-testing/actions/runs/49817247990",
+    "run_id":  49847786999,
+    "commit":  "7eb53f6",
+    "run_url":  "https://github.com/hostinger348/redroid-arm-testing/actions/runs/49847786999",
     "summary":  {
                     "total":  65,
-                    "passed":  61,
+                    "passed":  62,
                     "failed":  0,
-                    "optional_failed":  4
+                    "optional_failed":  3
                 },
     "checks":  [
                    {
@@ -222,11 +222,11 @@
                    },
                    {
                        "name":  "marker:kernel",
-                       "ok":  false,
+                       "ok":  true,
                        "expected":  "no container tokens",
-                       "actual":  "azure, ubuntu",
-                       "optional":  1,
-                       "detail":  "the shared host kernel string cannot be changed inside the container"
+                       "actual":  "kernel string clean",
+                       "optional":  0,
+                       "detail":  ""
                    },
                    {
                        "name":  "marker:files",
@@ -528,7 +528,7 @@
                        "name":  "tricky_store:keybox",
                        "ok":  true,
                        "expected":  "present",
-                       "actual":  "-rw-r--r-- 1 root root 7513 2026-12-16 06:19 /data/adb/tricky_store/keybox.xml",
+                       "actual":  "-rw-r--r-- 1 root root 7513 2026-12-16 08:37 /data/adb/tricky_store/keybox.xml",
                        "optional":  0,
                        "detail":  ""
                    }

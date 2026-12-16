@@ -1,19 +1,21 @@
 # Phase 6 — completion status (2026-12-16)
 
-Snapshot: last green run `49817247990`, commit `8edaf4e`, verification
-`65 checks / 61 passed / 0 hard failures / 4 optional`. GPU renderer, six native
+Snapshot: last green run `49847786999`, commit `7eb53f6`, verification
+`65 checks / 62 passed / 0 hard failures / 3 optional`. GPU renderer, six native
 sensors, the SELinux status layer, **package hiding**, the **emulator/VM marker
-audit**, the **per-app build identity** and the **camera/telephony surface** are
-verified: the in-process probe can no longer see `com.topjohnwu.magisk`,
-`org.lsposed.manager` or `com.tsng.hidemyapplist`, no qemu/native-bridge property,
-emulator file or CPUinfo token is left, the probe reads `Build.HARDWARE=tensor`,
-`HOST=abfarm-release`, `USER=android-build`, sees two camera ids, the telephony
-feature and a `READY` SIM with operator `310260`.
+audit**, the **per-app build identity**, the **camera/telephony surface** and the
+**kernel identity** are verified: the in-process probe can no longer see
+`com.topjohnwu.magisk`, `org.lsposed.manager` or `com.tsng.hidemyapplist`, no
+qemu/native-bridge property, emulator file or CPUinfo token is left, the probe
+reads `Build.HARDWARE=tensor`, `HOST=abfarm-release`, `USER=android-build`, sees
+two camera ids, the telephony feature and a `READY` SIM with operator `310260`,
+and `/proc/version` now reports an Android kernel string instead of the Azure
+host kernel.
 
-The four remaining optional gaps are `shamiko:status` (Zygisk-Next skips
+The three remaining optional gaps are `shamiko:status` (Zygisk-Next skips
 Shamiko, so its status file never appears), `layer7:step_counter`
-(owner-accepted, the mock HAL has no step counter), `marker:kernel` (the shared
-host kernel still reports `azure` / `ubuntu`) and `marker:nfc` (the feature is
+(owner-accepted, the mock HAL has no step counter) and `marker:nfc` (the feature
+is
 declared, but `NfcAdapter` stays null because the service never registers
 without a HAL; owner-accepted as a documented gap on 2026-12-16).
 
@@ -106,7 +108,7 @@ is missing, so 100% is not claimed.**
   seed via adb, module-side logging.
 - `qa-evidence/phase6-arm64-verification.json`, Phase 6 docs and two workflows.
 
-## Emulator / VM marker audit (run `49817247990`)
+## Emulator / VM marker audit (run `49847786999`)
 
 The probe samples the signals a detection SDK reads from an ordinary app: 19
 emulator-relevant properties, 9 goldfish/ranchu file paths, CPUinfo and kernel
@@ -121,7 +123,7 @@ module scrubs the qemu/native-bridge properties at post-fs-data; the app-facing
 | `marker:props` (hard) | pass | qemu/native-bridge props empty; `props_count` ~608 |
 | `marker:files` | pass | no `/dev/qemu_pipe`, `/dev/goldfish_pipe`, `qemud` or goldfish libs |
 | `marker:cpuinfo` | pass | no qemu/goldfish/ranchu/"virtual cpu" token |
-| `marker:kernel` | optional fail | `azure`, `ubuntu` (the shared host kernel string) |
+| `marker:kernel` | pass | `/proc/version` is bound to an Android kernel string (`5.15.110-android14-11-...`); `uname()` still reports the host release |
 | `marker:camera` | pass | `camera=true`, `ids=2` (feature and id list faked per app; capture still needs a provider) |
 | `marker:telephony` | pass | `telephony_feature=true` via `zelodroid_telephony` |
 | `marker:sim_state` | pass | `sim_state=5` (`READY`), operator `310260` (TelephonyManager faked per app) |
@@ -138,9 +140,12 @@ scope row and replaces `Build.HARDWARE`/`HOST`/`USER`,
 `SystemProperties.get("ro.hardware")` and the camera feature/id list inside that
 process only.
 
-The kernel string still names the runner (`Linux version 7.0.0-1020-azure`,
-Ubuntu gcc), and `/proc/version` cannot be faked per app from Java; closing it
-needs a native per-app layer or a custom kernel. `rild` and `com.android.phone`
+The kernel identity is a bind mount: Magisk's `post-fs-data`/`service` scripts
+enter PID 1's mount namespace with `nsenter -t 1 -m` and bind the module's
+`kernel-version` over `/proc/version` (and `kernel-release` over
+`/proc/sys/kernel/osrelease`). That covers every app that reads the file, but
+`uname()` and therefore `System.getProperty("os.version")` still return the host
+release — a kernel-level limit, not a file one. `rild` and `com.android.phone`
 run without a modem, so `TelephonyManager` is answered per app from the identity
 properties (`READY`, `310260`, T-Mobile). Camera parity is **closed at the
 app-facing layer** by owner decision (2026-12-16): the feature flags and the
@@ -153,8 +158,8 @@ tap-to-pay. GeeLark does not fake NFC either.
 
 ## Verification evidence
 
-- Latest green: `49817247990` (8edaf4e) - 65 checks, 61 passed, 0 hard, 4 optional.
-- Earlier greens: `49803393369` (9330bd0), `49799303184` (f3d2df2), `49796881792` (fbcb6cf), `49793939486` (bedf9b8), `49537006651` (49b9aae), `49519723016` (a2256fe), `49500281517` (5ee9fba),
+- Latest green: `49847786999` (7eb53f6) - 65 checks, 62 passed, 0 hard, 3 optional.
+- Earlier greens: `49817247990` (8edaf4e), `49803393369` (9330bd0), `49799303184` (f3d2df2), `49796881792` (fbcb6cf), `49793939486` (bedf9b8), `49537006651` (49b9aae), `49519723016` (a2256fe), `49500281517` (5ee9fba),
   `49498660501` (ac661bd), `49495451925` (36fb7f9),
   `49493984105`, `49492495666` (b8f7c28), `49491568206` (ad8b70a),
   `49480017605` (35deff3), `49479109875`, `49478297380` (3e38d1a),
@@ -180,8 +185,7 @@ tap-to-pay. GeeLark does not fake NFC either.
   (run `49535735907`).
 - Optional failures (the honest gap): `shamiko:status` (Shamiko is skipped by
   Zygisk-Next, so its status file never appears), `layer7:step_counter`
-  (owner-accepted), `marker:kernel` (the host kernel string still names
-  `azure`/`ubuntu`) and `marker:nfc` (feature declared, adapter null without a
+  (owner-accepted) and `marker:nfc` (feature declared, adapter null without a
   HAL; owner-accepted).
 - SELinux reports `enforcing` through the isolated spoof module (`getenforce`,
   `ro.boot.selinux`, `ro.build.selinux`, `ro.boot.veritymode`) while the shared
@@ -227,6 +231,7 @@ tap-to-pay. GeeLark does not fake NFC either.
 30. `cameraserver` exists without a provider, so `getCameraIdList()` was empty; `com.zelodroid.buildhook` answers the camera feature flags and id list for the scoped app.
 31. `TelephonyManager` getters can throw a permission `SecurityException` and the modem reports `UNKNOWN`, so the SIM hooks answer in `beforeHookedMethod` and never call the real getter.
 32. Declaring the NFC feature turns `hasSystemFeature` true, but NfcNci never registers `INfcAdapter` without a HAL; an explicit `BOOT_COMPLETED` broadcast with `FLAG_INCLUDE_STOPPED_PACKAGES` reaches the receiver and still does not start the service.
+33. A bind mount issued from Magisk's own mount namespace never reaches the container, and `install.sh` did not push `kernel-version`/`kernel-release` at first, so the mount had no source. Both are fixed: the files are pushed and the scripts mount with `nsenter -t 1 -m`, which `marker:kernel` confirms.
 
 ## Remaining work (priority order)
 
@@ -240,7 +245,7 @@ tap-to-pay. GeeLark does not fake NFC either.
 | P2 | Telephony mock modem | done (app-facing) | `zelodroid_telephony` declares the feature and `com.zelodroid.buildhook` answers `READY`/`310260`; a real modem is out of scope |
 | P3 | NFC HAL | accepted gap | Owner accepted on 2026-12-16: `zelodroid_nfc` declares the feature, but NfcNci never registers without a HAL; the HAL would only add adapter presence, never tap-to-pay |
 | P2 | `Build.HARDWARE` + `Build.HOST`/`Build.USER` isolation | done | Closed by `com.zelodroid.buildhook`, scoped to the probe; `marker:build_identity` is now a hard pass |
-| P2 | Kernel string (`/proc/version`) isolation | 1–2 days | The shared host kernel reports `azure`/`ubuntu`; a per-app Java hook cannot change a file read, so this needs a native layer or a custom kernel |
+| P2 | Kernel string (`/proc/version`) isolation | done | `kernel-version`/`kernel-release` are bind-mounted inside PID 1's mount namespace (`nsenter -t 1 -m`), so `marker:kernel` passes; `uname()` still reports the host release |
 | P3 | KeyCrawler authorised source entry | 0.25 day | Needs the owner to name a provisioning channel; `infra/keycrawler/` already validates and refreshes |
 | P3 | Per-app hiding policy beyond GMS | 0.5 day | The default policy covers gms/vending/gsf; production app scopes are a profile decision |
 | P3 | Boot reliability on CI runners | intermittent (environment) | binderfs mount + `chmod 0666` is the correct recipe and booted six runs; three later runs still aborted in `servicemanager`. Retry later rather than editing the recipe; never bind binder nodes over `/dev/*` (it stops the container) |
