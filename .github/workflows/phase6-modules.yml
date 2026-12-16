@@ -403,7 +403,12 @@ jobs:
           sleep 20
           adb -s "$ADB_SERIAL" shell am force-stop com.zelodroid.detect || true
           adb -s "$ADB_SERIAL" shell am start -n com.zelodroid.detect/.MainActivity || true
-          sleep 8
+          # The detector writes its report after the kernel retry window, so wait
+          # for the file instead of a fixed sleep.
+          for _ in $(seq 1 15); do
+            docker exec rd-p6 test -f /data/user/0/com.zelodroid.detect/files/detect.json 2>/dev/null && break
+            sleep 2
+          done
           docker exec rd-p6 cat /data/user/0/com.zelodroid.detect/files/detect.json > evidence/detect-report.json 2>/dev/null \
             || docker exec rd-p6 cat /data/local/tmp/zelodroid-detect/detect.json > evidence/detect-report.json 2>&1 \
             || true

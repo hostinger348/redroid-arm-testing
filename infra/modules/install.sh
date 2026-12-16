@@ -629,6 +629,9 @@ if [[ -n "$DETECT_APK" ]]; then
   log "install $(basename "$DETECT_APK")"
   "${ADB[@]}" install -r -g "$DETECT_APK" >/dev/null
   VECTOR_PAIRS+=("com.zelodroid.buildhook:com.zelodroid.detect")
+  # A production install comes from Play; recording the installer package is
+  # what getInstallSourceInfo reports to an SDK.
+  as_root "pm set-installer com.zelodroid.detect com.android.vending" >/dev/null 2>&1 || true
 fi
 
 VECTOR_ZIP="$(find "$CACHE" -maxdepth 1 -type f -name 'lsposed-*.zip' | head -n1 || true)"
