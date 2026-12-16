@@ -62,6 +62,7 @@ public final class BuildHook implements IXposedHookLoadPackage {
         hookSystemProperties(hardware);
         hookFeatures(lpparam);
         hookCamera(lpparam);
+        hookTelephony(lpparam);
         Log.i(TAG, "build fields replaced pkg=" + lpparam.packageName
                 + " hardware=" + hardware + " host=" + host + " user=" + user);
         XposedBridge.log("ZeloBuild: " + lpparam.packageName + " hardware=" + hardware);
@@ -120,7 +121,7 @@ public final class BuildHook implements IXposedHookLoadPackage {
                     "android.hardware.camera2.CameraManager", lpparam.classLoader);
             XposedBridge.hookAllMethods(manager, "getCameraIdList", new XC_MethodHook() {
                 @Override
-                protected void afterHookedMethod(MethodHookParam param) {
+                protected void beforeHookedMethod(MethodHookParam param) {
                     param.setResult(new String[]{"0", "1"});
                 }
             });
@@ -133,7 +134,7 @@ public final class BuildHook implements IXposedHookLoadPackage {
                     "android.hardware.Camera", lpparam.classLoader);
             XposedBridge.hookAllMethods(legacy, "getNumberOfCameras", new XC_MethodHook() {
                 @Override
-                protected void afterHookedMethod(MethodHookParam param) {
+                protected void beforeHookedMethod(MethodHookParam param) {
                     param.setResult(2);
                 }
             });
@@ -149,7 +150,7 @@ public final class BuildHook implements IXposedHookLoadPackage {
                     "android.app.ApplicationPackageManager", lpparam.classLoader);
             XposedBridge.hookAllMethods(manager, "hasSystemFeature", new XC_MethodHook() {
                 @Override
-                protected void afterHookedMethod(MethodHookParam param) {
+                protected void beforeHookedMethod(MethodHookParam param) {
                     if (param.args.length >= 1 && param.args[0] instanceof String
                             && CAMERA_FEATURES.contains((String) param.args[0])) {
                         param.setResult(true);
@@ -160,5 +161,74 @@ public final class BuildHook implements IXposedHookLoadPackage {
         } catch (Throwable error) {
             Log.e(TAG, "feature hook failed", error);
         }
+    }
+
+    /**
+     * rild runs in the image but no modem answers, so TelephonyManager reports
+     * SIM_STATE_UNKNOWN. The identity module already publishes the carrier
+     * values as properties; this answers the scoped app with the same profile.
+     */
+    private void hookTelephony(LoadPackageParam lpparam) {
+        String numeric = prop("gsm.operator.numeric");
+        String alpha = prop("gsm.operator.alpha");
+        String iso = prop("gsm.operator.iso-country");
+        try {
+            Class<?> telephony = XposedHelpers.findClass(
+                    "android.telephony.TelephonyManager", lpparam.classLoader);
+            XposedBridge.hookAllMethods(telephony, "getSimState", new XC_MethodHook() {
+                @Override
+                protected void beforeHookedMethod(MethodHookParam param) {
+                    param.setResult(5);
+                }
+            });
+            XposedBridge.hookAllMethods(telephony, "getPhoneType", new XC_MethodHook() {
+                @Override
+                protected void beforeHookedMethod(MethodHookParam param) {
+                    param.setResult(1);
+                }
+            });
+            XposedBridge.hookAllMethods(telephony, "hasIccCard", new XC_MethodHook() {
+                @Override
+                protected void beforeHookedMethod(MethodHookParam param) {
+                    param.setResult(true);
+                }
+            });
+            XposedBridge.hookAllMethods(telephony, "isNetworkRoaming", new XC_MethodHook() {
+                @Override
+                protected void beforeHookedMethod(MethodHookParam param) {
+                    param.setResult(false);
+                }
+            });
+            XposedBridge.hookAllMethods(telephony, "getCallState", new XC_MethodHook() {
+                @Override
+                protected void beforeHookedMethod(MethodHookParam param) {
+                    param.setResult(0);
+                }
+            });
+            if (!numeric.isEmpty()) {
+                setString(telephony, "getSimOperator", numeric);
+                setString(telephony, "getNetworkOperator", numeric);
+            }
+            if (!alpha.isEmpty()) {
+                setString(telephony, "getSimOperatorName", alpha);
+                setString(telephony, "getNetworkOperatorName", alpha);
+            }
+            if (!iso.isEmpty()) {
+                setString(telephony, "getSimCountryIso", iso);
+                setString(telephony, "getNetworkCountryIso", iso);
+            }
+            Log.i(TAG, "telephony hooked numeric=" + numeric + " alpha=" + alpha + " iso=" + iso);
+        } catch (Throwable error) {
+            Log.e(TAG, "telephony hook failed", error);
+        }
+    }
+
+    private void setString(Class<?> target, String method, final String value) {
+        XposedBridge.hookAllMethods(target, method, new XC_MethodHook() {
+            @Override
+            protected void beforeHookedMethod(MethodHookParam param) {
+                param.setResult(value);
+            }
+        });
     }
 }
