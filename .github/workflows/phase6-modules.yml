@@ -401,6 +401,8 @@ jobs:
           # anti-fraud SDK view of this profile. Give the boot-time identity
           # service time to apply the kernel mount before sampling.
           sleep 20
+          # The package manager record is only reliable once the box is up.
+          adb -s "$ADB_SERIAL" shell pm set-installer --user 0 com.zelodroid.detect com.android.vending || true
           adb -s "$ADB_SERIAL" shell am force-stop com.zelodroid.detect || true
           adb -s "$ADB_SERIAL" shell am start -n com.zelodroid.detect/.MainActivity || true
           docker exec rd-p6 /system/bin/sh -c \

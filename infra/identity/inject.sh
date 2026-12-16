@@ -317,20 +317,28 @@ cat > "${MODULE_DIR}/service.sh" <<EOF
   KLOG=/data/adb/zelodroid/kernel-mount.log
   mkdir -p /data/adb/zelodroid 2>/dev/null || true
   {
-    echo "== \$(date -u +%FT%TZ) nsenter=\$(command -v nsenter 2>/dev/null || echo none)"
-    if [ -n "\${MODPATH:-}" ] && [ -f "\${MODPATH}/kernel-version" ]; then
-      if nsenter -t 1 -m -- mount --bind "\${MODPATH}/kernel-version" /proc/version 2>&1; then
+    echo "== \$(date -u +%FT%TZ) nsenter=\$(command -v nsenter 2>/dev/null || echo none) modpath=\${MODPATH:-unset}"
+    KVER=/data/adb/modules/zelodroid_identity/kernel-version
+    KREL=/data/adb/modules/zelodroid_identity/kernel-release
+    if [ -f "\$KVER" ]; then
+      if nsenter -t 1 -m -- mount --bind "\$KVER" /proc/version 2>&1; then
         echo "nsenter_bind=ok"
       else
         echo "nsenter_bind=fail"
       fi
-      if mount --bind "\${MODPATH}/kernel-version" /proc/version 2>&1; then
+      if mount --bind "\$KVER" /proc/version 2>&1; then
         echo "plain_bind=ok"
       else
         echo "plain_bind=fail"
       fi
       head -c 160 /proc/version 2>/dev/null
       echo
+    else
+      echo "kernel-version=missing"
+    fi
+    if [ -f "\$KREL" ]; then
+      nsenter -t 1 -m -- mount --bind "\$KREL" /proc/sys/kernel/osrelease 2>&1 \
+        && echo "release_bind=ok" || echo "release_bind=fail"
     fi
   } >> "\$KLOG" 2>&1
 
