@@ -630,8 +630,10 @@ if [[ -n "$DETECT_APK" ]]; then
   "${ADB[@]}" install -r -g "$DETECT_APK" >/dev/null
   VECTOR_PAIRS+=("com.zelodroid.buildhook:com.zelodroid.detect")
   # A production install comes from Play; recording the installer package is
-  # what getInstallSourceInfo reports to an SDK.
-  as_root "pm set-installer com.zelodroid.detect com.android.vending" >/dev/null 2>&1 || true
+  # what getInstallSourceInfo reports to an SDK. Log the output: a silent
+  # failure here looks exactly like the tell it is meant to remove.
+  installer_out="$(as_root "pm set-installer --user 0 com.zelodroid.detect com.android.vending" 2>&1 </dev/null || true)"
+  log "detector installer: ${installer_out:-no output}"
 fi
 
 VECTOR_ZIP="$(find "$CACHE" -maxdepth 1 -type f -name 'lsposed-*.zip' | head -n1 || true)"

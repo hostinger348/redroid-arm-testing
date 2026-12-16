@@ -312,15 +312,27 @@ cat > "${MODULE_DIR}/service.sh" <<EOF
   done
 
   # Re-apply the kernel identity mounts after boot in case the early mount
-  # namespace did not propagate to app processes.
-  if [ -n "\${MODPATH:-}" ]; then
-    [ -f "\${MODPATH}/kernel-version" ] && { \
-      nsenter -t 1 -m -- mount --bind "\${MODPATH}/kernel-version" /proc/version 2>/dev/null \
-        || mount --bind "\${MODPATH}/kernel-version" /proc/version 2>/dev/null || true; }
-    [ -f "\${MODPATH}/kernel-release" ] && { \
-      nsenter -t 1 -m -- mount --bind "\${MODPATH}/kernel-release" /proc/sys/kernel/osrelease 2>/dev/null \
-        || mount --bind "\${MODPATH}/kernel-release" /proc/sys/kernel/osrelease 2>/dev/null || true; }
-  fi
+  # namespace did not propagate to app processes. Every attempt is logged so a
+  # silent failure cannot pass for a fix.
+  KLOG=/data/adb/zelodroid/kernel-mount.log
+  mkdir -p /data/adb/zelodroid 2>/dev/null || true
+  {
+    echo "== \$(date -u +%FT%TZ) nsenter=\$(command -v nsenter 2>/dev/null || echo none)"
+    if [ -n "\${MODPATH:-}" ] && [ -f "\${MODPATH}/kernel-version" ]; then
+      if nsenter -t 1 -m -- mount --bind "\${MODPATH}/kernel-version" /proc/version 2>&1; then
+        echo "nsenter_bind=ok"
+      else
+        echo "nsenter_bind=fail"
+      fi
+      if mount --bind "\${MODPATH}/kernel-version" /proc/version 2>&1; then
+        echo "plain_bind=ok"
+      else
+        echo "plain_bind=fail"
+      fi
+      head -c 160 /proc/version 2>/dev/null
+      echo
+    fi
+  } >> "\$KLOG" 2>&1
 
   wm size ${WIDTH}x${HEIGHT} >/dev/null 2>&1 || true
   wm density ${DENSITY} >/dev/null 2>&1 || true

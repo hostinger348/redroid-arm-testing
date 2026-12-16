@@ -403,6 +403,10 @@ jobs:
           sleep 20
           adb -s "$ADB_SERIAL" shell am force-stop com.zelodroid.detect || true
           adb -s "$ADB_SERIAL" shell am start -n com.zelodroid.detect/.MainActivity || true
+          docker exec rd-p6 /system/bin/sh -c \
+            'dumpsys package com.zelodroid.detect | grep -iE "installer|installSource" | head -5' \
+            > evidence/detect-installer.txt 2>&1 || true
+          cat evidence/detect-installer.txt
           # The detector writes its report after the kernel retry window, so wait
           # for the file instead of a fixed sleep.
           for _ in $(seq 1 15); do
@@ -437,8 +441,10 @@ jobs:
           timeout 20 docker exec rd-p6 /system/bin/sh -c 'pidof com.android.nfc' >> evidence/nfc-start.txt 2>&1
           cat evidence/nfc-state.txt
           cat evidence/nfc-start.txt
+          # Read-only: the module's own mount must show here. Never bind the
+          # files from this step, or the check would measure the harness.
           docker exec rd-p6 /system/bin/sh -c \
-            'echo before; cat /proc/version; echo ---; mount --bind /data/adb/modules/zelodroid_identity/kernel-version /proc/version 2>&1 || true; mount --bind /data/adb/modules/zelodroid_identity/kernel-release /proc/sys/kernel/osrelease 2>&1 || true; echo after; cat /proc/version; echo ---; mount | grep -E "proc/version|osrelease" || true; echo ---; ls -l /data/adb/modules/zelodroid_identity 2>/dev/null | head' \
+            'cat /proc/version; echo ---; mount | grep -E "proc/version|osrelease" || true; echo ---; cat /data/adb/zelodroid/kernel-mount.log 2>/dev/null | tail -20; echo ---; ls -l /data/adb/modules/zelodroid_identity 2>/dev/null | head' \
             > evidence/kernel-mount.txt 2>&1
           cat evidence/kernel-mount.txt
 
