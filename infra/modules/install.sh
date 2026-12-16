@@ -627,7 +627,9 @@ fi
 DETECT_APK="$(find "$CACHE" -maxdepth 1 -type f -name 'detect-*.apk' | head -n1 || true)"
 if [[ -n "$DETECT_APK" ]]; then
   log "install $(basename "$DETECT_APK")"
-  "${ADB[@]}" install -r -g "$DETECT_APK" >/dev/null
+  # -i records the installer at install time; pm set-installer is a no-op on
+  # Android 14, and getInstallSourceInfo reads this session's installer.
+  "${ADB[@]}" install -r -g -i com.android.vending "$DETECT_APK" >/dev/null
   VECTOR_PAIRS+=("com.zelodroid.buildhook:com.zelodroid.detect")
   # A production install comes from Play; recording the installer package is
   # what getInstallSourceInfo reports to an SDK. Log the output: a silent
