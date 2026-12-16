@@ -169,23 +169,11 @@ jobs:
               echo "binderfs=unavailable"
             fi
           }
-          reset_binder_module() {
-            # A crashed attempt can leave the host binder driver with stale
-            # state; unloading/reloading is the only reset available to us. The
-            # binderfs mount pins the module, so unmount it first, and the
-            # container must already be gone.
-            sudo umount /dev/binderfs >/dev/null 2>&1 || true
-            sudo rmmod binder_linux >/dev/null 2>&1 || true
-            sudo modprobe binder_linux devices="binder,hwbinder,vndbinder" >/dev/null 2>&1 || true
-            lsmod | grep '^binder_linux' || echo "binder_linux=not-loaded"
-          }
           for boot_attempt in 1 2 3 4 5 6 7 8; do
             echo "boot attempt ${boot_attempt}"
+            refresh_binderfs
             docker rm -f rd-p6 >/dev/null 2>&1 || true
             docker volume rm -f rd-p6-data >/dev/null 2>&1 || true
-            echo "== attempt ${boot_attempt} ==" >> evidence/binder-reset.txt
-            reset_binder_module >> evidence/binder-reset.txt 2>&1
-            refresh_binderfs
             docker volume create rd-p6-data >/dev/null
             docker run -d --privileged --name rd-p6 \
               -p 127.0.0.1:5555:5555 \
@@ -223,6 +211,8 @@ jobs:
             docker ps -a || true
             docker logs --tail 80 rd-p6 > "evidence/boot-${boot_attempt}-docker.log" 2>&1 || true
             { sudo dmesg --time-format=iso 2>/dev/null || dmesg 2>/dev/null || true; } | tail -40 > "evidence/boot-${boot_attempt}-host-dmesg.txt" || true
+            { sudo dmesg --time-format=iso 2>/dev/null || dmesg 2>/dev/null || true; } | grep -iE 'abort|binder|servicemanager|hwservicemanager|vold' | tail -60 > "evidence/boot-${boot_attempt}-abort.txt" || true
+            timeout 20 docker exec rd-p6 /system/bin/sh -c 'ls -la /dev/binderfs /dev/binder* 2>&1; echo ---; ls -la /dev | head -30' > "evidence/boot-${boot_attempt}-binder.txt" 2>&1 || true
             timeout 15 docker exec rd-p6 /system/bin/sh -c 'ps -A' > "evidence/boot-${boot_attempt}-ps.txt" 2>&1 || true
             if [ "$boot_attempt" -lt 8 ]; then
               docker volume rm -f rd-p6-data >/dev/null 2>&1 || true
