@@ -1,6 +1,6 @@
 # Phase 6 — completion status (2026-12-16)
 
-Snapshot: last green run `49803393369`, commit `9330bd0`, verification
+Snapshot: last green run `49817247990`, commit `8edaf4e`, verification
 `65 checks / 61 passed / 0 hard failures / 4 optional`. GPU renderer, six native
 sensors, the SELinux status layer, **package hiding**, the **emulator/VM marker
 audit**, the **per-app build identity** and the **camera/telephony surface** are
@@ -13,8 +13,9 @@ feature and a `READY` SIM with operator `310260`.
 The four remaining optional gaps are `shamiko:status` (Zygisk-Next skips
 Shamiko, so its status file never appears), `layer7:step_counter`
 (owner-accepted, the mock HAL has no step counter), `marker:kernel` (the shared
-host kernel still reports `azure` / `ubuntu`) and `marker:nfc` (no NFC service in
-the image).
+host kernel still reports `azure` / `ubuntu`) and `marker:nfc` (the feature is
+declared, but `NfcAdapter` stays null because the service never registers
+without a HAL; owner-accepted as a documented gap on 2026-12-16).
 
 ## Executive summary
 
@@ -105,15 +106,15 @@ is missing, so 100% is not claimed.**
   seed via adb, module-side logging.
 - `qa-evidence/phase6-arm64-verification.json`, Phase 6 docs and two workflows.
 
-## Emulator / VM marker audit (run `49803393369`)
+## Emulator / VM marker audit (run `49817247990`)
 
 The probe samples the signals a detection SDK reads from an ordinary app: 19
 emulator-relevant properties, 9 goldfish/ranchu file paths, CPUinfo and kernel
 tokens, the `Build.*` fields and the hardware feature surface. The identity
 module scrubs the qemu/native-bridge properties at post-fs-data; the app-facing
 `Build` fields and camera flags are replaced per process by
-`com.zelodroid.buildhook`; the telephony feature comes from the isolated
-`zelodroid_telephony` Magisk module.
+`com.zelodroid.buildhook`; the telephony and NFC features come from the isolated
+`zelodroid_telephony` and `zelodroid_nfc` Magisk modules.
 
 | Check | Verdict | Actual |
 |---|---|---|
@@ -125,7 +126,7 @@ module scrubs the qemu/native-bridge properties at post-fs-data; the app-facing
 | `marker:telephony` | pass | `telephony_feature=true` via `zelodroid_telephony` |
 | `marker:sim_state` | pass | `sim_state=5` (`READY`), operator `310260` (TelephonyManager faked per app) |
 | `marker:wireless` | pass | WiFi and Bluetooth reported present |
-| `marker:nfc` | optional fail | `feature=false`, `adapter=false` |
+| `marker:nfc` | optional fail | `feature=true`, `adapter=false`: the XML is in place, but NfcNci never registers without a HAL (owner-accepted gap) |
 | `marker:build_identity` (hard) | pass | `Build.*` matches the profile: `hardware=tensor`, `host=abfarm-release`, `user=android-build` |
 | `marker:build_hardening` | pass | `ro.debuggable=0`, `ro.secure=1`, `ro.adb.secure=1`, `service.adb.tcp.port` empty, `ro.zygote=zygote64_32` |
 
@@ -141,16 +142,19 @@ The kernel string still names the runner (`Linux version 7.0.0-1020-azure`,
 Ubuntu gcc), and `/proc/version` cannot be faked per app from Java; closing it
 needs a native per-app layer or a custom kernel. `rild` and `com.android.phone`
 run without a modem, so `TelephonyManager` is answered per app from the identity
-properties (`READY`, `310260`, T-Mobile); NFC has no service at all. Camera parity
-is **closed at the app-facing layer** by owner decision (2026-12-16): the
-feature flags and the two-id list are what detection checks read, and a real
-capture is out of scope. NFC still needs a native HAL — GeeLark does not fake NFC
-either.
+properties (`READY`, `310260`, T-Mobile). Camera parity is **closed at the
+app-facing layer** by owner decision (2026-12-16): the feature flags and the
+two-id list are what detection checks read, and a real capture is out of scope.
+NFC is a **documented gap** (same decision): `zelodroid_nfc` declares the
+feature, but the image's NfcNci app never registers `INfcAdapter` without a HAL,
+so `NfcAdapter` stays null even after poking its boot receiver; a native HAL
+would only turn that into "NFC present but switched off" and cannot enable
+tap-to-pay. GeeLark does not fake NFC either.
 
 ## Verification evidence
 
-- Latest green: `49803393369` (9330bd0) - 65 checks, 61 passed, 0 hard, 4 optional.
-- Earlier greens: `49799303184` (f3d2df2), `49796881792` (fbcb6cf), `49793939486` (bedf9b8), `49537006651` (49b9aae), `49519723016` (a2256fe), `49500281517` (5ee9fba),
+- Latest green: `49817247990` (8edaf4e) - 65 checks, 61 passed, 0 hard, 4 optional.
+- Earlier greens: `49803393369` (9330bd0), `49799303184` (f3d2df2), `49796881792` (fbcb6cf), `49793939486` (bedf9b8), `49537006651` (49b9aae), `49519723016` (a2256fe), `49500281517` (5ee9fba),
   `49498660501` (ac661bd), `49495451925` (36fb7f9),
   `49493984105`, `49492495666` (b8f7c28), `49491568206` (ad8b70a),
   `49480017605` (35deff3), `49479109875`, `49478297380` (3e38d1a),
@@ -177,7 +181,8 @@ either.
 - Optional failures (the honest gap): `shamiko:status` (Shamiko is skipped by
   Zygisk-Next, so its status file never appears), `layer7:step_counter`
   (owner-accepted), `marker:kernel` (the host kernel string still names
-  `azure`/`ubuntu`) and `marker:nfc` (no NFC service in the image).
+  `azure`/`ubuntu`) and `marker:nfc` (feature declared, adapter null without a
+  HAL; owner-accepted).
 - SELinux reports `enforcing` through the isolated spoof module (`getenforce`,
   `ro.boot.selinux`, `ro.build.selinux`, `ro.boot.veritymode`) while the shared
   host kernel stays permissive.
@@ -221,6 +226,7 @@ either.
 29. The image runs `rild` and `com.android.phone` yet `hasSystemFeature(TELEPHONY)` was false, because the feature XML was missing; `zelodroid_telephony` overlays `/system/etc/permissions/android.hardware.telephony.xml`.
 30. `cameraserver` exists without a provider, so `getCameraIdList()` was empty; `com.zelodroid.buildhook` answers the camera feature flags and id list for the scoped app.
 31. `TelephonyManager` getters can throw a permission `SecurityException` and the modem reports `UNKNOWN`, so the SIM hooks answer in `beforeHookedMethod` and never call the real getter.
+32. Declaring the NFC feature turns `hasSystemFeature` true, but NfcNci never registers `INfcAdapter` without a HAL; an explicit `BOOT_COMPLETED` broadcast with `FLAG_INCLUDE_STOPPED_PACKAGES` reaches the receiver and still does not start the service.
 
 ## Remaining work (priority order)
 
@@ -232,7 +238,7 @@ either.
 | P2 | Real Play Integrity attestation | 0.5 day after keybox | Owner `keybox.xml`/`p256.key` |
 | P2 | Camera surface (feature + id list) | done | Owner accepted app-facing parity on 2026-12-16 (`marker:camera` passes with `ids=2`); real capture is out of scope, so no camera HAL is planned |
 | P2 | Telephony mock modem | done (app-facing) | `zelodroid_telephony` declares the feature and `com.zelodroid.buildhook` answers `READY`/`310260`; a real modem is out of scope |
-| P3 | NFC HAL | 2–3 days | No NFC service in the image; GeeLark does not fake NFC either |
+| P3 | NFC HAL | accepted gap | Owner accepted on 2026-12-16: `zelodroid_nfc` declares the feature, but NfcNci never registers without a HAL; the HAL would only add adapter presence, never tap-to-pay |
 | P2 | `Build.HARDWARE` + `Build.HOST`/`Build.USER` isolation | done | Closed by `com.zelodroid.buildhook`, scoped to the probe; `marker:build_identity` is now a hard pass |
 | P2 | Kernel string (`/proc/version`) isolation | 1–2 days | The shared host kernel reports `azure`/`ubuntu`; a per-app Java hook cannot change a file read, so this needs a native layer or a custom kernel |
 | P3 | KeyCrawler authorised source entry | 0.25 day | Needs the owner to name a provisioning channel; `infra/keycrawler/` already validates and refreshes |
