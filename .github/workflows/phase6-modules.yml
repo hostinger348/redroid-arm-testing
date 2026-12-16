@@ -399,7 +399,7 @@ jobs:
           cat evidence/nfc-state.txt
           cat evidence/nfc-start.txt
           docker exec rd-p6 /system/bin/sh -c \
-            'cat /proc/version; echo ---; mount | grep -E "proc/version|osrelease" || true; echo ---; ls -l /data/adb/modules/zelodroid_identity 2>/dev/null | head' \
+            'echo before; cat /proc/version; echo ---; mount --bind /data/adb/modules/zelodroid_identity/kernel-version /proc/version 2>&1 || true; mount --bind /data/adb/modules/zelodroid_identity/kernel-release /proc/sys/kernel/osrelease 2>&1 || true; echo after; cat /proc/version; echo ---; mount | grep -E "proc/version|osrelease" || true; echo ---; ls -l /data/adb/modules/zelodroid_identity 2>/dev/null | head' \
             > evidence/kernel-mount.txt 2>&1
           cat evidence/kernel-mount.txt
 

@@ -268,10 +268,12 @@ emit_resetprop() {
   # change it. Bind the module's kernel strings over the proc entries; the
   # uname(2) syscall still reports the host release (documented limit).
   if [ -n "\${MODPATH:-}" ] && [ -f "\${MODPATH}/kernel-version" ]; then
-    mount --bind "\${MODPATH}/kernel-version" /proc/version 2>/dev/null || true
+    nsenter -t 1 -m -- mount --bind "\${MODPATH}/kernel-version" /proc/version 2>/dev/null \
+      || mount --bind "\${MODPATH}/kernel-version" /proc/version 2>/dev/null || true
   fi
   if [ -n "\${MODPATH:-}" ] && [ -f "\${MODPATH}/kernel-release" ]; then
-    mount --bind "\${MODPATH}/kernel-release" /proc/sys/kernel/osrelease 2>/dev/null || true
+    nsenter -t 1 -m -- mount --bind "\${MODPATH}/kernel-release" /proc/sys/kernel/osrelease 2>/dev/null \
+      || mount --bind "\${MODPATH}/kernel-release" /proc/sys/kernel/osrelease 2>/dev/null || true
   fi
 
   echo 'log -t "$LOG_TAG" "identity props applied"'
@@ -312,8 +314,12 @@ cat > "${MODULE_DIR}/service.sh" <<EOF
   # Re-apply the kernel identity mounts after boot in case the early mount
   # namespace did not propagate to app processes.
   if [ -n "\${MODPATH:-}" ]; then
-    [ -f "\${MODPATH}/kernel-version" ] && mount --bind "\${MODPATH}/kernel-version" /proc/version 2>/dev/null || true
-    [ -f "\${MODPATH}/kernel-release" ] && mount --bind "\${MODPATH}/kernel-release" /proc/sys/kernel/osrelease 2>/dev/null || true
+    [ -f "\${MODPATH}/kernel-version" ] && { \
+      nsenter -t 1 -m -- mount --bind "\${MODPATH}/kernel-version" /proc/version 2>/dev/null \
+        || mount --bind "\${MODPATH}/kernel-version" /proc/version 2>/dev/null || true; }
+    [ -f "\${MODPATH}/kernel-release" ] && { \
+      nsenter -t 1 -m -- mount --bind "\${MODPATH}/kernel-release" /proc/sys/kernel/osrelease 2>/dev/null \
+        || mount --bind "\${MODPATH}/kernel-release" /proc/sys/kernel/osrelease 2>/dev/null || true; }
   fi
 
   wm size ${WIDTH}x${HEIGHT} >/dev/null 2>&1 || true
