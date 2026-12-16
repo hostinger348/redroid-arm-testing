@@ -1,14 +1,17 @@
-# Phase 6 — completion status (2026-12-15)
+# Phase 6 — completion status (2026-12-16)
 
-Snapshot: last green run `49537006651`, commit `49b9aae`, verification
-`53 checks / 50 passed / 0 hard failures / 3 optional`. GPU renderer, six native
-sensors, the SELinux status layer and **package hiding** are verified: the
-in-process probe can no longer see `com.topjohnwu.magisk`,
-`org.lsposed.manager` or `com.tsng.hidemyapplist`.
+Snapshot: last green run `49793939486`, commit `bedf9b8`, verification
+`61 checks / 57 passed / 0 hard failures / 4 optional`. GPU renderer, six native
+sensors, the SELinux status layer, **package hiding** and the **emulator/VM
+marker audit** are verified: the in-process probe can no longer see
+`com.topjohnwu.magisk`, `org.lsposed.manager` or `com.tsng.hidemyapplist`, and no
+qemu/native-bridge property, emulator file or CPUinfo token is left.
 
-The three remaining optional gaps are `hide:su_binary` (root is visible because
-Zygisk-Next skips Shamiko), `shamiko:status` (same cause) and
-`layer7:step_counter` (owner-accepted, the mock HAL has no step counter).
+The four remaining optional gaps are `shamiko:status` (Zygisk-Next skips
+Shamiko, so its status file never appears), `layer7:step_counter`
+(owner-accepted, the mock HAL has no step counter), `marker:hardware_surface`
+(no camera, NFC or telephony HAL) and `marker:build_identity`
+(`Build.HARDWARE` still reads `redroid`).
 
 ## Executive summary
 
@@ -25,7 +28,8 @@ Phase 6 is **green on every hard check** and package hiding now works:
 
 Everything else — pinned module stack, baked GMS/Play Store, DeviceSpoofLab,
 TrickyStore, PIF, six-step identity injection, post-boot audit, Mali-G710 GPU,
-six native sensors, enforcing SELinux detection surface — passes.
+six native sensors, enforcing SELinux detection surface and the emulator/VM
+marker scrub — passes.
 
 Task count: **19 T-046…T-064 tasks + the 10.3b identity workstream = 20 items**.
 
@@ -91,10 +95,35 @@ is missing, so 100% is not claimed.**
   seed via adb, module-side logging.
 - `qa-evidence/phase6-arm64-verification.json`, Phase 6 docs and two workflows.
 
+## Emulator / VM marker audit (run `49793939486`)
+
+The probe now samples the signals a detection SDK reads from an ordinary app: 19
+emulator-relevant properties, 9 goldfish/ranchu file paths, CPUinfo and kernel
+tokens, the `Build.*` fields and the hardware feature surface. The identity
+module scrubs the qemu/native-bridge properties at post-fs-data.
+
+| Check | Verdict | Actual |
+|---|---|---|
+| `marker:props` (hard) | pass | qemu/native-bridge props empty; `props_count=606` |
+| `marker:files` | pass | no `/dev/qemu_pipe`, `/dev/goldfish_pipe`, `qemud` or goldfish libs |
+| `marker:cpuinfo` | pass | no qemu/goldfish/ranchu/"virtual cpu" token |
+| `marker:kernel` | pass | no redroid/goldfish/qemu token (the string is the runner's Ubuntu kernel) |
+| `marker:hardware_surface` | optional fail | camera `false` (0 ids), NFC `false`, telephony `false`; WiFi, Bluetooth and touchscreen `true`; interface list empty |
+| `marker:build_identity` | optional fail | only `Build.HARDWARE` mismatches: `redroid` instead of `tensor` |
+| `marker:build_hardening` | pass | `ro.debuggable=0`, `ro.secure=1`, `ro.adb.secure=1`, `service.adb.tcp.port` empty, `ro.zygote=zygote64_32` |
+
+`ro.hardware` and `ro.board.platform` are intentionally **not** rewritten at
+runtime: init resolves HAL module variants from them, so a post-fs-data
+`resetprop` can break sensor/gralloc loading. Closing `marker:build_identity`
+needs an isolated per-app layer (or a build-time change), not a global prop.
+
+`Build.HOST=build1`, `Build.USER=frank` and the Ubuntu `azure` kernel string are
+also visible to an app and are recorded as the next audit targets.
+
 ## Verification evidence
 
-- Latest green: `49537006651` (49b9aae) - 54 checks, 52 passed, 0 hard, 2 optional.
-- Earlier greens: `49519723016` (a2256fe), `49500281517` (5ee9fba),
+- Latest green: `49793939486` (bedf9b8) - 61 checks, 57 passed, 0 hard, 4 optional.
+- Earlier greens: `49537006651` (49b9aae), `49519723016` (a2256fe), `49500281517` (5ee9fba),
   `49498660501` (ac661bd), `49495451925` (36fb7f9),
   `49493984105`, `49492495666` (b8f7c28), `49491568206` (ad8b70a),
   `49480017605` (35deff3), `49479109875`, `49478297380` (3e38d1a),
@@ -119,8 +148,9 @@ is missing, so 100% is not claimed.**
   `no su binary visible` and `module:zygisk-assistant` reports `active`
   (run `49535735907`).
 - Optional failures (the honest gap): `shamiko:status` (Shamiko is skipped by
-  Zygisk-Next, so its status file never appears) and `layer7:step_counter`
-  (owner-accepted).
+  Zygisk-Next, so its status file never appears), `layer7:step_counter`
+  (owner-accepted), `marker:hardware_surface` (no camera/NFC/telephony HAL) and
+  `marker:build_identity` (`Build.HARDWARE` reads `redroid`).
 - SELinux reports `enforcing` through the isolated spoof module (`getenforce`,
   `ro.boot.selinux`, `ro.build.selinux`, `ro.boot.veritymode`) while the shared
   host kernel stays permissive.
@@ -157,6 +187,8 @@ is missing, so 100% is not claimed.**
 22. A helper's global was set inside `$(...)`, so its exit code never reached the caller (`SHELL_RC: unbound variable`); capture now runs in the current shell.
 23. Copying `magisk.db`/`modules_config.db` together with a separately copied `-wal` made SQLite refuse the file; both are streamed out with `docker exec cat` and queried as one file, with a `python3` fallback when `sqlite3` is absent.
 24. `verify.sh` looked for the staged policy files next to the repository profile instead of the stage directory, so `shamiko:denylist` and `hma:scope` silently did not run; it now takes `--stage` and defaults to the profile's directory.
+25. The first marker build failed because `NetworkInterface` lives in `java.net`, not `android.net`.
+26. `JSONObject.put` throws a checked `JSONException`, so the catch-block writes needed a non-throwing helper (`safePut`).
 
 ## Remaining work (priority order)
 
@@ -166,6 +198,8 @@ is missing, so 100% is not claimed.**
 | P2 | Step counter sensor | 0.5–1 day | Mock HAL exposes no step counter; owner accepted the gap |
 | P2 | Real SELinux enforcement | Not achievable in a shared-kernel container | Detection surface is spoofed (`zelodroid_selinux`); real enforcement needs a kernel-level SELinux namespace |
 | P2 | Real Play Integrity attestation | 0.5 day after keybox | Owner `keybox.xml`/`p256.key` |
+| P2 | Camera / NFC / telephony hardware surface | 1–2 days | No mock HAL; `marker:hardware_surface` records camera `false` with 0 ids and NFC/telephony `false` |
+| P2 | `Build.HARDWARE` + `Build.HOST`/`Build.USER` isolation | 0.5–1 day | `ro.hardware` is resolved by `hw_get_module` at boot, so it needs a per-app isolated layer or a build-time change, not a global `resetprop` |
 | P3 | KeyCrawler authorised source entry | 0.25 day | Needs the owner to name a provisioning channel; `infra/keycrawler/` already validates and refreshes |
 | P3 | Per-app hiding policy beyond GMS | 0.5 day | The default policy covers gms/vending/gsf; production app scopes are a profile decision |
 | P3 | Boot reliability on CI runners | intermittent (environment) | binderfs mount + `chmod 0666` is the correct recipe and booted six runs; three later runs still aborted in `servicemanager`. Retry later rather than editing the recipe; never bind binder nodes over `/dev/*` (it stops the container) |

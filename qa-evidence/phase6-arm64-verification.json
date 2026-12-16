@@ -1,448 +1,504 @@
 {
-  "phase": 6,
-  "verified_at": "2026-12-15",
-  "workflow": "ZeloDroid Phase 6 — Module integration (ARM64)",
-  "run_id": 49537006651,
-  "commit": "49b9aae",
-  "run_url": "https://github.com/hostinger348/redroid-arm-testing/actions/runs/49537006651",
-  "summary": {
-    "total": 54,
-    "passed": 52,
-    "failed": 0,
-    "optional_failed": 2
-  },
-  "checks": [
-    {
-      "name": "module:zygisksu",
-      "ok": true,
-      "expected": "active",
-      "actual": "active",
-      "optional": 0,
-      "detail": ""
-    },
-    {
-      "name": "module:zygisk_vector",
-      "ok": true,
-      "expected": "active",
-      "actual": "active",
-      "optional": 0,
-      "detail": ""
-    },
-    {
-      "name": "module:zygisk-assistant",
-      "ok": true,
-      "expected": "active",
-      "actual": "active",
-      "optional": 0,
-      "detail": ""
-    },
-    {
-      "name": "module:zygisk_shamiko",
-      "ok": true,
-      "expected": "active",
-      "actual": "active",
-      "optional": 0,
-      "detail": ""
-    },
-    {
-      "name": "module:devicespooflab",
-      "ok": true,
-      "expected": "active",
-      "actual": "active",
-      "optional": 0,
-      "detail": ""
-    },
-    {
-      "name": "module:tricky_store",
-      "ok": true,
-      "expected": "active",
-      "actual": "active",
-      "optional": 0,
-      "detail": ""
-    },
-    {
-      "name": "module:zelodroid_selinux",
-      "ok": true,
-      "expected": "active",
-      "actual": "active",
-      "optional": 0,
-      "detail": ""
-    },
-    {
-      "name": "module:playintegrityfix",
-      "ok": true,
-      "expected": "active",
-      "actual": "active",
-      "optional": 0,
-      "detail": ""
-    },
-    {
-      "name": "magisk:version",
-      "ok": true,
-      "expected": "installed",
-      "actual": "31.1:MAGISK:R",
-      "optional": 0,
-      "detail": ""
-    },
-    {
-      "name": "lsposed:daemon",
-      "ok": true,
-      "expected": "running",
-      "actual": "not visible in ps (module presence is the hard check)",
-      "optional": 1,
-      "detail": "Vector's daemon name varies by build"
-    },
-    {
-      "name": "gms:com.google.android.gms",
-      "ok": true,
-      "expected": "installed",
-      "actual": "installed",
-      "optional": 0,
-      "detail": ""
-    },
-    {
-      "name": "gms:com.android.vending",
-      "ok": true,
-      "expected": "installed",
-      "actual": "installed",
-      "optional": 0,
-      "detail": ""
-    },
-    {
-      "name": "hma:package",
-      "ok": true,
-      "expected": "installed",
-      "actual": "installed",
-      "optional": 0,
-      "detail": ""
-    },
-    {
-      "name": "shamiko:enforce",
-      "ok": true,
-      "expected": "not enforced",
-      "actual": "Denylist is not enforced (rc=1)",
-      "optional": 0,
-      "detail": ""
-    },
-    {
-      "name": "shamiko:denylist",
-      "ok": true,
-      "expected": "all staged targets",
-      "actual": "denylist matches",
-      "optional": 0,
-      "detail": ""
-    },
-    {
-      "name": "shamiko:status",
-      "ok": false,
-      "expected": "active",
-      "actual": "no status file",
-      "optional": 1,
-      "detail": "Shamiko writes it once a hidden process starts"
-    },
-    {
-      "name": "hma:config",
-      "ok": true,
-      "expected": "zelodroid-tools template",
-      "actual": "present",
-      "optional": 0,
-      "detail": ""
-    },
-    {
-      "name": "hma:config_owner",
-      "ok": true,
-      "expected": "10092",
-      "actual": "10092",
-      "optional": 0,
-      "detail": ""
-    },
-    {
-      "name": "hma:scope",
-      "ok": true,
-      "expected": "static system",
-      "actual": "enabled=1 with a system scope row (system)",
-      "optional": 0,
-      "detail": ""
-    },
-    {
-      "name": "hide:probe",
-      "ok": true,
-      "expected": "state=done",
-      "actual": "120 package(s) visible to the probe",
-      "optional": 0,
-      "detail": ""
-    },
-    {
-      "name": "hide:magisk_app",
-      "ok": true,
-      "expected": "hidden",
-      "actual": "hidden (probe cannot see com.topjohnwu.magisk)",
-      "optional": 0,
-      "detail": ""
-    },
-    {
-      "name": "hide:lsposed_manager",
-      "ok": true,
-      "expected": "hidden",
-      "actual": "hidden (probe cannot see org.lsposed.manager)",
-      "optional": 0,
-      "detail": ""
-    },
-    {
-      "name": "hide:hma",
-      "ok": true,
-      "expected": "hidden",
-      "actual": "hidden (probe cannot see com.tsng.hidemyapplist)",
-      "optional": 0,
-      "detail": ""
-    },
-    {
-      "name": "hide:su_binary",
-      "ok": true,
-      "expected": "hidden",
-      "actual": "no su binary visible to the probe",
-      "optional": 0,
-      "detail": ""
-    },
-    {
-      "name": "pif:config",
-      "ok": true,
-      "expected": "present",
-      "actual": "/data/adb/modules/playintegrityfork/custom.pif.prop",
-      "optional": 0,
-      "detail": ""
-    },
-    {
-      "name": "devicespooflab:config",
-      "ok": true,
-      "expected": "present",
-      "actual": "device_identity.conf present",
-      "optional": 0,
-      "detail": ""
-    },
-    {
-      "name": "layer1:manufacturer",
-      "ok": true,
-      "expected": "Google",
-      "actual": "Google",
-      "optional": 0,
-      "detail": ""
-    },
-    {
-      "name": "layer1:brand",
-      "ok": true,
-      "expected": "google",
-      "actual": "google",
-      "optional": 0,
-      "detail": ""
-    },
-    {
-      "name": "layer1:model",
-      "ok": true,
-      "expected": "Pixel 7",
-      "actual": "Pixel 7",
-      "optional": 0,
-      "detail": ""
-    },
-    {
-      "name": "layer1:device",
-      "ok": true,
-      "expected": "panther",
-      "actual": "panther",
-      "optional": 0,
-      "detail": ""
-    },
-    {
-      "name": "layer1:fingerprint",
-      "ok": true,
-      "expected": "google/panther/panther:14/UQ1A.240205.002/11224170:user/release-keys",
-      "actual": "google/panther/panther:14/UQ1A.240205.002/11224170:user/release-keys",
-      "optional": 0,
-      "detail": ""
-    },
-    {
-      "name": "layer1:build_id",
-      "ok": true,
-      "expected": "UQ1A.240205.002",
-      "actual": "UQ1A.240205.002",
-      "optional": 0,
-      "detail": ""
-    },
-    {
-      "name": "layer1:security_patch",
-      "ok": true,
-      "expected": "2024-02-05",
-      "actual": "2024-02-05",
-      "optional": 0,
-      "detail": ""
-    },
-    {
-      "name": "layer1:serialno",
-      "ok": true,
-      "expected": "ZF224K9LQX",
-      "actual": "ZF224K9LQX",
-      "optional": 0,
-      "detail": ""
-    },
-    {
-      "name": "layer10:bootloader_locked",
-      "ok": true,
-      "expected": "1",
-      "actual": "1",
-      "optional": 0,
-      "detail": ""
-    },
-    {
-      "name": "layer10:selinux",
-      "ok": true,
-      "expected": "enforcing",
-      "actual": "enforcing",
-      "optional": 0,
-      "detail": ""
-    },
-    {
-      "name": "layer2:android_id",
-      "ok": true,
-      "expected": "9774d56d682e549c",
-      "actual": "9774d56d682e549c",
-      "optional": 0,
-      "detail": ""
-    },
-    {
-      "name": "layer3:operator_numeric",
-      "ok": true,
-      "expected": "310260",
-      "actual": "310260",
-      "optional": 0,
-      "detail": ""
-    },
-    {
-      "name": "layer3:operator_alpha",
-      "ok": true,
-      "expected": "T-Mobile",
-      "actual": "T-Mobile",
-      "optional": 0,
-      "detail": ""
-    },
-    {
-      "name": "layer11:locale",
-      "ok": true,
-      "expected": "en-US",
-      "actual": "en-US",
-      "optional": 0,
-      "detail": ""
-    },
-    {
-      "name": "layer11:timezone",
-      "ok": true,
-      "expected": "America/Los_Angeles",
-      "actual": "America/Los_Angeles",
-      "optional": 0,
-      "detail": ""
-    },
-    {
-      "name": "layer4:wifi_mac",
-      "ok": true,
-      "expected": "02:00:00:AA:BB:CC",
-      "actual": "02:00:00:aa:bb:cc",
-      "optional": 0,
-      "detail": ""
-    },
-    {
-      "name": "layer6:screen_size",
-      "ok": true,
-      "expected": "1080x2400",
-      "actual": "Physical size: 1080x2400",
-      "optional": 0,
-      "detail": ""
-    },
-    {
-      "name": "layer6:density",
-      "ok": true,
-      "expected": "420",
-      "actual": "Physical density: 420",
-      "optional": 0,
-      "detail": ""
-    },
-    {
-      "name": "layer7:accelerometer",
-      "ok": true,
-      "expected": "present",
-      "actual": "present",
-      "optional": 0,
-      "detail": ""
-    },
-    {
-      "name": "layer7:gyroscope",
-      "ok": true,
-      "expected": "present",
-      "actual": "present",
-      "optional": 0,
-      "detail": ""
-    },
-    {
-      "name": "layer7:magnetometer",
-      "ok": true,
-      "expected": "present",
-      "actual": "present",
-      "optional": 0,
-      "detail": ""
-    },
-    {
-      "name": "layer7:proximity",
-      "ok": true,
-      "expected": "present",
-      "actual": "present",
-      "optional": 0,
-      "detail": ""
-    },
-    {
-      "name": "layer7:light",
-      "ok": true,
-      "expected": "present",
-      "actual": "present",
-      "optional": 0,
-      "detail": ""
-    },
-    {
-      "name": "layer7:barometer",
-      "ok": true,
-      "expected": "present",
-      "actual": "present",
-      "optional": 0,
-      "detail": ""
-    },
-    {
-      "name": "layer7:step_counter",
-      "ok": false,
-      "expected": "present",
-      "actual": "absent",
-      "optional": 1,
-      "detail": "requires zelosensor"
-    },
-    {
-      "name": "layer8:battery_level",
-      "ok": true,
-      "expected": "87",
-      "actual": "87",
-      "optional": 0,
-      "detail": ""
-    },
-    {
-      "name": "layer5:gpu_renderer",
-      "ok": true,
-      "expected": "Mali-G710",
-      "actual": "GLES: ARM (Google), ANGLE (Google, Vulkan 1.3.0 (Mali-G710  (LLVM 10.0.0) (0x0000C0DE)), Mali-G710-5.0.0), OpenGL ES 3.1.0 (ANGLE 2.1.1 git hash: 35552d8fca88)",
-      "optional": 0,
-      "detail": ""
-    },
-    {
-      "name": "tricky_store:keybox",
-      "ok": true,
-      "expected": "present",
-      "actual": "-rw-r--r-- 1 root root 7513 2026-12-15 04:14 /data/adb/tricky_store/keybox.xml",
-      "optional": 0,
-      "detail": ""
-    }
-  ]
+    "phase":  6,
+    "verified_at":  "2026-12-16",
+    "workflow":  "ZeloDroid Phase 6 — Module integration (ARM64)",
+    "run_id":  49793939486,
+    "commit":  "bedf9b8",
+    "run_url":  "https://github.com/hostinger348/redroid-arm-testing/actions/runs/49793939486",
+    "summary":  {
+                    "total":  61,
+                    "passed":  57,
+                    "failed":  0,
+                    "optional_failed":  4
+                },
+    "checks":  [
+                   {
+                       "name":  "module:zygisksu",
+                       "ok":  true,
+                       "expected":  "active",
+                       "actual":  "active",
+                       "optional":  0,
+                       "detail":  ""
+                   },
+                   {
+                       "name":  "module:zygisk_vector",
+                       "ok":  true,
+                       "expected":  "active",
+                       "actual":  "active",
+                       "optional":  0,
+                       "detail":  ""
+                   },
+                   {
+                       "name":  "module:zygisk-assistant",
+                       "ok":  true,
+                       "expected":  "active",
+                       "actual":  "active",
+                       "optional":  0,
+                       "detail":  ""
+                   },
+                   {
+                       "name":  "module:zygisk_shamiko",
+                       "ok":  true,
+                       "expected":  "active",
+                       "actual":  "active",
+                       "optional":  0,
+                       "detail":  ""
+                   },
+                   {
+                       "name":  "module:devicespooflab",
+                       "ok":  true,
+                       "expected":  "active",
+                       "actual":  "active",
+                       "optional":  0,
+                       "detail":  ""
+                   },
+                   {
+                       "name":  "module:tricky_store",
+                       "ok":  true,
+                       "expected":  "active",
+                       "actual":  "active",
+                       "optional":  0,
+                       "detail":  ""
+                   },
+                   {
+                       "name":  "module:zelodroid_selinux",
+                       "ok":  true,
+                       "expected":  "active",
+                       "actual":  "active",
+                       "optional":  0,
+                       "detail":  ""
+                   },
+                   {
+                       "name":  "module:playintegrityfix",
+                       "ok":  true,
+                       "expected":  "active",
+                       "actual":  "active",
+                       "optional":  0,
+                       "detail":  ""
+                   },
+                   {
+                       "name":  "magisk:version",
+                       "ok":  true,
+                       "expected":  "installed",
+                       "actual":  "31.1:MAGISK:R",
+                       "optional":  0,
+                       "detail":  ""
+                   },
+                   {
+                       "name":  "lsposed:daemon",
+                       "ok":  true,
+                       "expected":  "running",
+                       "actual":  "not visible in ps (module presence is the hard check)",
+                       "optional":  1,
+                       "detail":  "Vector\u0027s daemon name varies by build"
+                   },
+                   {
+                       "name":  "gms:com.google.android.gms",
+                       "ok":  true,
+                       "expected":  "installed",
+                       "actual":  "installed",
+                       "optional":  0,
+                       "detail":  ""
+                   },
+                   {
+                       "name":  "gms:com.android.vending",
+                       "ok":  true,
+                       "expected":  "installed",
+                       "actual":  "installed",
+                       "optional":  0,
+                       "detail":  ""
+                   },
+                   {
+                       "name":  "hma:package",
+                       "ok":  true,
+                       "expected":  "installed",
+                       "actual":  "installed",
+                       "optional":  0,
+                       "detail":  ""
+                   },
+                   {
+                       "name":  "shamiko:enforce",
+                       "ok":  true,
+                       "expected":  "not enforced",
+                       "actual":  "Denylist is not enforced (rc=1)",
+                       "optional":  0,
+                       "detail":  ""
+                   },
+                   {
+                       "name":  "shamiko:denylist",
+                       "ok":  true,
+                       "expected":  "all staged targets",
+                       "actual":  "denylist matches",
+                       "optional":  0,
+                       "detail":  ""
+                   },
+                   {
+                       "name":  "shamiko:status",
+                       "ok":  false,
+                       "expected":  "active",
+                       "actual":  "no status file",
+                       "optional":  1,
+                       "detail":  "Shamiko writes it once a hidden process starts"
+                   },
+                   {
+                       "name":  "hma:config",
+                       "ok":  true,
+                       "expected":  "zelodroid-tools template",
+                       "actual":  "present",
+                       "optional":  0,
+                       "detail":  ""
+                   },
+                   {
+                       "name":  "hma:config_owner",
+                       "ok":  true,
+                       "expected":  "10092",
+                       "actual":  "10092",
+                       "optional":  0,
+                       "detail":  ""
+                   },
+                   {
+                       "name":  "hma:scope",
+                       "ok":  true,
+                       "expected":  "static system",
+                       "actual":  "enabled=1 with a system scope row (system)",
+                       "optional":  0,
+                       "detail":  ""
+                   },
+                   {
+                       "name":  "hide:probe",
+                       "ok":  true,
+                       "expected":  "state=done",
+                       "actual":  "120 package(s) visible to the probe",
+                       "optional":  0,
+                       "detail":  ""
+                   },
+                   {
+                       "name":  "hide:magisk_app",
+                       "ok":  true,
+                       "expected":  "hidden",
+                       "actual":  "hidden (probe cannot see com.topjohnwu.magisk)",
+                       "optional":  0,
+                       "detail":  ""
+                   },
+                   {
+                       "name":  "hide:lsposed_manager",
+                       "ok":  true,
+                       "expected":  "hidden",
+                       "actual":  "hidden (probe cannot see org.lsposed.manager)",
+                       "optional":  0,
+                       "detail":  ""
+                   },
+                   {
+                       "name":  "hide:hma",
+                       "ok":  true,
+                       "expected":  "hidden",
+                       "actual":  "hidden (probe cannot see com.tsng.hidemyapplist)",
+                       "optional":  0,
+                       "detail":  ""
+                   },
+                   {
+                       "name":  "hide:su_binary",
+                       "ok":  true,
+                       "expected":  "hidden",
+                       "actual":  "no su binary visible to the probe",
+                       "optional":  0,
+                       "detail":  ""
+                   },
+                   {
+                       "name":  "marker:props",
+                       "ok":  true,
+                       "expected":  "no emulator props",
+                       "actual":  "qemu/native-bridge props are empty",
+                       "optional":  0,
+                       "detail":  ""
+                   },
+                   {
+                       "name":  "marker:cpuinfo",
+                       "ok":  true,
+                       "expected":  "no qemu tokens",
+                       "actual":  "cpuinfo clean",
+                       "optional":  0,
+                       "detail":  ""
+                   },
+                   {
+                       "name":  "marker:kernel",
+                       "ok":  true,
+                       "expected":  "no container tokens",
+                       "actual":  "kernel string clean",
+                       "optional":  0,
+                       "detail":  ""
+                   },
+                   {
+                       "name":  "marker:files",
+                       "ok":  true,
+                       "expected":  "no emulator files",
+                       "actual":  "no qemu/goldfish paths visible",
+                       "optional":  0,
+                       "detail":  ""
+                   },
+                   {
+                       "name":  "marker:hardware_surface",
+                       "ok":  false,
+                       "expected":  "camera+wifi+bt+nfc",
+                       "actual":  "camera=?/ids=0, wifi=true, bt=true/true, nfc=?/?",
+                       "optional":  1,
+                       "detail":  "needs a mock camera/wifi/bt/nfc HAL, tracked as the next isolation step"
+                   },
+                   {
+                       "name":  "marker:build_hardening",
+                       "ok":  true,
+                       "expected":  "debuggable=0 secure=1",
+                       "actual":  "debuggable=0, secure=1, adb_tcp=, zygote=zygote64_32",
+                       "optional":  0,
+                       "detail":  ""
+                   },
+                   {
+                       "name":  "marker:build_identity",
+                       "ok":  false,
+                       "expected":  "profile build fields",
+                       "actual":  "hardware=redroid",
+                       "optional":  1,
+                       "detail":  "app-facing Build fields; ro.hardware cannot be rewritten safely at runtime"
+                   },
+                   {
+                       "name":  "pif:config",
+                       "ok":  true,
+                       "expected":  "present",
+                       "actual":  "/data/adb/modules/playintegrityfork/custom.pif.prop",
+                       "optional":  0,
+                       "detail":  ""
+                   },
+                   {
+                       "name":  "devicespooflab:config",
+                       "ok":  true,
+                       "expected":  "present",
+                       "actual":  "device_identity.conf present",
+                       "optional":  0,
+                       "detail":  ""
+                   },
+                   {
+                       "name":  "layer1:manufacturer",
+                       "ok":  true,
+                       "expected":  "Google",
+                       "actual":  "Google",
+                       "optional":  0,
+                       "detail":  ""
+                   },
+                   {
+                       "name":  "layer1:brand",
+                       "ok":  true,
+                       "expected":  "google",
+                       "actual":  "google",
+                       "optional":  0,
+                       "detail":  ""
+                   },
+                   {
+                       "name":  "layer1:model",
+                       "ok":  true,
+                       "expected":  "Pixel 7",
+                       "actual":  "Pixel 7",
+                       "optional":  0,
+                       "detail":  ""
+                   },
+                   {
+                       "name":  "layer1:device",
+                       "ok":  true,
+                       "expected":  "panther",
+                       "actual":  "panther",
+                       "optional":  0,
+                       "detail":  ""
+                   },
+                   {
+                       "name":  "layer1:fingerprint",
+                       "ok":  true,
+                       "expected":  "google/panther/panther:14/UQ1A.240205.002/11224170:user/release-keys",
+                       "actual":  "google/panther/panther:14/UQ1A.240205.002/11224170:user/release-keys",
+                       "optional":  0,
+                       "detail":  ""
+                   },
+                   {
+                       "name":  "layer1:build_id",
+                       "ok":  true,
+                       "expected":  "UQ1A.240205.002",
+                       "actual":  "UQ1A.240205.002",
+                       "optional":  0,
+                       "detail":  ""
+                   },
+                   {
+                       "name":  "layer1:security_patch",
+                       "ok":  true,
+                       "expected":  "2024-02-05",
+                       "actual":  "2024-02-05",
+                       "optional":  0,
+                       "detail":  ""
+                   },
+                   {
+                       "name":  "layer1:serialno",
+                       "ok":  true,
+                       "expected":  "ZF224K9LQX",
+                       "actual":  "ZF224K9LQX",
+                       "optional":  0,
+                       "detail":  ""
+                   },
+                   {
+                       "name":  "layer10:bootloader_locked",
+                       "ok":  true,
+                       "expected":  "1",
+                       "actual":  "1",
+                       "optional":  0,
+                       "detail":  ""
+                   },
+                   {
+                       "name":  "layer10:selinux",
+                       "ok":  true,
+                       "expected":  "enforcing",
+                       "actual":  "enforcing",
+                       "optional":  0,
+                       "detail":  ""
+                   },
+                   {
+                       "name":  "layer2:android_id",
+                       "ok":  true,
+                       "expected":  "9774d56d682e549c",
+                       "actual":  "9774d56d682e549c",
+                       "optional":  0,
+                       "detail":  ""
+                   },
+                   {
+                       "name":  "layer3:operator_numeric",
+                       "ok":  true,
+                       "expected":  "310260",
+                       "actual":  "310260",
+                       "optional":  0,
+                       "detail":  ""
+                   },
+                   {
+                       "name":  "layer3:operator_alpha",
+                       "ok":  true,
+                       "expected":  "T-Mobile",
+                       "actual":  "T-Mobile",
+                       "optional":  0,
+                       "detail":  ""
+                   },
+                   {
+                       "name":  "layer11:locale",
+                       "ok":  true,
+                       "expected":  "en-US",
+                       "actual":  "en-US",
+                       "optional":  0,
+                       "detail":  ""
+                   },
+                   {
+                       "name":  "layer11:timezone",
+                       "ok":  true,
+                       "expected":  "America/Los_Angeles",
+                       "actual":  "America/Los_Angeles",
+                       "optional":  0,
+                       "detail":  ""
+                   },
+                   {
+                       "name":  "layer4:wifi_mac",
+                       "ok":  true,
+                       "expected":  "02:00:00:AA:BB:CC",
+                       "actual":  "02:00:00:aa:bb:cc",
+                       "optional":  0,
+                       "detail":  ""
+                   },
+                   {
+                       "name":  "layer6:screen_size",
+                       "ok":  true,
+                       "expected":  "1080x2400",
+                       "actual":  "Physical size: 1080x2400",
+                       "optional":  0,
+                       "detail":  ""
+                   },
+                   {
+                       "name":  "layer6:density",
+                       "ok":  true,
+                       "expected":  "420",
+                       "actual":  "Physical density: 420",
+                       "optional":  0,
+                       "detail":  ""
+                   },
+                   {
+                       "name":  "layer7:accelerometer",
+                       "ok":  true,
+                       "expected":  "present",
+                       "actual":  "present",
+                       "optional":  0,
+                       "detail":  ""
+                   },
+                   {
+                       "name":  "layer7:gyroscope",
+                       "ok":  true,
+                       "expected":  "present",
+                       "actual":  "present",
+                       "optional":  0,
+                       "detail":  ""
+                   },
+                   {
+                       "name":  "layer7:magnetometer",
+                       "ok":  true,
+                       "expected":  "present",
+                       "actual":  "present",
+                       "optional":  0,
+                       "detail":  ""
+                   },
+                   {
+                       "name":  "layer7:proximity",
+                       "ok":  true,
+                       "expected":  "present",
+                       "actual":  "present",
+                       "optional":  0,
+                       "detail":  ""
+                   },
+                   {
+                       "name":  "layer7:light",
+                       "ok":  true,
+                       "expected":  "present",
+                       "actual":  "present",
+                       "optional":  0,
+                       "detail":  ""
+                   },
+                   {
+                       "name":  "layer7:barometer",
+                       "ok":  true,
+                       "expected":  "present",
+                       "actual":  "present",
+                       "optional":  0,
+                       "detail":  ""
+                   },
+                   {
+                       "name":  "layer7:step_counter",
+                       "ok":  false,
+                       "expected":  "present",
+                       "actual":  "absent",
+                       "optional":  1,
+                       "detail":  "requires zelosensor"
+                   },
+                   {
+                       "name":  "layer8:battery_level",
+                       "ok":  true,
+                       "expected":  "87",
+                       "actual":  "87",
+                       "optional":  0,
+                       "detail":  ""
+                   },
+                   {
+                       "name":  "layer5:gpu_renderer",
+                       "ok":  true,
+                       "expected":  "Mali-G710",
+                       "actual":  "GLES: ARM (Google), ANGLE (Google, Vulkan 1.3.0 (Mali-G710  (LLVM 10.0.0) (0x0000C0DE)), Mali-G710-5.0.0), OpenGL ES 3.1.0 (ANGLE 2.1.1 git hash: 35552d8fca88)",
+                       "optional":  0,
+                       "detail":  ""
+                   },
+                   {
+                       "name":  "tricky_store:keybox",
+                       "ok":  true,
+                       "expected":  "present",
+                       "actual":  "-rw-r--r-- 1 root root 7513 2026-12-16 04:16 /data/adb/tricky_store/keybox.xml",
+                       "optional":  0,
+                       "detail":  ""
+                   }
+               ]
 }
