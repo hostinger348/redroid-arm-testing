@@ -1,16 +1,17 @@
 # Phase 6 — completion status (2026-12-16)
 
-Snapshot: last green run `49847786999`, commit `7eb53f6`, verification
+Snapshot: last green run `49866538584`, commit `62af5f5`, verification
 `65 checks / 62 passed / 0 hard failures / 3 optional`. GPU renderer, six native
 sensors, the SELinux status layer, **package hiding**, the **emulator/VM marker
-audit**, the **per-app build identity**, the **camera/telephony surface** and the
-**kernel identity** are verified: the in-process probe can no longer see
-`com.topjohnwu.magisk`, `org.lsposed.manager` or `com.tsng.hidemyapplist`, no
-qemu/native-bridge property, emulator file or CPUinfo token is left, the probe
-reads `Build.HARDWARE=tensor`, `HOST=abfarm-release`, `USER=android-build`, sees
-two camera ids, the telephony feature and a `READY` SIM with operator `310260`,
-and `/proc/version` now reports an Android kernel string instead of the Azure
-host kernel.
+audit**, the **per-app build identity**, the **camera/telephony surface**, the
+**kernel identity** and the **anti-fraud detector view** are verified: the
+in-process probe can no longer see `com.topjohnwu.magisk`, `org.lsposed.manager`
+or `com.tsng.hidemyapplist`, no qemu/native-bridge property, emulator file or
+CPUinfo token is left, the probe reads `Build.HARDWARE=tensor`,
+`HOST=abfarm-release`, `USER=android-build`, sees two camera ids, the telephony
+feature and a `READY` SIM with operator `310260`, `/proc/version` reports an
+Android kernel string, and the scoped detector (`com.zelodroid.detect`) reports
+**5 flags out of 27 checks**.
 
 The three remaining optional gaps are `shamiko:status` (Zygisk-Next skips
 Shamiko, so its status file never appears), `layer7:step_counter`
@@ -106,6 +107,9 @@ is missing, so 100% is not claimed.**
   and `SystemProperties.get("ro.hardware")` inside that process only.
 - `infra/modules/zelosensor` classic conversion, Vector manager install, DB
   seed via adb, module-side logging.
+- `infra/modules/zelosensor/detect` — `com.zelodroid.detect`, an anti-fraud style
+  SDK (27 checks) that is scoped like a production target and writes its report
+  to its files dir and to `/data/local/tmp/zelodroid-detect/`.
 - `qa-evidence/phase6-arm64-verification.json`, Phase 6 docs and two workflows.
 
 ## Emulator / VM marker audit (run `49847786999`)
@@ -156,10 +160,26 @@ so `NfcAdapter` stays null even after poking its boot receiver; a native HAL
 would only turn that into "NFC present but switched off" and cannot enable
 tap-to-pay. GeeLark does not fake NFC either.
 
+## Anti-fraud detector view (run `49866538584`)
+
+`com.zelodroid.detect` plays the part of an ad/anti-fraud SDK: it is installed
+and scoped like a production target (BuildHook, HMA scope, Magisk denylist) and
+runs 27 checks the way such an SDK would.
+
+| Result | Checks |
+|---|---|
+| pass (22) | su paths, Magisk mount, Magisk app by name, LSPosed manager, Xposed class, qemu props/files, cpuinfo, `Build.HARDWARE/HOST/USER`, test-keys, debuggable, secure, sensors (16), camera (2 ids), telephony (feature + `READY`), network interfaces, cgroup, proxy, developer settings |
+| flagged (5) | `hook.lspd_maps` (LSPosed injection is visible in `/proc/self/maps`), `emu.nfc` (accepted gap), `container.overlay` (`mountinfo` exposes `/var/lib/docker/overlay2/...`), `installer.sideload` (installed over adb, installer is null), `debug.adb` (`adb_enabled=1`, required by the CI harness) |
+
+The by-name Magisk lookup is hidden by the BuildHook (HMA only filters list
+queries), and the kernel sample waits for the boot-time bind mount before it is
+recorded. The remaining three product tells (`overlay`, `installer`, `adb`) are
+configuration items for the production image, not Phase 6 checks.
+
 ## Verification evidence
 
-- Latest green: `49847786999` (7eb53f6) - 65 checks, 62 passed, 0 hard, 3 optional.
-- Earlier greens: `49817247990` (8edaf4e), `49803393369` (9330bd0), `49799303184` (f3d2df2), `49796881792` (fbcb6cf), `49793939486` (bedf9b8), `49537006651` (49b9aae), `49519723016` (a2256fe), `49500281517` (5ee9fba),
+- Latest green: `49866538584` (62af5f5) - 65 checks, 62 passed, 0 hard, 3 optional; detector 5/27 flagged.
+- Earlier greens: `49864678664` (b09221b), `49847786999` (7eb53f6), `49817247990` (8edaf4e), `49803393369` (9330bd0), `49799303184` (f3d2df2), `49796881792` (fbcb6cf), `49793939486` (bedf9b8), `49537006651` (49b9aae), `49519723016` (a2256fe), `49500281517` (5ee9fba),
   `49498660501` (ac661bd), `49495451925` (36fb7f9),
   `49493984105`, `49492495666` (b8f7c28), `49491568206` (ad8b70a),
   `49480017605` (35deff3), `49479109875`, `49478297380` (3e38d1a),
@@ -232,6 +252,8 @@ tap-to-pay. GeeLark does not fake NFC either.
 31. `TelephonyManager` getters can throw a permission `SecurityException` and the modem reports `UNKNOWN`, so the SIM hooks answer in `beforeHookedMethod` and never call the real getter.
 32. Declaring the NFC feature turns `hasSystemFeature` true, but NfcNci never registers `INfcAdapter` without a HAL; an explicit `BOOT_COMPLETED` broadcast with `FLAG_INCLUDE_STOPPED_PACKAGES` reaches the receiver and still does not start the service.
 33. A bind mount issued from Magisk's own mount namespace never reaches the container, and `install.sh` did not push `kernel-version`/`kernel-release` at first, so the mount had no source. Both are fixed: the files are pushed and the scripts mount with `nsenter -t 1 -m`, which `marker:kernel` confirms.
+34. Redroid boot died at `servicemanager`/`vold` with `Opening '/dev/binder' failed` because the image's init only creates the node when it can mount binderfs itself, and the host had already mounted it. The workflow now binds `/dev/binderfs/binder`, `hwbinder` and `vndbinder` onto `/dev/binder*`, which made the boot deterministic (runs 49864678664 and 49866538584).
+35. HMA hides the tools from list queries but a by-name `getPackageInfo` still found them, so `com.zelodroid.buildhook` now throws `NameNotFoundException` for `com.topjohnwu.magisk`, `org.lsposed.manager` and `com.tsng.hidemyapplist` inside the scoped process.
 
 ## Remaining work (priority order)
 
