@@ -559,6 +559,18 @@ if [[ "$SKIP_IDENTITY" == "0" && -n "$PROFILE" && -d "${PROFILE}/telephony-modul
   as_root "chmod 0644 /data/adb/modules/zelodroid_telephony/module.prop /data/adb/modules/zelodroid_telephony/system/etc/permissions/android.hardware.telephony.xml" >/dev/null 2>&1 || true
 fi
 
+# NFC feature surface; the image already ships NfcNci and the NFC HAL libs.
+if [[ "$SKIP_IDENTITY" == "0" && -n "$PROFILE" && -d "${PROFILE}/nfc-module" ]]; then
+  log "push nfc feature module"
+  as_root "rm -rf /data/adb/modules/zelodroid_nfc" >/dev/null 2>&1 || true
+  as_root "mkdir -p /data/adb/modules/zelodroid_nfc/system/etc/permissions" >/dev/null
+  "${ADB[@]}" push "${PROFILE}/nfc-module/module.prop" \
+    /data/adb/modules/zelodroid_nfc/module.prop >/dev/null
+  "${ADB[@]}" push "${PROFILE}/nfc-module/system/etc/permissions/android.hardware.nfc.xml" \
+    /data/adb/modules/zelodroid_nfc/system/etc/permissions/android.hardware.nfc.xml >/dev/null
+  as_root "chmod 0644 /data/adb/modules/zelodroid_nfc/module.prop /data/adb/modules/zelodroid_nfc/system/etc/permissions/android.hardware.nfc.xml" >/dev/null 2>&1 || true
+fi
+
 # Hide My Applist is an LSPosed APK, not a Magisk module.
 VECTOR_PAIRS=()
 HMA="$(find "$CACHE" -maxdepth 1 -type f -name 'hide-my-applist-*.apk' | head -n1 || true)"

@@ -462,5 +462,26 @@ EOF
 echo "identity module : ${MODULE_DIR}"
 echo "selinux module  : ${SELINUX_DIR}"
 echo "telephony module: ${TELEPHONY_DIR}"
+
+# Isolated NFC feature surface. The image already ships NfcNci and the NFC HAL
+# interface libraries; only the feature declaration is missing. Without it the
+# NFC service never starts, so NfcAdapter stays null for every app.
+NFC_DIR="${STAGE}/nfc-module"
+mkdir -p "${NFC_DIR}/system/etc/permissions"
+cat > "${NFC_DIR}/module.prop" <<'EOF'
+id=zelodroid_nfc
+name=ZeloDroid NFC Surface
+version=1.0
+versionCode=1
+author=ZeloDroid
+description=Declares the NFC feature the image's NfcNci app already implements.
+EOF
+cat > "${NFC_DIR}/system/etc/permissions/android.hardware.nfc.xml" <<'EOF'
+<?xml version="1.0" encoding="utf-8"?>
+<permissions>
+    <feature name="android.hardware.nfc" />
+</permissions>
+EOF
+echo "nfc module      : ${NFC_DIR}"
 echo "staged configs  : ${STAGE}"
 echo "boot the profile once, then run modules/install.sh --profile ${STAGE} and reboot"
