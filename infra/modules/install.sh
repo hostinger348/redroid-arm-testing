@@ -226,17 +226,14 @@ seed_vector_db() {
     apk_path="$(shell "pm path $pkg" | sed 's/^package://' | head -n1)"
     # Vector maps a module into system_server from a scope row whose
     # app_pkg_name is exactly "system" (ModuleDatabase.systemServerModuleRows),
-    # and a static-scope module such as HMA is pruned to that single claim. The
-    # row is therefore required; per-app rows are not written by hand.
+    # and a static-scope module such as HMA is pruned to that single claim. A
+    # normal module gets one row per scoped app (BuildHook into the probe).
     sql+="
     INSERT INTO modules (module_pkg_name, apk_path, enabled)
       VALUES ('${pkg}', '${apk_path}', 1)
-      ON CONFLICT(module_pkg_name) DO UPDATE SET enabled=1, apk_path=excluded.apk_path;"
-    if [[ "$scope" == "system" ]]; then
-      sql+="
+      ON CONFLICT(module_pkg_name) DO UPDATE SET enabled=1, apk_path=excluded.apk_path;
     INSERT OR IGNORE INTO scope (mid, app_pkg_name, user_id)
-      SELECT mid, 'system', 0 FROM modules WHERE module_pkg_name='${pkg}';"
-    fi
+      SELECT mid, '${scope}', 0 FROM modules WHERE module_pkg_name='${pkg}';"
   done
 
   # Vector maps its own manager while rebuilding the cache and inserts rows that
@@ -585,6 +582,16 @@ else
   # The probe writes its report here first; root can always read this path, while
   # the app's own files dir has gone missing mid-run before.
   as_root "mkdir -p /data/local/tmp/zelodroid-probe && chmod 0777 /data/local/tmp/zelodroid-probe" >/dev/null 2>&1 || true
+fi
+
+# ZeloDroid BuildHook is injected only into the scoped probe. ro.hardware cannot
+# be rewritten globally because hwcomposer.redroid.so and gralloc.redroid.so are
+# resolved from it, so the app-facing Build fields are replaced per process.
+BUILDHOOK_APK="$(find "$CACHE" -maxdepth 1 -type f -name 'buildhook-*.apk' | head -n1 || true)"
+if [[ -n "$BUILDHOOK_APK" ]]; then
+  log "install $(basename "$BUILDHOOK_APK")"
+  "${ADB[@]}" install -r -g "$BUILDHOOK_APK" >/dev/null
+  VECTOR_PAIRS+=("com.zelodroid.buildhook:com.zelodroid.sensorprobe")
 fi
 
 VECTOR_ZIP="$(find "$CACHE" -maxdepth 1 -type f -name 'lsposed-*.zip' | head -n1 || true)"

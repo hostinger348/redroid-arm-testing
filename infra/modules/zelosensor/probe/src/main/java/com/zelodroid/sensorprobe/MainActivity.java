@@ -99,7 +99,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
     };
 
     private static final String[] KERNEL_TOKENS = {
-            "redroid", "goldfish", "qemu", "ranchu",
+            "redroid", "goldfish", "qemu", "ranchu", "azure", "ubuntu",
     };
 
     private SensorManager manager;

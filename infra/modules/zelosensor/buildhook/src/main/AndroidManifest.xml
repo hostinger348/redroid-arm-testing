@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- An LSPosed module, not a user app: Vector injects it only into the
+         scoped packages (the probe), where it replaces the build fields that
+         still name the container image. -->
+    <application
+        android:allowBackup="false"
+        android:label="ZeloDroid Build Hook" />
+
+</manifest>

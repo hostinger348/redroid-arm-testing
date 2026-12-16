@@ -40,7 +40,7 @@ jobs:
       - name: Build module and probe
         working-directory: infra/modules/zelosensor
         run: |
-          gradle :module:assembleDebug :probe:assembleDebug --no-daemon --stacktrace
+          gradle :module:assembleDebug :probe:assembleDebug :buildhook:assembleDebug --no-daemon --stacktrace
 
       - name: Upload APKs
         uses: actions/upload-artifact@v4
@@ -49,4 +49,5 @@ jobs:
           path: |
             infra/modules/zelosensor/module/build/outputs/apk/debug/*.apk
             infra/modules/zelosensor/probe/build/outputs/apk/debug/*.apk
+            infra/modules/zelosensor/buildhook/build/outputs/apk/debug/*.apk
           retention-days: 14

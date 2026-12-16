@@ -196,6 +196,10 @@ emit_resetprop() {
   emit_resetprop ro.build.version.incremental "$INCREMENTAL"
   emit_resetprop ro.build.description "${DEVICE}-user ${ANDROID} ${BUILD_ID} ${INCREMENTAL} release-keys"
   emit_resetprop ro.build.flavor "${DEVICE}-user"
+  # Consumed by the ZeloDroid BuildHook module: the app-facing Build.HOST/USER
+  # cannot be rewritten globally, so the hook reads these per profile.
+  emit_resetprop ro.zelodroid.build.host "abfarm-release"
+  emit_resetprop ro.zelodroid.build.user "android-build"
   emit_resetprop ro.product.build.fingerprint "$FINGERPRINT"
   emit_resetprop ro.system.build.fingerprint "$FINGERPRINT"
   emit_resetprop ro.system_ext.build.fingerprint "$FINGERPRINT"

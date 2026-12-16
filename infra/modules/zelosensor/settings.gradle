@@ -17,4 +17,5 @@ dependencyResolutionManagement {
 rootProject.name = "zelosensor"
 include(":module")
 include(":probe")
+include(":buildhook")
 include(":xposed-stub")

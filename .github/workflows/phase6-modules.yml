@@ -36,13 +36,14 @@ jobs:
           gradle-version: '8.9'
       - name: Build ZeloSensor module and probe
         working-directory: infra/modules/zelosensor
-        run: gradle :module:assembleDebug :probe:assembleDebug --no-daemon --stacktrace
+        run: gradle :module:assembleDebug :probe:assembleDebug :buildhook:assembleDebug --no-daemon --stacktrace
       - uses: actions/upload-artifact@v4
         with:
           name: zelosensor-apks
           path: |
             infra/modules/zelosensor/module/build/outputs/apk/debug/*.apk
             infra/modules/zelosensor/probe/build/outputs/apk/debug/*.apk
+            infra/modules/zelosensor/buildhook/build/outputs/apk/debug/*.apk
           retention-days: 14
 
   sensorhal:
@@ -254,10 +255,12 @@ jobs:
           mkdir -p infra/modules/cache
           MODULE_APK="$(find /tmp/zelosensor-apks -name 'module-debug.apk' | head -n1)"
           PROBE_APK="$(find /tmp/zelosensor-apks -name 'probe-debug.apk' | head -n1)"
-          [ -n "$MODULE_APK" ] && [ -n "$PROBE_APK" ]
+          BUILD_APK="$(find /tmp/zelosensor-apks -name 'buildhook-debug.apk' | head -n1)"
+          [ -n "$MODULE_APK" ] && [ -n "$PROBE_APK" ] && [ -n "$BUILD_APK" ]
           cp "$MODULE_APK" infra/modules/cache/zelosensor-module.apk
           cp "$PROBE_APK" infra/modules/cache/zelosensor-probe.apk
-          ls -lh infra/modules/cache/zelosensor-*.apk
+          cp "$BUILD_APK" infra/modules/cache/buildhook-module.apk
+          ls -lh infra/modules/cache/zelosensor-*.apk infra/modules/cache/buildhook-*.apk
 
       - name: Install module stack and reboot
         run: |
