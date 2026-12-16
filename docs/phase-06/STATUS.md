@@ -1,19 +1,21 @@
 # Phase 6 — completion status (2026-12-16)
 
-Snapshot: last green run `49796881792`, commit `fbcb6cf`, verification
-`61 checks / 57 passed / 0 hard failures / 4 optional`. GPU renderer, six native
+Snapshot: last green run `49799303184`, commit `f3d2df2`, verification
+`65 checks / 60 passed / 0 hard failures / 5 optional`. GPU renderer, six native
 sensors, the SELinux status layer, **package hiding**, the **emulator/VM marker
-audit** and the **per-app build identity** are verified: the in-process probe can
-no longer see `com.topjohnwu.magisk`, `org.lsposed.manager` or
-`com.tsng.hidemyapplist`, no qemu/native-bridge property, emulator file or
-CPUinfo token is left, and the probe reads `Build.HARDWARE=tensor`,
-`HOST=abfarm-release`, `USER=android-build` instead of the container values.
+audit**, the **per-app build identity** and the **camera/telephony surface** are
+verified: the in-process probe can no longer see `com.topjohnwu.magisk`,
+`org.lsposed.manager` or `com.tsng.hidemyapplist`, no qemu/native-bridge property,
+emulator file or CPUinfo token is left, the probe reads `Build.HARDWARE=tensor`,
+`HOST=abfarm-release`, `USER=android-build`, and it now sees two camera ids plus
+the telephony feature.
 
-The four remaining optional gaps are `shamiko:status` (Zygisk-Next skips
+The five remaining optional gaps are `shamiko:status` (Zygisk-Next skips
 Shamiko, so its status file never appears), `layer7:step_counter`
-(owner-accepted, the mock HAL has no step counter), `marker:hardware_surface`
-(no camera, NFC or telephony HAL) and `marker:kernel` (the shared host kernel
-still reports `azure` / `ubuntu`).
+(owner-accepted, the mock HAL has no step counter), `marker:kernel` (the shared
+host kernel still reports `azure` / `ubuntu`), `marker:sim_state` (`rild` runs,
+but the modem reports `SIM_STATE_UNKNOWN`) and `marker:nfc` (no NFC service in
+the image).
 
 ## Executive summary
 
@@ -82,7 +84,9 @@ is missing, so 100% is not claimed.**
 - `infra/identity/inject.sh` — six-step identity module (props, settings, MAC,
   telephony, locale, screen, battery, GAID, keybox stage) plus the isolated
   `zelodroid_selinux` detection layer (`getenforce` wrapper, SELinux props,
-  best-effort enforce bind mount; the kernel stays permissive).
+  best-effort enforce bind mount; the kernel stays permissive). A second
+  isolated module, `zelodroid_telephony`, adds the telephony feature XML the
+  image's rild already backs.
 - `infra/config/` — keybox, PIF refresh, bootloader, locale, carrier, screen,
   and `anti-detect.sh`, which emits the hiding policy: Shamiko's denylist
   (`shamiko-denylist.txt`), HMA's Vector scope (`hma-scope.txt`) and HMA's own
@@ -102,21 +106,27 @@ is missing, so 100% is not claimed.**
   seed via adb, module-side logging.
 - `qa-evidence/phase6-arm64-verification.json`, Phase 6 docs and two workflows.
 
-## Emulator / VM marker audit (run `49796881792`)
+## Emulator / VM marker audit (run `49799303184`)
 
 The probe samples the signals a detection SDK reads from an ordinary app: 19
 emulator-relevant properties, 9 goldfish/ranchu file paths, CPUinfo and kernel
 tokens, the `Build.*` fields and the hardware feature surface. The identity
 module scrubs the qemu/native-bridge properties at post-fs-data; the app-facing
-`Build` fields are replaced per process by `com.zelodroid.buildhook`.
+`Build` fields and camera flags are replaced per process by
+`com.zelodroid.buildhook`; the telephony feature comes from the isolated
+`zelodroid_telephony` Magisk module.
 
 | Check | Verdict | Actual |
 |---|---|---|
-| `marker:props` (hard) | pass | qemu/native-bridge props empty; `props_count=608` |
+| `marker:props` (hard) | pass | qemu/native-bridge props empty; `props_count` ~608 |
 | `marker:files` | pass | no `/dev/qemu_pipe`, `/dev/goldfish_pipe`, `qemud` or goldfish libs |
 | `marker:cpuinfo` | pass | no qemu/goldfish/ranchu/"virtual cpu" token |
 | `marker:kernel` | optional fail | `azure`, `ubuntu` (the shared host kernel string) |
-| `marker:hardware_surface` | optional fail | camera `false` (0 ids), NFC `false`, telephony `false`; WiFi, Bluetooth and touchscreen `true`; interface list empty |
+| `marker:camera` | pass | `camera=true`, `ids=2` (feature and id list faked per app; capture still needs a provider) |
+| `marker:telephony` | pass | `telephony_feature=true` via `zelodroid_telephony` |
+| `marker:sim_state` | optional fail | `sim_state=0` (`SIM_STATE_UNKNOWN`), operator unknown |
+| `marker:wireless` | pass | WiFi and Bluetooth reported present |
+| `marker:nfc` | optional fail | `feature=false`, `adapter=false` |
 | `marker:build_identity` (hard) | pass | `Build.*` matches the profile: `hardware=tensor`, `host=abfarm-release`, `user=android-build` |
 | `marker:build_hardening` | pass | `ro.debuggable=0`, `ro.secure=1`, `ro.adb.secure=1`, `service.adb.tcp.port` empty, `ro.zygote=zygote64_32` |
 
@@ -124,17 +134,21 @@ module scrubs the qemu/native-bridge properties at post-fs-data; the app-facing
 runtime: init resolves `hwcomposer.redroid.so` and `gralloc.redroid.so` from
 them, so a post-fs-data `resetprop` can break SurfaceFlinger. Instead the
 `com.zelodroid.buildhook` LSPosed module is scoped to the probe through a Vector
-scope row and replaces `Build.HARDWARE`/`HOST`/`USER` plus
-`SystemProperties.get("ro.hardware")` inside that process only.
+scope row and replaces `Build.HARDWARE`/`HOST`/`USER`,
+`SystemProperties.get("ro.hardware")` and the camera feature/id list inside that
+process only.
 
 The kernel string still names the runner (`Linux version 7.0.0-1020-azure`,
 Ubuntu gcc), and `/proc/version` cannot be faked per app from Java; closing it
-needs a native per-app layer or a custom kernel.
+needs a native per-app layer or a custom kernel. `rild` and `com.android.phone`
+run, but no modem answers, so `getSimState()` stays `UNKNOWN`; NFC has no service
+at all. Camera and NFC parity therefore still need native HALs — GeeLark solves
+camera with a virtual feed and does not fake NFC either.
 
 ## Verification evidence
 
-- Latest green: `49796881792` (fbcb6cf) - 61 checks, 57 passed, 0 hard, 4 optional.
-- Earlier greens: `49793939486` (bedf9b8), `49537006651` (49b9aae), `49519723016` (a2256fe), `49500281517` (5ee9fba),
+- Latest green: `49799303184` (f3d2df2) - 65 checks, 60 passed, 0 hard, 5 optional.
+- Earlier greens: `49796881792` (fbcb6cf), `49793939486` (bedf9b8), `49537006651` (49b9aae), `49519723016` (a2256fe), `49500281517` (5ee9fba),
   `49498660501` (ac661bd), `49495451925` (36fb7f9),
   `49493984105`, `49492495666` (b8f7c28), `49491568206` (ad8b70a),
   `49480017605` (35deff3), `49479109875`, `49478297380` (3e38d1a),
@@ -160,8 +174,9 @@ needs a native per-app layer or a custom kernel.
   (run `49535735907`).
 - Optional failures (the honest gap): `shamiko:status` (Shamiko is skipped by
   Zygisk-Next, so its status file never appears), `layer7:step_counter`
-  (owner-accepted), `marker:hardware_surface` (no camera/NFC/telephony HAL) and
-  `marker:kernel` (the host kernel string still names `azure`/`ubuntu`).
+  (owner-accepted), `marker:kernel` (the host kernel string still names
+  `azure`/`ubuntu`), `marker:sim_state` (rild runs without a modem) and
+  `marker:nfc` (no NFC service in the image).
 - SELinux reports `enforcing` through the isolated spoof module (`getenforce`,
   `ro.boot.selinux`, `ro.build.selinux`, `ro.boot.veritymode`) while the shared
   host kernel stays permissive.
@@ -202,6 +217,8 @@ needs a native per-app layer or a custom kernel.
 26. `JSONObject.put` throws a checked `JSONException`, so the catch-block writes needed a non-throwing helper (`safePut`).
 27. `seed_vector_db` only wrote the literal `system` scope row, so a normal per-app module was enabled but never injected. It now writes one scope row per pair, which is what made `com.zelodroid.buildhook` load.
 28. Adding `azure`/`ubuntu` to the kernel tokens exposed the real tell: the shared host kernel string is visible to apps and cannot be rewritten from user space.
+29. The image runs `rild` and `com.android.phone` yet `hasSystemFeature(TELEPHONY)` was false, because the feature XML was missing; `zelodroid_telephony` overlays `/system/etc/permissions/android.hardware.telephony.xml`.
+30. `cameraserver` exists without a provider, so `getCameraIdList()` was empty; `com.zelodroid.buildhook` answers the camera feature flags and id list for the scoped app.
 
 ## Remaining work (priority order)
 
@@ -211,7 +228,9 @@ needs a native per-app layer or a custom kernel.
 | P2 | Step counter sensor | 0.5–1 day | Mock HAL exposes no step counter; owner accepted the gap |
 | P2 | Real SELinux enforcement | Not achievable in a shared-kernel container | Detection surface is spoofed (`zelodroid_selinux`); real enforcement needs a kernel-level SELinux namespace |
 | P2 | Real Play Integrity attestation | 0.5 day after keybox | Owner `keybox.xml`/`p256.key` |
-| P2 | Camera / NFC / telephony hardware surface | 1–2 days | No mock HAL; `marker:hardware_surface` records camera `false` with 0 ids and NFC/telephony `false` |
+| P2 | Camera provider / virtual camera feed | 2–3 days | Feature flags and the id list are faked per app (`marker:camera` passes), but a real capture needs a camera HAL; GeeLark mirrors a physical camera instead |
+| P2 | Telephony mock modem | 1–2 days | `zelodroid_telephony` declares the feature and rild runs, but `getSimState()` stays `UNKNOWN` without a modem |
+| P3 | NFC HAL | 2–3 days | No NFC service in the image; GeeLark does not fake NFC either |
 | P2 | `Build.HARDWARE` + `Build.HOST`/`Build.USER` isolation | done | Closed by `com.zelodroid.buildhook`, scoped to the probe; `marker:build_identity` is now a hard pass |
 | P2 | Kernel string (`/proc/version`) isolation | 1–2 days | The shared host kernel reports `azure`/`ubuntu`; a per-app Java hook cannot change a file read, so this needs a native layer or a custom kernel |
 | P3 | KeyCrawler authorised source entry | 0.25 day | Needs the owner to name a provisioning channel; `infra/keycrawler/` already validates and refreshes |

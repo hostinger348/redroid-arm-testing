@@ -2,14 +2,14 @@
     "phase":  6,
     "verified_at":  "2026-12-16",
     "workflow":  "ZeloDroid Phase 6 — Module integration (ARM64)",
-    "run_id":  49796881792,
-    "commit":  "fbcb6cf",
-    "run_url":  "https://github.com/hostinger348/redroid-arm-testing/actions/runs/49796881792",
+    "run_id":  49799303184,
+    "commit":  "f3d2df2",
+    "run_url":  "https://github.com/hostinger348/redroid-arm-testing/actions/runs/49799303184",
     "summary":  {
-                    "total":  61,
-                    "passed":  57,
+                    "total":  65,
+                    "passed":  60,
                     "failed":  0,
-                    "optional_failed":  4
+                    "optional_failed":  5
                 },
     "checks":  [
                    {
@@ -237,12 +237,44 @@
                        "detail":  ""
                    },
                    {
-                       "name":  "marker:hardware_surface",
+                       "name":  "marker:camera",
+                       "ok":  true,
+                       "expected":  "feature + \u003e0 ids",
+                       "actual":  "camera=true, ids=2",
+                       "optional":  0,
+                       "detail":  ""
+                   },
+                   {
+                       "name":  "marker:telephony",
+                       "ok":  true,
+                       "expected":  "feature present",
+                       "actual":  "telephony_feature=true",
+                       "optional":  0,
+                       "detail":  ""
+                   },
+                   {
+                       "name":  "marker:sim_state",
                        "ok":  false,
-                       "expected":  "camera+wifi+bt+nfc",
-                       "actual":  "camera=?/ids=0, wifi=true, bt=true/true, nfc=?/?",
+                       "expected":  "READY(5)",
+                       "actual":  "sim_state=0, operator=unknown",
                        "optional":  1,
-                       "detail":  "needs a mock camera/wifi/bt/nfc HAL, tracked as the next isolation step"
+                       "detail":  "rild runs but reports no READY SIM; a mock modem is the remaining telephony step"
+                   },
+                   {
+                       "name":  "marker:wireless",
+                       "ok":  true,
+                       "expected":  "wifi+bt",
+                       "actual":  "wifi and bluetooth reported present",
+                       "optional":  0,
+                       "detail":  ""
+                   },
+                   {
+                       "name":  "marker:nfc",
+                       "ok":  false,
+                       "expected":  "feature + adapter",
+                       "actual":  "feature=false, adapter=false",
+                       "optional":  1,
+                       "detail":  "no NFC service in the image; a native NFC HAL is required (GeeLark does not fake NFC either)"
                    },
                    {
                        "name":  "marker:build_hardening",
@@ -496,7 +528,7 @@
                        "name":  "tricky_store:keybox",
                        "ok":  true,
                        "expected":  "present",
-                       "actual":  "-rw-r--r-- 1 root root 7513 2026-12-16 04:32 /data/adb/tricky_store/keybox.xml",
+                       "actual":  "-rw-r--r-- 1 root root 7513 2026-12-16 04:45 /data/adb/tricky_store/keybox.xml",
                        "optional":  0,
                        "detail":  ""
                    }
