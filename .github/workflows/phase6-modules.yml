@@ -392,7 +392,7 @@ jobs:
             'logcat -d -b all | grep -iE "nfc" | tail -120' \
             > evidence/nfc-logcat.txt 2>&1
           docker exec rd-p6 /system/bin/sh -c \
-            'pm enable com.android.nfc; am start-service -n com.android.nfc/.NfcService' \
+            'pm enable com.android.nfc; am broadcast -a android.intent.action.BOOT_COMPLETED -f 32 -n com.android.nfc/.NfcBootCompletedReceiver; sleep 2; pidof com.android.nfc' \
             > evidence/nfc-start.txt 2>&1
           sleep 3
           docker exec rd-p6 /system/bin/sh -c 'pidof com.android.nfc' >> evidence/nfc-start.txt 2>&1
