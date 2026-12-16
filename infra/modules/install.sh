@@ -622,6 +622,7 @@ fi
 
 # The detector plays the role of an ad/anti-fraud SDK. It runs scoped like a
 # target app, so what it reports is what such an SDK would see in this profile.
+# Scope is added before the Vector seed, so the BuildHook applies on first boot.
 DETECT_APK="$(find "$CACHE" -maxdepth 1 -type f -name 'detect-*.apk' | head -n1 || true)"
 if [[ -n "$DETECT_APK" ]]; then
   log "install $(basename "$DETECT_APK")"
