@@ -163,7 +163,16 @@ jobs:
               # runs as uid 1000 inside the container.
               sudo chmod 0666 /dev/binderfs/binder /dev/binderfs/hwbinder \
                 /dev/binderfs/vndbinder /dev/binderfs/binder-control 2>/dev/null || true
-              binder_args=(-v /dev/binderfs:/dev/binderfs)
+              # The image's init only symlinks /dev/binder when it can mount
+              # binderfs itself; with the host mount already in place that step
+              # is skipped and servicemanager aborts with "Opening '/dev/binder'
+              # failed". Bind the nodes directly so the device exists either way.
+              binder_args=(
+                -v /dev/binderfs:/dev/binderfs
+                -v /dev/binderfs/binder:/dev/binder
+                -v /dev/binderfs/hwbinder:/dev/hwbinder
+                -v /dev/binderfs/vndbinder:/dev/vndbinder
+              )
               echo "binderfs=mounted"
             else
               echo "binderfs=unavailable"
