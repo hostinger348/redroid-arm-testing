@@ -234,6 +234,25 @@ emit_resetprop() {
   emit_resetprop ro.boot.vbmeta.device_state "$( [[ "$(get '.security.bootloader_locked')" == "true" ]] && echo locked || echo unlocked )"
   emit_resetprop ro.build.selinux "$(require '.security.selinux')"
 
+  # Emulator / VM marker scrub. A goldfish or container build publishes these
+  # names; the probe audits the same list from inside a normal app, so a
+  # leftover turns marker:props red instead of shipping silently.
+  emit_resetprop ro.kernel.qemu ""
+  emit_resetprop ro.boot.qemu ""
+  emit_resetprop ro.boot.qemu.avd_name ""
+  emit_resetprop ro.boot.qemu.gltransport ""
+  emit_resetprop init.svc.qemud ""
+  emit_resetprop init.svc.goldfish-logcat ""
+  emit_resetprop qemu.hw.mainkeys ""
+  emit_resetprop qemu.sf.lcd_density ""
+  emit_resetprop ro.enable.native.bridge.exec "0"
+  emit_resetprop ro.dalvik.vm.native.bridge ""
+
+  # ro.hardware / ro.board.platform are deliberately NOT rewritten: init and
+  # hw_get_module resolve HAL variants from them, so changing them after
+  # post-fs-data can break sensor/gralloc loading. They stay in the probe audit
+  # (marker:build_identity) until a per-app isolated layer can fake them.
+
   echo 'log -t "$LOG_TAG" "identity props applied"'
 } > "${MODULE_DIR}/post-fs-data.sh"
 chmod 0755 "${MODULE_DIR}/post-fs-data.sh"

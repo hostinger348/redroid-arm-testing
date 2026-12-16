@@ -424,6 +424,106 @@ if [[ -n "$POLICY_DIR" && -f "${POLICY_DIR}/policy-probe.txt" ]]; then
       # marker stays informational rather than failing the run.
       record "hide:su_binary" false "hidden" "su=${su_state}"
     fi
+
+    # ------------------------------------------------------------------
+    # Emulator / VM marker audit. The probe is a normal app, so these are the
+    # values a detection SDK reads. The identity module scrubs the qemu and
+    # native-bridge props; anything OS- or hardware-level stays optional until
+    # an isolated HAL layer exists (recorded in docs/phase-06/STATUS.md).
+    # ------------------------------------------------------------------
+    if [[ "$(printf '%s' "$report" | jq -r 'if (.data | has("markers")) then "yes" else "no" end' 2>/dev/null || echo no)" != "yes" ]]; then
+      record "marker:report" false "markers present" "probe report has no markers" 1 "logcat fallback carries the pre-audit shape"
+    else
+      marker_props="$(printf '%s' "$report" | jq -c '.data.markers.props // {}' 2>/dev/null || echo '{}')"
+      props_count="$(printf '%s' "$report" | jq -r '.data.markers.props_count // 0' 2>/dev/null || echo 0)"
+      leftovers=""
+      for key in ro.kernel.qemu ro.boot.qemu ro.boot.qemu.avd_name ro.boot.qemu.gltransport \
+                 init.svc.qemud init.svc.goldfish-logcat qemu.hw.mainkeys qemu.sf.lcd_density \
+                 ro.enable.native.bridge.exec ro.dalvik.vm.native.bridge; do
+        value="$(printf '%s' "$marker_props" | jq -r --arg k "$key" '.[$k] // ""' 2>/dev/null || echo "")"
+        case "$value" in
+          ""|"0"|"stopped") ;;
+          *) leftovers="${leftovers}${leftovers:+, }${key}=${value}" ;;
+        esac
+      done
+      if ! [[ "$props_count" =~ ^[0-9]+$ ]] || [[ "$props_count" -lt 50 ]]; then
+        record "marker:props" false "no emulator props" "${props_count:-0} properties read" 1 "the probe could not dump the property space"
+      elif [[ -z "$leftovers" ]]; then
+        record "marker:props" true "no emulator props" "qemu/native-bridge props are empty"
+      else
+        record "marker:props" false "no emulator props" "$leftovers"
+      fi
+
+      cpu_hits="$(printf '%s' "$report" | jq -r '((.data.markers.cpuinfo_hits // {}) | keys | join(", "))' 2>/dev/null || echo "")"
+      if [[ -z "$cpu_hits" ]]; then
+        record "marker:cpuinfo" true "no qemu tokens" "cpuinfo clean"
+      else
+        record "marker:cpuinfo" false "no qemu tokens" "$cpu_hits" 1 "CPU identity is fixed at boot and cannot be changed from user space"
+      fi
+
+      kernel_hits="$(printf '%s' "$report" | jq -r '((.data.markers.kernel_hits // {}) | keys | join(", "))' 2>/dev/null || echo "")"
+      if [[ -z "$kernel_hits" ]]; then
+        record "marker:kernel" true "no container tokens" "kernel string clean"
+      else
+        record "marker:kernel" false "no container tokens" "$kernel_hits" 1 "the shared host kernel string cannot be changed inside the container"
+      fi
+
+      file_hits="$(printf '%s' "$report" | jq -r '[.data.markers.files // {} | to_entries[] | select(.value == true) | .key] | join(", ")' 2>/dev/null || echo "")"
+      if [[ -z "$file_hits" ]]; then
+        record "marker:files" true "no emulator files" "no qemu/goldfish paths visible"
+      else
+        record "marker:files" false "no emulator files" "$file_hits" 1 "shipped by the image; removing them is a build-time change"
+      fi
+
+      features="$(printf '%s' "$report" | jq -c '.data.markers.features // {}' 2>/dev/null || echo '{}')"
+      feats_ok="$(printf '%s' "$features" | jq -r '
+        [ (.camera_feature == true),
+          ((.camera_ids | type) == "number" and .camera_ids > 0),
+          (.wifi_feature == true),
+          (.bluetooth_feature == true),
+          (.bluetooth_adapter == true),
+          (.nfc_feature == true),
+          (.nfc_adapter == true) ] | all' 2>/dev/null || echo false)"
+      if [[ "$feats_ok" == "true" ]]; then
+        record "marker:hardware_surface" true "camera+wifi+bt+nfc" "all reported present"
+      else
+        record "marker:hardware_surface" false "camera+wifi+bt+nfc" \
+          "camera=$(printf '%s' "$features" | jq -r '.camera_feature // "?"' 2>/dev/null)/ids=$(printf '%s' "$features" | jq -r '.camera_ids // "?"' 2>/dev/null), wifi=$(printf '%s' "$features" | jq -r '.wifi_feature // "?"' 2>/dev/null), bt=$(printf '%s' "$features" | jq -r '.bluetooth_feature // "?"' 2>/dev/null)/$(printf '%s' "$features" | jq -r '.bluetooth_adapter // "?"' 2>/dev/null), nfc=$(printf '%s' "$features" | jq -r '.nfc_feature // "?"' 2>/dev/null)/$(printf '%s' "$features" | jq -r '.nfc_adapter // "?"' 2>/dev/null)" \
+          1 "needs a mock camera/wifi/bt/nfc HAL, tracked as the next isolation step"
+      fi
+
+      hardening="debuggable=$(printf '%s' "$marker_props" | jq -r '."ro.debuggable" // "?"' 2>/dev/null), secure=$(printf '%s' "$marker_props" | jq -r '."ro.secure" // "?"' 2>/dev/null), adb_tcp=$(printf '%s' "$marker_props" | jq -r '."service.adb.tcp.port" // "?"' 2>/dev/null), zygote=$(printf '%s' "$marker_props" | jq -r '."ro.zygote" // "?"' 2>/dev/null)"
+      if [[ "$(printf '%s' "$marker_props" | jq -r '."ro.debuggable" // ""' 2>/dev/null)" == "0" && \
+            "$(printf '%s' "$marker_props" | jq -r '."ro.secure" // ""' 2>/dev/null)" == "1" ]]; then
+        record "marker:build_hardening" true "debuggable=0 secure=1" "$hardening"
+      else
+        record "marker:build_hardening" false "debuggable=0 secure=1" "$hardening" 1 "the CI transport needs TCP adb; production profiles should unset it"
+      fi
+
+      if [[ -n "$PROFILE" ]]; then
+        build_seen="$(printf '%s' "$report" | jq -c '.data.markers.build // {}' 2>/dev/null || echo '{}')"
+        build_mismatch=""
+        check_build() {
+          local field="$1" expected="$2" actual
+          actual="$(printf '%s' "$build_seen" | jq -r --arg k "$field" '.[$k] // ""' 2>/dev/null || echo "")"
+          if [[ "$actual" != "$expected" ]]; then
+            build_mismatch="${build_mismatch}${build_mismatch:+, }${field}=${actual:-missing}"
+          fi
+        }
+        check_build manufacturer "$(profile_get '.device.manufacturer')"
+        check_build brand "$(profile_get '.device.brand')"
+        check_build model "$(profile_get '.device.model')"
+        check_build device "$(profile_get '.device.device_codename')"
+        check_build product "$(profile_get '.device.product')"
+        check_build board "$(profile_get '.device.board')"
+        check_build hardware "$(profile_get '.device.hardware')"
+        if [[ -z "$build_mismatch" ]]; then
+          record "marker:build_identity" true "profile build fields" "Build.* matches the profile"
+        else
+          record "marker:build_identity" false "profile build fields" "$build_mismatch" 1 "app-facing Build fields; ro.hardware cannot be rewritten safely at runtime"
+        fi
+      fi
+    fi
   fi
 fi
 

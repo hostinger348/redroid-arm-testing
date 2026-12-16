@@ -1,21 +1,34 @@
 package com.zelodroid.sensorprobe;
 
 import android.app.Activity;
+import android.bluetooth.BluetoothAdapter;
+import android.content.pm.PackageManager;
 import android.hardware.Sensor;
 import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
 import android.hardware.SensorManager;
+import android.hardware.camera2.CameraManager;
+import android.net.NetworkInterface;
+import android.nfc.NfcAdapter;
 import android.os.Bundle;
+import android.provider.Settings;
 import android.util.Log;
 import android.widget.TextView;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.io.BufferedReader;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
+import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import java.util.Enumeration;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 /**
  * Phase 6 probe. Two jobs:
@@ -43,6 +56,50 @@ public final class MainActivity extends Activity implements SensorEventListener 
             "/system/xbin/su",
             "/sbin/su",
             "/system/sbin/su",
+    };
+
+    /** Properties only a goldfish/ranchu image publishes; a Pixel leaves them empty. */
+    private static final String[] MARKER_PROPS = {
+            "ro.kernel.qemu",
+            "ro.boot.qemu",
+            "ro.boot.qemu.avd_name",
+            "ro.boot.qemu.gltransport",
+            "init.svc.qemud",
+            "init.svc.goldfish-logcat",
+            "qemu.hw.mainkeys",
+            "qemu.sf.lcd_density",
+            "ro.enable.native.bridge.exec",
+            "ro.dalvik.vm.native.bridge",
+            "ro.hardware",
+            "ro.boot.hardware",
+            "ro.board.platform",
+            "ro.product.board",
+            "ro.debuggable",
+            "ro.secure",
+            "service.adb.tcp.port",
+            "ro.adb.secure",
+            "ro.zygote",
+    };
+
+    /** Files that only the emulator/container images ship. */
+    private static final String[] MARKER_FILES = {
+            "/dev/qemu_pipe",
+            "/dev/goldfish_pipe",
+            "/dev/socket/qemud",
+            "/system/bin/qemud",
+            "/system/lib64/libc_malloc_debug_qemu.so",
+            "/system/lib/libc_malloc_debug_qemu.so",
+            "/sys/qemu_trace",
+            "/vendor/lib64/hw/gralloc.goldfish.so",
+            "/vendor/lib64/hw/hwcomposer.goldfish.so",
+    };
+
+    private static final String[] CPUINFO_TOKENS = {
+            "qemu", "goldfish", "ranchu", "virtual cpu",
+    };
+
+    private static final String[] KERNEL_TOKENS = {
+            "redroid", "goldfish", "qemu", "ranchu",
     };
 
     private SensorManager manager;
@@ -151,6 +208,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
             data.put("packages", found);
             data.put("total_packages", total);
             data.put("root", root);
+            data.put("markers", collectMarkers());
 
             writeState("done", data);
             Log.i(TAG, "visibility json=" + data);
@@ -164,6 +222,167 @@ public final class MainActivity extends Activity implements SensorEventListener 
                 // nothing else to record
             }
         }
+    }
+
+    /**
+     * Emulator / VM marker audit. Everything here is what an ordinary app can
+     * read without root, so it matches what a detection SDK would sample.
+     */
+    private JSONObject collectMarkers() {
+        JSONObject markers = new JSONObject();
+        try {
+            Map<String, String> props = readAllProps();
+
+            JSONObject propValues = new JSONObject();
+            for (String name : MARKER_PROPS) {
+                String value = props.get(name);
+                propValues.put(name, value == null ? "" : value);
+            }
+            markers.put("props", propValues);
+            markers.put("props_count", props.size());
+
+            JSONObject files = new JSONObject();
+            for (String path : MARKER_FILES) {
+                files.put(path, new File(path).exists());
+            }
+            markers.put("files", files);
+
+            String cpuinfo = readTextFile("/proc/cpuinfo").toLowerCase(Locale.US);
+            JSONObject cpuHits = new JSONObject();
+            for (String token : CPUINFO_TOKENS) {
+                if (cpuinfo.contains(token)) {
+                    cpuHits.put(token, true);
+                }
+            }
+            markers.put("cpuinfo_hits", cpuHits);
+
+            String kernel = readTextFile("/proc/version");
+            JSONObject kernelHits = new JSONObject();
+            String kernelLower = kernel.toLowerCase(Locale.US);
+            for (String token : KERNEL_TOKENS) {
+                if (kernelLower.contains(token)) {
+                    kernelHits.put(token, true);
+                }
+            }
+            markers.put("kernel", kernel);
+            markers.put("kernel_hits", kernelHits);
+
+            JSONObject build = new JSONObject();
+            build.put("manufacturer", nullToEmpty(android.os.Build.MANUFACTURER));
+            build.put("brand", nullToEmpty(android.os.Build.BRAND));
+            build.put("model", nullToEmpty(android.os.Build.MODEL));
+            build.put("device", nullToEmpty(android.os.Build.DEVICE));
+            build.put("product", nullToEmpty(android.os.Build.PRODUCT));
+            build.put("hardware", nullToEmpty(android.os.Build.HARDWARE));
+            build.put("board", nullToEmpty(android.os.Build.BOARD));
+            build.put("fingerprint", nullToEmpty(android.os.Build.FINGERPRINT));
+            build.put("tags", nullToEmpty(android.os.Build.TAGS));
+            build.put("type", nullToEmpty(android.os.Build.TYPE));
+            build.put("host", nullToEmpty(android.os.Build.HOST));
+            build.put("user", nullToEmpty(android.os.Build.USER));
+            markers.put("build", build);
+
+            markers.put("features", collectFeatures());
+
+            JSONArray interfaces = new JSONArray();
+            try {
+                Enumeration<NetworkInterface> list = NetworkInterface.getNetworkInterfaces();
+                while (list != null && list.hasMoreElements()) {
+                    interfaces.put(list.nextElement().getName());
+                }
+            } catch (Exception ignored) {
+                // an empty list is still a report
+            }
+            markers.put("interfaces", interfaces);
+        } catch (Throwable error) {
+            Log.e(TAG, "marker collection failed", error);
+        }
+        return markers;
+    }
+
+    private JSONObject collectFeatures() {
+        JSONObject features = new JSONObject();
+        PackageManager pm = getPackageManager();
+        try {
+            features.put("camera_feature", pm.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY));
+            features.put("wifi_feature", pm.hasSystemFeature(PackageManager.FEATURE_WIFI));
+            features.put("bluetooth_feature", pm.hasSystemFeature(PackageManager.FEATURE_BLUETOOTH));
+            features.put("nfc_feature", pm.hasSystemFeature(PackageManager.FEATURE_NFC));
+            features.put("telephony_feature", pm.hasSystemFeature(PackageManager.FEATURE_TELEPHONY));
+            features.put("touchscreen_feature", pm.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN));
+        } catch (Throwable ignored) {
+            // a partial feature map is still useful
+        }
+        try {
+            CameraManager cameras = (CameraManager) getSystemService(CAMERA_SERVICE);
+            features.put("camera_ids", cameras == null ? -1 : cameras.getCameraIdList().length);
+        } catch (Throwable error) {
+            features.put("camera_ids", -1);
+        }
+        try {
+            features.put("bluetooth_adapter", BluetoothAdapter.getDefaultAdapter() != null);
+        } catch (Throwable error) {
+            features.put("bluetooth_adapter", "unknown");
+        }
+        try {
+            features.put("nfc_adapter", NfcAdapter.getDefaultAdapter(this) != null);
+        } catch (Throwable error) {
+            features.put("nfc_adapter", "unknown");
+        }
+        try {
+            features.put("adb_enabled", Settings.Global.getInt(getContentResolver(),
+                    Settings.Global.ADB_ENABLED, -1));
+            features.put("development_settings_enabled", Settings.Global.getInt(getContentResolver(),
+                    Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, -1));
+        } catch (Throwable error) {
+            features.put("adb_enabled", -1);
+            features.put("development_settings_enabled", -1);
+        }
+        return features;
+    }
+
+    /** Dumps the property space with one getprop call; no root required. */
+    private static Map<String, String> readAllProps() {
+        Map<String, String> props = new HashMap<>();
+        try {
+            Process process = Runtime.getRuntime().exec("getprop");
+            try (BufferedReader reader = new BufferedReader(
+                    new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = reader.readLine()) != null) {
+                    int sep = line.indexOf("]: [");
+                    if (!line.startsWith("[") || sep < 1 || !line.endsWith("]")) {
+                        continue;
+                    }
+                    props.put(line.substring(1, sep), line.substring(sep + 4, line.length() - 1));
+                }
+            }
+            process.waitFor();
+        } catch (Exception ignored) {
+            // an empty map is reported as-is
+        }
+        return props;
+    }
+
+    private static String readTextFile(String path) {
+        try (BufferedReader reader = new BufferedReader(
+                new InputStreamReader(new FileInputStream(path), StandardCharsets.UTF_8))) {
+            StringBuilder out = new StringBuilder();
+            String line;
+            while ((line = reader.readLine()) != null) {
+                if (out.length() > 0) {
+                    out.append('\n');
+                }
+                out.append(line);
+            }
+            return out.toString();
+        } catch (Exception ignored) {
+            return "";
+        }
+    }
+
+    private static String nullToEmpty(String value) {
+        return value == null ? "" : value;
     }
 
     @Override
