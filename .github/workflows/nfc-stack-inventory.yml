@@ -1,0 +1,49 @@
+name: NFC stack inventory — Redroid 14 arm64
+
+# Evidence-only: lists every NFC-related file in the Redroid 14 base image, so we
+# know whether the NfcNci app, the NFC HAL libraries and the feature XML exist
+# before writing a stub HAL.
+
+on:
+  push:
+    paths:
+      - '.github/workflows/nfc-stack-inventory.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  inventory:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    steps:
+      - name: Pull Redroid 14 and list NFC paths
+        run: |
+          set -euo pipefail
+          IMAGE=redroid/redroid@sha256:d9ef29d08c5e7ff6d4771a9894d4df47725d9a733dc251c47bc40782cc86359a
+          docker pull "$IMAGE"
+          docker rm -f r14n >/dev/null 2>&1 || true
+          docker create --name r14n "$IMAGE"
+          mkdir -p out
+          docker export r14n | tar -t 2>/dev/null | grep -i 'nfc' | sort > out/nfc-paths.txt || true
+          docker rm -f r14n >/dev/null 2>&1 || true
+          {
+            echo "== NFC paths =="
+            cat out/nfc-paths.txt
+            echo
+            echo "== NfcNci app =="
+            grep -iE 'NfcNci|com\.android\.nfc' out/nfc-paths.txt || echo "not present"
+            echo
+            echo "== NFC HAL libraries =="
+            grep -iE 'android\.hardware\.nfc|nfc\.so|libnfc' out/nfc-paths.txt || echo "no HAL library"
+            echo
+            echo "== NFC feature XML =="
+            grep -iE 'nfc.*\.xml|feature.*nfc' out/nfc-paths.txt || echo "no feature XML"
+          } | tee out/summary.txt
+      - name: Upload inventory
+        uses: actions/upload-artifact@v4
+        with:
+          name: nfc-stack-inventory
+          path: out/
+          retention-days: 14
