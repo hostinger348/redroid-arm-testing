@@ -141,9 +141,11 @@ The kernel string still names the runner (`Linux version 7.0.0-1020-azure`,
 Ubuntu gcc), and `/proc/version` cannot be faked per app from Java; closing it
 needs a native per-app layer or a custom kernel. `rild` and `com.android.phone`
 run without a modem, so `TelephonyManager` is answered per app from the identity
-properties (`READY`, `310260`, T-Mobile); NFC has no service at all. Camera and
-NFC parity therefore still need native HALs — GeeLark solves camera with a
-virtual feed and does not fake NFC either.
+properties (`READY`, `310260`, T-Mobile); NFC has no service at all. Camera parity
+is **closed at the app-facing layer** by owner decision (2026-12-16): the
+feature flags and the two-id list are what detection checks read, and a real
+capture is out of scope. NFC still needs a native HAL — GeeLark does not fake NFC
+either.
 
 ## Verification evidence
 
@@ -228,7 +230,7 @@ virtual feed and does not fake NFC either.
 | P2 | Step counter sensor | 0.5–1 day | Mock HAL exposes no step counter; owner accepted the gap |
 | P2 | Real SELinux enforcement | Not achievable in a shared-kernel container | Detection surface is spoofed (`zelodroid_selinux`); real enforcement needs a kernel-level SELinux namespace |
 | P2 | Real Play Integrity attestation | 0.5 day after keybox | Owner `keybox.xml`/`p256.key` |
-| P2 | Camera provider / virtual camera feed | 2–3 days | Feature flags and the id list are faked per app (`marker:camera` passes), but a real capture needs a camera HAL; GeeLark mirrors a physical camera instead |
+| P2 | Camera surface (feature + id list) | done | Owner accepted app-facing parity on 2026-12-16 (`marker:camera` passes with `ids=2`); real capture is out of scope, so no camera HAL is planned |
 | P2 | Telephony mock modem | done (app-facing) | `zelodroid_telephony` declares the feature and `com.zelodroid.buildhook` answers `READY`/`310260`; a real modem is out of scope |
 | P3 | NFC HAL | 2–3 days | No NFC service in the image; GeeLark does not fake NFC either |
 | P2 | `Build.HARDWARE` + `Build.HOST`/`Build.USER` isolation | done | Closed by `com.zelodroid.buildhook`, scoped to the probe; `marker:build_identity` is now a hard pass |
