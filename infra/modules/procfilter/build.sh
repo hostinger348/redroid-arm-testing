@@ -58,6 +58,27 @@ with open(path, "w", encoding="utf-8") as handle:
     handle.write(text)
 PY
 
+# Redroid's linker is stripped of the soinfo::call_constructors/call_destructors
+# debug symbols ShadowHook's linker module expects, so its init fails with
+# SHADOWHOOK_ERRNO_INIT_LINKER (12) before any hook is installed. The linker
+# module only monitors dlopen; direct libc symbol hooks do not need it, so
+# ignore that init result instead of aborting.
+python3 - "$SHADOWHOOK_SRC/shadowhook.c" <<'PY'
+import sys
+
+path = sys.argv[1]
+with open(path, "r", encoding="utf-8") as handle:
+    text = handle.read()
+old = ("if (__predict_false(0 != sh_linker_init())) "
+       "GOTO_END(SHADOWHOOK_ERRNO_INIT_LINKER);")
+new = "sh_linker_init();"
+if old not in text:
+    raise SystemExit("ShadowHook linker init pattern not found")
+text = text.replace(old, new, 1)
+with open(path, "w", encoding="utf-8") as handle:
+    handle.write(text)
+PY
+
 echo "== building libshadowhook.a"
 cmake -S "$SHADOWHOOK_SRC" -B "$WORK/build" \
   -DCMAKE_TOOLCHAIN_FILE="${NDK}/build/cmake/android.toolchain.cmake" \
