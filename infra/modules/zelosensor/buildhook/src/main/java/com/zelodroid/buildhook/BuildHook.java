@@ -15,6 +15,7 @@ import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.HashSet;
+import java.util.Locale;
 import java.util.Set;
 
 import de.robv.android.xposed.IXposedHookLoadPackage;
@@ -55,6 +56,14 @@ public final class BuildHook implements IXposedHookLoadPackage {
             "com.topjohnwu.magisk",
             "org.lsposed.manager",
             "com.tsng.hidemyapplist"));
+
+    /** Docker tells a container apart from a device. */
+    private static final String[] MOUNTINFO_DROP = {
+            "overlay", "/var/lib/docker", "/dev/root", "docker"};
+
+    /** Injection and root paths an SDK looks for in its own maps. */
+    private static final String[] MAPS_DROP = {
+            "lspd", "zygisk", "/data/adb", "magisk", "lsposed"};
 
     @Override
     public void handleLoadPackage(LoadPackageParam lpparam) {
@@ -269,9 +278,9 @@ public final class BuildHook implements IXposedHookLoadPackage {
 
     /**
      * Java file reads go through libcore.io.IoBridge, so filtering there
-     * covers every reader in the scoped process. The container's Docker
-     * overlay lines are dropped from /proc/self/mountinfo; nothing else
-     * about the file changes.
+     * covers every reader in the scoped process. Docker lines are dropped
+     * from /proc/self/mountinfo and injection paths from /proc/self/maps;
+     * nothing else about either file changes.
      */
     private void hookFileReads(LoadPackageParam lpparam) {
         try {
@@ -284,25 +293,35 @@ public final class BuildHook implements IXposedHookLoadPackage {
                     if (param.args.length < 1 || !(param.args[0] instanceof String)) {
                         return;
                     }
-                    if (!"/proc/self/mountinfo".equals(param.args[0])) {
+                    String path = (String) param.args[0];
+                    String[] drop;
+                    String tag;
+                    if ("/proc/self/mountinfo".equals(path)) {
+                        drop = MOUNTINFO_DROP;
+                        tag = "mountinfo";
+                    } else if ("/proc/self/maps".equals(path)) {
+                        drop = MAPS_DROP;
+                        tag = "maps";
+                    } else {
                         return;
                     }
                     try {
-                        param.setResult(readSanitizedMountinfo(pkg));
+                        param.setResult(readSanitized(path, drop, tag, pkg));
                     } catch (Throwable error) {
-                        Log.e(TAG, "mountinfo filter failed", error);
+                        Log.e(TAG, tag + " filter failed", error);
                     }
                 }
             });
-            Log.i(TAG, "mountinfo filter hooked");
+            Log.i(TAG, "mountinfo and maps filters hooked");
         } catch (Throwable error) {
             Log.e(TAG, "IoBridge hook failed", error);
         }
     }
 
     /** Os.* is used on purpose: it bypasses the hooked IoBridge.open. */
-    private FileDescriptor readSanitizedMountinfo(String pkg) throws Exception {
-        FileDescriptor source = Os.open("/proc/self/mountinfo", OsConstants.O_RDONLY, 0);
+    private FileDescriptor readSanitized(String path, String[] drop, String tag, String pkg)
+            throws Exception {
+        FileDescriptor source = Os.open(path, OsConstants.O_RDONLY, 0);
         ByteArrayOutputStream raw = new ByteArrayOutputStream();
         try {
             byte[] buffer = new byte[8192];
@@ -315,18 +334,24 @@ public final class BuildHook implements IXposedHookLoadPackage {
         }
         StringBuilder kept = new StringBuilder();
         for (String line : raw.toString("UTF-8").split("\n")) {
-            if (line.contains("overlay") || line.contains("/var/lib/docker")
-                    || line.contains("/dev/root") || line.contains("docker")) {
-                continue;
+            String lower = line.toLowerCase(Locale.US);
+            boolean hidden = false;
+            for (String needle : drop) {
+                if (lower.contains(needle)) {
+                    hidden = true;
+                    break;
+                }
             }
-            kept.append(line).append('\n');
+            if (!hidden) {
+                kept.append(line).append('\n');
+            }
         }
         byte[] data = kept.toString().getBytes(StandardCharsets.UTF_8);
         // memfd_create is not in the public SDK and the app cannot write to
         // /data/local/tmp, so the filtered copy goes to the app's own cache
         // dir and the fd is opened before the file is unlinked.
         File target = new File(appCacheDir(pkg),
-                "zelodroid-mountinfo." + android.os.Process.myPid() + ".txt");
+                "zelodroid-" + tag + "." + android.os.Process.myPid() + ".txt");
         FileOutputStream out = new FileOutputStream(target);
         try {
             out.write(data);
