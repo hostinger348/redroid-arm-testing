@@ -153,6 +153,8 @@ jobs:
       # Run 50015954386 then struck the same vold line in all eight attempts
       # while testing the new strong detector; no image or boot change was in
       # that push, so this is another retry.
+      # Run 50021340706 struck it again (8/8) on the procfilter scoping fix;
+      # retry once more without touching the boot recipe.
       - name: Toolchain
         run: |
           sudo apt-get update -y -qq
