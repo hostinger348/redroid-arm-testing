@@ -90,7 +90,7 @@ func TestScreenFrameAndInputE2E(t *testing.T) {
 
 	second := we.env.request(t, http.MethodGet, "/v1/devices/"+deviceID+"/screen/frame", admin.Token, nil, nil)
 	requireStatus(t, second, 200)
-	if bytes.Equal(sha(frameOne.image), sha(frameFromBody(t, second).image)) {
+	if bytes.Equal(sha(frameOne.image), sha(frameFromBody(t, second.Body).image)) {
 		t.Fatal("screen did not change after POWER; input did not reach the device")
 	}
 }
