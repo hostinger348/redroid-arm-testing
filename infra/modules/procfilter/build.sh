@@ -37,24 +37,29 @@ echo "== fetching Dobby ${DOBBY_COMMIT:0:12}"
 git clone --quiet https://github.com/jmpews/Dobby "$WORK/dobby"
 git -C "$WORK/dobby" checkout --quiet "$DOBBY_COMMIT"
 
-# Dobby's arm64 bridge references an inline C++ symbol with @PAGE without
-# declaring it in the assembly unit. Newer LLVM assemblers reject that
-# ("invalid symbol kind for ADRP relocation"), so give the symbol a global
-# function type before assembling.
+# Dobby's arm64 bridge uses ADRP on an inline C++ symbol that is undefined
+# inside the assembly unit, which newer LLVM assemblers reject ("invalid
+# symbol kind for ADRP relocation"). The file already stores the handler in a
+# literal, so load the address from that local label instead.
 python3 - "$WORK/dobby/source/TrampolineBridge/ClosureTrampolineBridge/arm64/closure_bridge_arm64.asm" <<'PY'
 import sys
 
 path = sys.argv[1]
 with open(path, "r", encoding="utf-8") as handle:
     text = handle.read()
-marker = "#define TMP_REG_0 x17"
-addition = (
-    marker
-    + "\n.globl cdecl(common_closure_bridge_handler)"
-    + "\n.type cdecl(common_closure_bridge_handler), %function"
+old = (
+    "adrp TMP_REG_0, cdecl(common_closure_bridge_handler)@PAGE\n"
+    "add TMP_REG_0, TMP_REG_0, cdecl(common_closure_bridge_handler)@PAGEOFF"
 )
-if addition not in text:
-    text = text.replace(marker, addition, 1)
+new = (
+    "adrp TMP_REG_0, cdecl(common_closure_bridge_handler_addr)@PAGE\n"
+    "add TMP_REG_0, TMP_REG_0, cdecl(common_closure_bridge_handler_addr)@PAGEOFF\n"
+    "ldr TMP_REG_0, [TMP_REG_0]"
+)
+if new not in text:
+    if old not in text:
+        raise SystemExit("Dobby asm pattern not found")
+    text = text.replace(old, new, 1)
 with open(path, "w", encoding="utf-8") as handle:
     handle.write(text)
 PY
