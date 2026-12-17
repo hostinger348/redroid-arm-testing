@@ -37,6 +37,28 @@ echo "== fetching Dobby ${DOBBY_COMMIT:0:12}"
 git clone --quiet https://github.com/jmpews/Dobby "$WORK/dobby"
 git -C "$WORK/dobby" checkout --quiet "$DOBBY_COMMIT"
 
+# Dobby's arm64 bridge references an inline C++ symbol with @PAGE without
+# declaring it in the assembly unit. Newer LLVM assemblers reject that
+# ("invalid symbol kind for ADRP relocation"), so give the symbol a global
+# function type before assembling.
+python3 - "$WORK/dobby/source/TrampolineBridge/ClosureTrampolineBridge/arm64/closure_bridge_arm64.asm" <<'PY'
+import sys
+
+path = sys.argv[1]
+with open(path, "r", encoding="utf-8") as handle:
+    text = handle.read()
+marker = "#define TMP_REG_0 x17"
+addition = (
+    marker
+    + "\n.globl cdecl(common_closure_bridge_handler)"
+    + "\n.type cdecl(common_closure_bridge_handler), %function"
+)
+if addition not in text:
+    text = text.replace(marker, addition, 1)
+with open(path, "w", encoding="utf-8") as handle:
+    handle.write(text)
+PY
+
 echo "== building libdobby.a"
 cmake -S "$WORK/dobby" -B "$WORK/build" \
   -DCMAKE_TOOLCHAIN_FILE="${NDK}/build/cmake/android.toolchain.cmake" \
