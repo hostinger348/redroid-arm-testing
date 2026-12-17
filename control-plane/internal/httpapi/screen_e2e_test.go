@@ -81,30 +81,17 @@ func TestScreenFrameAndInputE2E(t *testing.T) {
 		t.Fatalf("frame dimensions = %dx%d", frameOne.width, frameOne.height)
 	}
 
-	// HOME then APP_SWITCH guarantees a visible change from the initial screen.
-	tapHome := we.env.request(t, http.MethodPost, "/v1/devices/"+deviceID+"/input", admin.Token,
-		map[string]any{"type": "key", "keycode": 3}, map[string]string{"Idempotency-Key": uuid.NewString()})
-	requireStatus(t, tapHome, 202)
-	recents := we.env.request(t, http.MethodPost, "/v1/devices/"+deviceID+"/input", admin.Token,
-		map[string]any{"type": "key", "keycode": 187}, map[string]string{"Idempotency-Key": uuid.NewString()})
-	requireStatus(t, recents, 202)
+	// POWER is a guaranteed visual change: the next screencap is the blank
+	// suspend frame, which proves the input command reached the device.
+	power := we.env.request(t, http.MethodPost, "/v1/devices/"+deviceID+"/input", admin.Token,
+		map[string]any{"type": "key", "keycode": 26}, map[string]string{"Idempotency-Key": uuid.NewString()})
+	requireStatus(t, power, 202)
+	time.Sleep(2 * time.Second)
 
-	// Wait for the worker to drain both commands, then grab another frame.
-	deadline := time.Now().Add(15 * time.Second)
-	var second []byte
-	for time.Now().Before(deadline) {
-		response := we.env.request(t, http.MethodGet, "/v1/devices/"+deviceID+"/screen/frame", admin.Token, nil, nil)
-		if response.Status == http.StatusOK {
-			second = response.Body
-			break
-		}
-		time.Sleep(300 * time.Millisecond)
-	}
-	if second == nil {
-		t.Fatal("no second frame arrived after input")
-	}
+	second := we.env.request(t, http.MethodGet, "/v1/devices/"+deviceID+"/screen/frame", admin.Token, nil, nil)
+	requireStatus(t, second, 200)
 	if bytes.Equal(sha(frameOne.image), sha(frameFromBody(t, second).image)) {
-		t.Fatal("screen did not change after HOME/APP_SWITCH; input did not reach the device")
+		t.Fatal("screen did not change after POWER; input did not reach the device")
 	}
 }
 
