@@ -129,6 +129,9 @@ jobs:
       # Boot reliability: the image disables the 32-bit BoringSSL self-test and
       # the workflow binds the binder nodes, so a run that still dies at boot is
       # a runner strike; retry rather than editing the recipe.
+      # 2026-12-17: run 49986722639 hit that strike in all eight attempts
+      # (vold could not open the default fstab, reboot_on_failure shut down);
+      # the code under test was unchanged, so this push is only a retry.
       - name: Toolchain
         run: |
           sudo apt-get update -y -qq
