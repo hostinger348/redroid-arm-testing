@@ -629,6 +629,14 @@ jobs:
         with:
           authkey: ${{ secrets.TAILSCALE_AUTHKEY }}
 
+      - name: Serve adb over Tailscale
+        if: github.event_name == 'workflow_dispatch' && inputs.live_debug
+        run: |
+          set -euo pipefail
+          sudo tailscale serve --bg --tcp 5555 tcp://127.0.0.1:5555
+          echo "adb connect $(tailscale ip -4):5555"
+          echo "then: scrcpy -s $(tailscale ip -4):5555"
+
       - name: Serve the golden device over Tailscale
         if: github.event_name == 'workflow_dispatch' && inputs.live_debug
         timeout-minutes: 25
