@@ -1,6 +1,6 @@
 # Phase 6 � completion status (2026-12-17)
 
-Snapshot: last green run `50011400377`, commit `44d9391`, verification
+Snapshot: last green run `50044560518`, commit `e2a2811`, verification
 `65 checks / 62 passed / 0 hard failures / 3 optional`. GPU renderer, six native
 sensors, the SELinux status layer, **package hiding**, the **emulator/VM marker
 audit**, the **per-app build identity**, the **camera/telephony surface**, the
@@ -20,6 +20,40 @@ Shamiko, so its status file never appears), `layer7:step_counter`
 is
 declared, but `NfcAdapter` stays null because the service never registers
 without a HAL; owner-accepted as a documented gap on 2026-12-16).
+
+## Final state (2026-12-17)
+
+This is the handover snapshot. Everything below was measured on the ARM64
+runner; no number here is hand-written from memory.
+
+- **Golden image:** run `50044560518` (commit `e2a2811`) is green with 65 checks,
+  62 passed, 0 hard failures and 3 optional.
+- **Scoped detector (`com.zelodroid.detect`):** 27 checks, **2 flagged** —
+  `emu.nfc` and `debug.adb`, both owner-accepted.
+- **Ads probe (`com.zelodroid.adsprobe`):** 18 checks, **0 flagged** — GAID,
+  limit-ad-tracking=false, Play services 26.49.34, Play installer, Pixel 7
+  fingerprint, no emulator/root/hook tells. This is the ads-SDK-ready result.
+- **Strong detector (`com.zelodroid.strongdetect`):** 36 checks, **10 flagged**
+  — two libc proc flags (`hook.lspd_maps_libc`, `container.overlay_libc`) show
+  the procfilter is still not applied inside this app even after `dac4abf`;
+  two are the direct-syscall residual, one the child-process read, one the
+  `uname` mismatch, one keystore `Software`, one Widevine error, and the two
+  owner-accepted NFC/adb gaps.
+- **Native proc filter:** the detector's in-process `Os` path reports
+  `os_mountinfo_overlay=false` and `os_maps_lspd=false`; a separate child
+  process still sees the raw file (`child_*=true`).
+- **Live screen + touch + device lifecycle:** Phase 5 run `50043120574`
+  (commit `830a9c1`) is green — Start queues `device.start`, the worker boots
+  Redroid, a PNG frame arrives, POWER changes the screen, Stop removes the
+  container.
+- **Live debug session:** `.github/workflows/phase6-modules.yml` now accepts
+  `workflow_dispatch` inputs `live_debug` and `live_minutes`; it joins
+  Tailscale, serves SSH on 2222, and forwards local 5555 for scrcpy. This path
+  has not been exercised yet (needs `TAILSCALE_AUTHKEY` and an SSH key on the
+  actor's GitHub account).
+- **Ledger:** 17 done, 3 partial (T-051, T-057, T-058 — all keybox material),
+  0 pending (~95%); banking-grade Play Integrity remains the only missing
+  capability.
 
 ## Executive summary
 
@@ -218,20 +252,22 @@ reported and the `fopen` hook covers both.
 
 ## Verification evidence
 
-- Latest green: `50011400377` (44d9391) - 65 checks, 62 passed, 0 hard, 3 optional; detector 2/27 flagged; native filter os paths false.
-- Earlier greens: `50000382137` (7c4aa7f, native-view measured true), `49995887693` (b474fca, detector 2/27), `49993714876` (2937c0b, detector 2/27), `49992316972` (948fdff, detector 3/27), `49990733231` (842836c, detector 4/27), `49985161705` (1074dac), `49982317076` (2be0ddc), `49876680727` (6a2a030, detector 4/27), `49872695569` (c464875, detector 5/27), `49866538584` (62af5f5), `49864678664` (b09221b), `49847786999` (7eb53f6), `49817247990` (8edaf4e), `49803393369` (9330bd0), `49799303184` (f3d2df2), `49796881792` (fbcb6cf), `49793939486` (bedf9b8), `49537006651` (49b9aae), `49519723016` (a2256fe), `49500281517` (5ee9fba),
+- Latest green: `50044560518` (e2a2811) - 65 checks, 62 passed, 0 hard, 3 optional; detector 2/27 flagged, ads probe 0/18, strong 10/36; native filter os paths false; live-debug inputs added.
+- Live screen/touch: Phase 5 run `50043120574` (830a9c1) - Start booted Redroid, frame returned, POWER changed the screen, Stop removed the container.
+- Earlier greens: `50043120544` (830a9c1), `50042328900` (a5ef9c9), `50032873938` (23b2def, ads 18/0), `50011400377` (44d9391), `50000382137` (7c4aa7f, native-view measured true), `49995887693` (b474fca, detector 2/27), `49993714876` (2937c0b, detector 2/27), `49992316972` (948fdff, detector 3/27), `49990733231` (842836c, detector 4/27), `49985161705` (1074dac), `49982317076` (2be0ddc), `49876680727` (6a2a030, detector 4/27), `49872695569` (c464875, detector 5/27), `49866538584` (62af5f5), `49864678664` (b09221b), `49847786999` (7eb53f6), `49817247990` (8edaf4e), `49803393369` (9330bd0), `49799303184` (f3d2df2), `49796881792` (fbcb6cf), `49793939486` (bedf9b8), `49537006651` (49b9aae), `49519723016` (a2256fe), `49500281517` (5ee9fba),
   `49498660501` (ac661bd), `49495451925` (36fb7f9),
   `49493984105`, `49492495666` (b8f7c28), `49491568206` (ad8b70a),
   `49480017605` (35deff3), `49479109875`, `49478297380` (3e38d1a),
   `49468789118` (f724c12), `49464143066` (d256a5e), `49308021310`,
   `49302609044`, `49281173407`, `49276584502`, `49275444092`, `49271797188`,
   `49267067059`, `49265423197`, `49263038356`, `49260640702`, `49256108530`.
-- Boot strikes after the last green (no verify evidence): `49988566002` and
-  `49986722639`. Both aborted in all eight attempts with the same
-  `vold: Failed to open default fstab` / `reboot_on_failure` line, on commits
-  that did not touch the boot recipe; the third push (`49990733231`) booted on
-  the first attempt. Earlier strikes: `49501217371`, `49507165115`,
-  `49508812961` (servicemanager/`vold`, `Binder driver could not be opened`).
+- Boot strikes after the last green (no verify evidence): `50015954386`,
+  `50021340706`, `49988566002`, `49986722639`. Each aborted in all eight
+  attempts with the same `vold: Failed to open default fstab` /
+  `reboot_on_failure` line, on commits that did not touch the boot recipe;
+  later pushes booted on the first attempt. Earlier strikes: `49501217371`,
+  `49507165115`, `49508812961` (servicemanager/`vold`,
+  `Binder driver could not be opened`).
 - Hard-check pass: Magisk, Zygisk-Next, Vector, Shamiko, DeviceSpoofLab,
   TrickyStore, PIF, HMA, `zelodroid_selinux`, GMS/Play Store/GSF, layers 1�4, 6,
   8, 10 (bootloader and SELinux), Mali-G710 GPU renderer, six native sensors,
@@ -320,6 +356,10 @@ reported and the `fopen` hook covers both.
 | P3 | KeyCrawler authorised source entry | 0.25 day | Needs the owner to name a provisioning channel; `infra/keycrawler/` already validates and refreshes |
 | P3 | Per-app hiding policy beyond GMS | 0.5 day | The default policy covers gms/vending/gsf; production app scopes are a profile decision |
 | P3 | Boot reliability on CI runners | intermittent (environment) | binderfs mount + `chmod 0666` is the correct recipe and booted six runs; three later runs still aborted in `servicemanager`. Retry later rather than editing the recipe; never bind binder nodes over `/dev/*` (it stops the container) |
+| P1 | Procfilter inside the strong detector | 0.5 day | `hook.lspd_maps_libc` and `container.overlay_libc` still flag; the module covers detect/probe/adsprobe but not `com.zelodroid.strongdetect` after `dac4abf`. Diagnose `preAppSpecialize`/targets before calling the native path closed |
+| P2 | Live debug session exercise | 0.25 day | Inputs and Tailscale/SSH step exist, but no run has used `live_debug` yet; needs `TAILSCALE_AUTHKEY` and an SSH key on the actor's GitHub account |
+| P2 | Multi-device worker ports | 0.5 day | `device.start` publishes a fixed host port 5555, so one worker runs one device at a time |
+| P3 | Smoother screen stream | 1 day | The current frame endpoint polls at ~700 ms (≈1.4 fps); a WebSocket worker stream would be the next upgrade |
 
 ## Definition of done for Phase 6
 

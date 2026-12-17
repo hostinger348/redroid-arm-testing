@@ -101,6 +101,37 @@ The evidence probe writes `native-view.txt`; in run `50011400377` the in-process
 `Os` path reports `false` for both files while a separate child process reading
 `/proc/<pid>/...` still sees the real content (outside any in-process hook).
 
+## Live debug session
+
+The Phase 6 workflow also accepts manual inputs:
+
+- `live_debug` (boolean) — after the run's verification, keep the golden device online
+- `live_minutes` (1–20) — how long to keep the session open
+
+It joins Tailscale, starts a restricted sshd on the runner (port 2223, only
+`127.0.0.1:5555` forwarding allowed), publishes it on Tailscale TCP 2222, and
+sleeps for the requested minutes. From a machine on the same tailnet:
+
+```bash
+ssh -N -L 5555:127.0.0.1:5555 -p 2222 <runner-user>@<tailscale-ip>
+scrcpy -s 127.0.0.1:5555
+```
+
+Requires the `TAILSCALE_AUTHKEY` repository secret and an SSH public key on the
+actor's GitHub account. The path is wired but has not been exercised yet.
+
+## Detectors
+
+Three scoped test apps measure the image from inside a target:
+
+- `com.zelodroid.detect` — 27 checks, 2 owner-accepted flags (`emu.nfc`, `debug.adb`)
+- `com.zelodroid.adsprobe` — 18 checks, **0 flags** (GAID, limit tracking, Play services, installer, fingerprint, WebView UA)
+- `com.zelodroid.strongdetect` — 36 checks, 10 flags (2 libc procfilter scope, 2 direct syscall, 1 child process, 1 uname, 1 keystore `Software`, 1 Widevine, 2 accepted)
+
+Run `50044560518` is the handover baseline. The strong detector's two libc flags
+mean the procfilter is still not applied inside that app; this is recorded as an
+open item, not as a passing result.
+
 ## Verification status (2026-12-14)
 
 Local, this machine:
