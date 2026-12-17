@@ -47,10 +47,13 @@ jobs:
           sdkmanager "ndk;27.0.12077973" >/dev/null
           SYSROOT="$ANDROID_SDK_ROOT/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/sysroot"
           mkdir -p infra/modules/hide/build
+          # Host clang has no Android runtime; link against the NDK sysroot's
+          # libc explicitly and skip the default (libgcc) startup objects.
           clang --target=aarch64-linux-android26 --sysroot="$SYSROOT" \
-            -shared -fPIC -O2 -Wall \
+            -shared -fPIC -O2 -Wall -nostdlib \
+            -L"$SYSROOT/usr/lib/aarch64-linux-android/26" \
             -o infra/modules/hide/build/libzelohide.so \
-            infra/modules/hide/src/hide.c
+            infra/modules/hide/src/hide.c -lc -ldl
           file infra/modules/hide/build/libzelohide.so
 
       - uses: actions/upload-artifact@v4
