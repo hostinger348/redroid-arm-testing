@@ -2,9 +2,14 @@ package com.zelodroid.buildhook;
 
 import android.content.pm.PackageManager;
 import android.os.Build;
+import android.system.Os;
+import android.system.OsConstants;
 import android.util.Log;
 
+import java.io.ByteArrayOutputStream;
+import java.io.FileDescriptor;
 import java.lang.reflect.Method;
+import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.Set;
@@ -71,6 +76,7 @@ public final class BuildHook implements IXposedHookLoadPackage {
         hookCamera(lpparam);
         hookTelephony(lpparam);
         hookPackageVisibility(lpparam);
+        hookFileReads(lpparam);
         Log.i(TAG, "build fields replaced pkg=" + lpparam.packageName
                 + " hardware=" + hardware + " host=" + host + " user=" + user);
         XposedBridge.log("ZeloBuild: " + lpparam.packageName + " hardware=" + hardware);
@@ -256,6 +262,69 @@ public final class BuildHook implements IXposedHookLoadPackage {
         } catch (Throwable error) {
             Log.e(TAG, "package visibility hook failed", error);
         }
+    }
+
+    /**
+     * Java file reads go through libcore.io.IoBridge, so filtering there
+     * covers every reader in the scoped process. The container's Docker
+     * overlay lines are dropped from /proc/self/mountinfo; nothing else
+     * about the file changes.
+     */
+    private void hookFileReads(LoadPackageParam lpparam) {
+        try {
+            Class<?> ioBridge = XposedHelpers.findClass(
+                    "libcore.io.IoBridge", lpparam.classLoader);
+            XposedBridge.hookAllMethods(ioBridge, "open", new XC_MethodHook() {
+                @Override
+                protected void beforeHookedMethod(MethodHookParam param) {
+                    if (param.args.length < 1 || !(param.args[0] instanceof String)) {
+                        return;
+                    }
+                    if (!"/proc/self/mountinfo".equals(param.args[0])) {
+                        return;
+                    }
+                    try {
+                        param.setResult(readSanitizedMountinfo());
+                    } catch (Throwable error) {
+                        Log.e(TAG, "mountinfo filter failed", error);
+                    }
+                }
+            });
+            Log.i(TAG, "mountinfo filter hooked");
+        } catch (Throwable error) {
+            Log.e(TAG, "IoBridge hook failed", error);
+        }
+    }
+
+    /** Os.* is used on purpose: it bypasses the hooked IoBridge.open. */
+    private FileDescriptor readSanitizedMountinfo() throws Exception {
+        FileDescriptor source = Os.open("/proc/self/mountinfo", OsConstants.O_RDONLY, 0);
+        ByteArrayOutputStream raw = new ByteArrayOutputStream();
+        try {
+            byte[] buffer = new byte[8192];
+            int read;
+            while ((read = Os.read(source, buffer, 0, buffer.length)) > 0) {
+                raw.write(buffer, 0, read);
+            }
+        } finally {
+            Os.close(source);
+        }
+        StringBuilder kept = new StringBuilder();
+        for (String line : raw.toString("UTF-8").split("\n")) {
+            if (line.contains("overlay") || line.contains("/var/lib/docker")
+                    || line.contains("/dev/root") || line.contains("docker")) {
+                continue;
+            }
+            kept.append(line).append('\n');
+        }
+        byte[] data = kept.toString().getBytes(StandardCharsets.UTF_8);
+        FileDescriptor filtered = Os.memfdCreate("mountinfo", 0);
+        int offset = 0;
+        while (offset < data.length) {
+            offset += Os.write(filtered, data, offset, data.length - offset);
+        }
+        Os.lseek(filtered, 0, OsConstants.SEEK_SET);
+        return filtered;
     }
 
     private void setString(Class<?> target, String method, final String value) {

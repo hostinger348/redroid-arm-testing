@@ -498,9 +498,10 @@ echo Enforcing
 EOF
 chmod 0755 "${SELINUX_DIR}"/post-fs-data.sh "${SELINUX_DIR}"/service.sh "${SELINUX_DIR}"/system/bin/getenforce
 
-# Native hide layer. Zygote reads wrap.<package> and preloads the named library
-# in that app only; libzelohide.so then drops the Docker overlay lines from
-# /proc/self/mountinfo before any Java code runs.
+# Native hide layer. The library ships for future use, but the zygote
+# wrap.<package> preload is NOT set: the detector process died silently
+# whenever it was wrapped, so the mountinfo filter now lives in the
+# BuildHook LSPosed module (libcore.io.IoBridge.open).
 HIDE_DIR="${STAGE}/hide-module"
 mkdir -p "${HIDE_DIR}/system/lib64"
 cat > "${HIDE_DIR}/module.prop" <<'EOF'
@@ -518,10 +519,9 @@ if [ -f "${HIDE_SRC}" ]; then
 fi
 cat > "${HIDE_DIR}/post-fs-data.sh" <<'EOF'
 #!/system/bin/sh
-# Zygote preloads the library for the detector only.
-RP=/data/adb/magisk/resetprop
-[ -x "$RP" ] || RP=resetprop
-"$RP" -n wrap.com.zelodroid.detect libzelohide.so 2>/dev/null || true
+# Intentionally no wrap.<package> property: preloading the library into the
+# detector killed the process before any report was written.
+exit 0
 EOF
 chmod 0755 "${HIDE_DIR}/post-fs-data.sh"
 
