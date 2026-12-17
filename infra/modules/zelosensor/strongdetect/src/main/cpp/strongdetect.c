@@ -47,6 +47,17 @@ static jstring read_fd(JNIEnv *env, int fd) {
         length += (size_t) count;
     }
     close(fd);
+    // NewStringUTF expects a NUL-terminated modified-UTF-8 string; the read
+    // loop only guarantees capacity for the bytes it copied.
+    if (length + 1 > capacity) {
+        char *grown = (char *) realloc(buffer, length + 1);
+        if (grown == NULL) {
+            free(buffer);
+            return NULL;
+        }
+        buffer = grown;
+    }
+    buffer[length] = '\0';
     jstring result = (*env)->NewStringUTF(env, buffer);
     free(buffer);
     return result;
