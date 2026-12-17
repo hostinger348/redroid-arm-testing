@@ -691,6 +691,15 @@ if [[ -n "$STRONG_APK" ]]; then
   VECTOR_PAIRS+=("com.zelodroid.buildhook:com.zelodroid.strongdetect")
 fi
 
+# The ads probe plays the part of a third-party ad SDK (GAID, limit tracking,
+# Play services, installer, fingerprint) and is scoped the same way.
+ADS_APK="$(find "$CACHE" -maxdepth 1 -type f -name 'adsprobe-*.apk' | head -n1 || true)"
+if [[ -n "$ADS_APK" ]]; then
+  log "install $(basename "$ADS_APK")"
+  "${ADB[@]}" install -r -g -i com.android.vending "$ADS_APK" >/dev/null
+  VECTOR_PAIRS+=("com.zelodroid.buildhook:com.zelodroid.adsprobe")
+fi
+
 VECTOR_ZIP="$(find "$CACHE" -maxdepth 1 -type f -name 'lsposed-*.zip' | head -n1 || true)"
 if [[ -n "$VECTOR_ZIP" ]]; then
   log "install Vector manager"

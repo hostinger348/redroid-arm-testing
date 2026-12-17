@@ -327,11 +327,12 @@ bool is_target_process(const char *name) {
     if (name == nullptr || name[0] == '\0') {
         return false;
     }
-    // Always cover the three in-house test apps even if the targets file was
+    // Always cover the in-house test apps even if the targets file was
     // installed before a newly added package was appended to it.
     if (name_matches(name, "com.zelodroid.detect") ||
         name_matches(name, "com.zelodroid.sensorprobe") ||
-        name_matches(name, "com.zelodroid.strongdetect")) {
+        name_matches(name, "com.zelodroid.strongdetect") ||
+        name_matches(name, "com.zelodroid.adsprobe")) {
         return true;
     }
     int fd = open(kTargetsFile, O_RDONLY | O_CLOEXEC);
@@ -341,7 +342,8 @@ bool is_target_process(const char *name) {
         LOGI("targets file unreadable, using built-in targets");
         return name_matches(name, "com.zelodroid.detect") ||
                name_matches(name, "com.zelodroid.sensorprobe") ||
-               name_matches(name, "com.zelodroid.strongdetect");
+               name_matches(name, "com.zelodroid.strongdetect") ||
+               name_matches(name, "com.zelodroid.adsprobe");
     }
     char buffer[2048];
     ssize_t count = read(fd, buffer, sizeof(buffer) - 1);

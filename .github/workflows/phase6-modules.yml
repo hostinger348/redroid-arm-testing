@@ -36,7 +36,7 @@ jobs:
           gradle-version: '8.9'
       - name: Build ZeloSensor module and probe
         working-directory: infra/modules/zelosensor
-        run: gradle :module:assembleDebug :probe:assembleDebug :buildhook:assembleDebug :detect:assembleDebug :strongdetect:assembleDebug --no-daemon --stacktrace
+        run: gradle :module:assembleDebug :probe:assembleDebug :buildhook:assembleDebug :detect:assembleDebug :strongdetect:assembleDebug :adsprobe:assembleDebug --no-daemon --stacktrace
 
       - name: Build the native hide library
         run: |
@@ -77,6 +77,7 @@ jobs:
             infra/modules/zelosensor/buildhook/build/outputs/apk/debug/*.apk
             infra/modules/zelosensor/detect/build/outputs/apk/debug/*.apk
             infra/modules/zelosensor/strongdetect/build/outputs/apk/debug/*.apk
+            infra/modules/zelosensor/adsprobe/build/outputs/apk/debug/*.apk
             infra/modules/hide/build/*.so
             infra/modules/procfilter/zygisk/*.so
           retention-days: 14
@@ -320,14 +321,16 @@ jobs:
           BUILD_APK="$(find /tmp/zelosensor-apks -name 'buildhook-debug.apk' | head -n1)"
           DETECT_APK="$(find /tmp/zelosensor-apks -name 'detect-debug.apk' | head -n1)"
           STRONG_APK="$(find /tmp/zelosensor-apks -name 'strongdetect-debug.apk' | head -n1)"
+          ADS_APK="$(find /tmp/zelosensor-apks -name 'adsprobe-debug.apk' | head -n1)"
           HIDE_LIB="$(find /tmp/zelosensor-apks -name 'libzelohide.so' | head -n1)"
           PROC_SO="$(find /tmp/zelosensor-apks -path '*procfilter*' -name 'arm64-v8a.so' | head -n1)"
-          [ -n "$MODULE_APK" ] && [ -n "$PROBE_APK" ] && [ -n "$BUILD_APK" ] && [ -n "$DETECT_APK" ] && [ -n "$STRONG_APK" ] && [ -n "$HIDE_LIB" ] && [ -n "$PROC_SO" ]
+          [ -n "$MODULE_APK" ] && [ -n "$PROBE_APK" ] && [ -n "$BUILD_APK" ] && [ -n "$DETECT_APK" ] && [ -n "$STRONG_APK" ] && [ -n "$ADS_APK" ] && [ -n "$HIDE_LIB" ] && [ -n "$PROC_SO" ]
           cp "$MODULE_APK" infra/modules/cache/zelosensor-module.apk
           cp "$PROBE_APK" infra/modules/cache/zelosensor-probe.apk
           cp "$BUILD_APK" infra/modules/cache/buildhook-module.apk
           cp "$DETECT_APK" infra/modules/cache/detect-app.apk
           cp "$STRONG_APK" infra/modules/cache/strongdetect-app.apk
+          cp "$ADS_APK" infra/modules/cache/adsprobe-app.apk
           cp "$HIDE_LIB" infra/modules/cache/libzelohide.so
           mkdir -p infra/modules/cache/procfilter
           cp "$PROC_SO" infra/modules/cache/procfilter/arm64-v8a.so
@@ -504,6 +507,22 @@ jobs:
           cat evidence/strong-report.json
           adb -s "$ADB_SERIAL" logcat -d | grep -i 'StrongDetect' | tail -40 > evidence/strong-logcat.txt 2>&1 || true
           cat evidence/strong-logcat.txt
+
+      - name: Run the ads probe
+        run: |
+          set -euo pipefail
+          adb -s "$ADB_SERIAL" shell am force-stop com.zelodroid.adsprobe || true
+          adb -s "$ADB_SERIAL" shell am start -n com.zelodroid.adsprobe/.MainActivity || true
+          for _ in $(seq 1 20); do
+            docker exec rd-p6 test -f /data/user/0/com.zelodroid.adsprobe/files/ads-report.json 2>/dev/null && break
+            sleep 2
+          done
+          docker exec rd-p6 cat /data/user/0/com.zelodroid.adsprobe/files/ads-report.json > evidence/ads-report.json 2>/dev/null \
+            || docker exec rd-p6 cat /data/local/tmp/zelodroid-ads/ads-report.json > evidence/ads-report.json 2>&1 \
+            || true
+          cat evidence/ads-report.json
+          adb -s "$ADB_SERIAL" logcat -d | grep -i 'AdsProbe' | tail -40 > evidence/ads-logcat.txt 2>&1 || true
+          cat evidence/ads-logcat.txt
 
       - name: Diagnose NFC service
         if: always()

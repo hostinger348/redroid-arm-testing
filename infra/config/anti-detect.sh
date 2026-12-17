@@ -83,6 +83,12 @@ if [[ " ${TARGETS[*]} " != *" ${STRONG} "* ]]; then
   TARGETS+=("$STRONG")
 fi
 
+# The ads probe is the third-party ad-SDK view; it needs the same treatment.
+ADS="com.zelodroid.adsprobe"
+if [[ " ${TARGETS[*]} " != *" ${ADS} "* ]]; then
+  TARGETS+=("$ADS")
+fi
+
 TEMPLATE="zelodroid-tools"
 HMA_CONFIG_VERSION=65
 
@@ -91,7 +97,7 @@ HMA_CONFIG_VERSION=65
 # listed again and PIF's "no GMS on the denylist while enforcing" rule does not
 # apply.
 printf '0\n' > "${OUT}/shamiko-enforce.txt"
-DENYLIST=("${DEFAULT_TARGETS[@]}" "$PROBE" "$DETECT" "$STRONG")
+DENYLIST=("${DEFAULT_TARGETS[@]}" "$PROBE" "$DETECT" "$STRONG" "$ADS")
 printf '%s\n' "${DENYLIST[@]}" > "${OUT}/shamiko-denylist.txt"
 # HMA is a modern libxposed module whose module.prop declares staticScope=true
 # with scope.list=system. Vector prunes any per-app scope row for such a module,

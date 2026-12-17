@@ -1,3 +1,4 @@
 com.zelodroid.detect
 com.zelodroid.sensorprobe
 com.zelodroid.strongdetect
+com.zelodroid.adsprobe
