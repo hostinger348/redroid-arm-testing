@@ -1,6 +1,6 @@
-# Phase 6 — completion status (2026-12-17)
+# Phase 6 ï¿½ completion status (2026-12-17)
 
-Snapshot: last green run `49993714876`, commit `2937c0b`, verification
+Snapshot: last green run `49995887693`, commit `b474fca`, verification
 `65 checks / 62 passed / 0 hard failures / 3 optional`. GPU renderer, six native
 sensors, the SELinux status layer, **package hiding**, the **emulator/VM marker
 audit**, the **per-app build identity**, the **camera/telephony surface**, the
@@ -33,12 +33,12 @@ Phase 6 is **green on every hard check** and package hiding now works:
   (`zygisk-assistant`, pinned by SHA256) hides root from the denylisted
   processes instead, and the probe now reports `no su binary visible`.
 
-Everything else — pinned module stack, baked GMS/Play Store, DeviceSpoofLab,
+Everything else ï¿½ pinned module stack, baked GMS/Play Store, DeviceSpoofLab,
 TrickyStore, PIF, six-step identity injection, post-boot audit, Mali-G710 GPU,
 six native sensors, enforcing SELinux detection surface and the emulator/VM
-marker scrub — passes.
+marker scrub ï¿½ passes.
 
-Task count: **19 T-046…T-064 tasks + the 10.3b identity workstream = 20 items**.
+Task count: **19 T-046ï¿½T-064 tasks + the 10.3b identity workstream = 20 items**.
 
 | Bucket | Count | Items |
 |---|---:|---|
@@ -57,9 +57,9 @@ is missing, so 100% is not claimed.**
 | T-046 Zygisk-Next | **Done** | `zygisksu` active; module list clean |
 | T-047 LSPosed framework | **Done (substitution)** | Vector v2.2 replaces the abandoned LSPosed 1.9.2; manager verified |
 | T-048 Root hiding | **Done (substitution)** | Zygisk-Next logs `skip shamiko`, so Shamiko is inert; root hiding is delegated to **Zygisk Assistant v2.1.4** (`zygisk-assistant`, pinned with SHA256). It consumes the denylist with enforcement **off** (gms/vending/gsf/probe) and the probe now reports `no su binary visible` (`hide:su_binary` passes, run `49535735907`) |
-| T-049 Hide My Applist | **Done** | `com.tsng.hidemyapplist` installed; `config.json` applied with the `zelodroid-tools` template; `hma:config`, `hma:config_owner` and `hma:scope` pass. Vector seeds at schema v4 **without foreign-key clauses**, so its cache rebuild completes, HMA loads (`Loaded module … successfully`) and injects into system_server. Verified end to end by the probe: `hide:magisk_app`, `hide:lsposed_manager` and `hide:hma` are all `hidden` (run `49525510518`) |
+| T-049 Hide My Applist | **Done** | `com.tsng.hidemyapplist` installed; `config.json` applied with the `zelodroid-tools` template; `hma:config`, `hma:config_owner` and `hma:scope` pass. Vector seeds at schema v4 **without foreign-key clauses**, so its cache rebuild completes, HMA loads (`Loaded module ï¿½ successfully`) and injects into system_server. Verified end to end by the probe: `hide:magisk_app`, `hide:lsposed_manager` and `hide:hma` are all `hidden` (run `49525510518`) |
 | T-050 DeviceSpoofLab | **Done** | Installed; `device_identity.conf` / `identifiers.conf` / `build_info.conf` applied; props match |
-| T-051 TrickyStore | **Partial (owner input)** | Installed and active with the default keybox. A real keybox is **Google-signed key material and cannot be generated** — a self-made one is rejected server-side, and leaked ones are illegal and revoked. `infra/keycrawler/refresh.sh` installs an owner-supplied `keybox.xml`/`p256.key` idempotently the moment it exists |
+| T-051 TrickyStore | **Partial (owner input)** | Installed and active with the default keybox. A real keybox is **Google-signed key material and cannot be generated** ï¿½ a self-made one is rejected server-side, and leaked ones are illegal and revoked. `infra/keycrawler/refresh.sh` installs an owner-supplied `keybox.xml`/`p256.key` idempotently the moment it exists |
 | T-052 PlayIntegrityFork | **Done** | Installed; `custom.pif.prop` present under `playintegrityfork`; `pif:config` passes |
 | T-053 Bipan sensor sandbox | **Closed (not adopted)** | Repo confirmed real (GPL-3.0, `bipan-6.10.0-5`), but it **blinds** sensor mapping for targeted packages, which fights the baked Redroid 11 mock HAL that already supplies six sensors. Decision recorded 2026-12-15; nothing installed |
 | T-054 KeyCrawler | **Done** | `infra/keycrawler/`: empty authorised source list with `live_crawl=false`, `validate-sources.sh` fails closed on crawling/unauthorised entries/SHA mismatch, `refresh.sh` installs an owner keybox idempotently (`--dry-run` supported) |
@@ -77,37 +77,37 @@ is missing, so 100% is not claimed.**
 
 ## What was delivered
 
-- `infra/modules/modules.lock.json` — 13 pinned entries with release URLs and
+- `infra/modules/modules.lock.json` ï¿½ 13 pinned entries with release URLs and
   SHA256 (Magisk, LiteGapps, Zygisk-Next, Vector, Shamiko, DeviceSpoofLab,
   TrickyStore, PIF, HMA, KeyCrawler, ZeloSensor, Bipan, SwiftShader).
-- `infra/modules/{fetch,install,verify}.sh` — download/verify, module install
+- `infra/modules/{fetch,install,verify}.sh` ï¿½ download/verify, module install
   (BOOTMODE + MAGISK_VER_CODE), identity/config push, Docker-root audit.
-- `infra/images/redroid-patched/` — Android 14 golden image: Redroid + Magisk
+- `infra/images/redroid-patched/` ï¿½ Android 14 golden image: Redroid + Magisk
   31.1 + GApps baked in; SwiftShader string patcher; run without `/bin/sh` RUN.
-- `infra/identity/inject.sh` — six-step identity module (props, settings, MAC,
+- `infra/identity/inject.sh` ï¿½ six-step identity module (props, settings, MAC,
   telephony, locale, screen, battery, GAID, keybox stage) plus the isolated
   `zelodroid_selinux` detection layer (`getenforce` wrapper, SELinux props,
   best-effort enforce bind mount; the kernel stays permissive). A second
   isolated module, `zelodroid_telephony`, adds the telephony feature XML the
   image's rild already backs.
-- `infra/config/` — keybox, PIF refresh, bootloader, locale, carrier, screen,
+- `infra/config/` ï¿½ keybox, PIF refresh, bootloader, locale, carrier, screen,
   and `anti-detect.sh`, which emits the hiding policy: Shamiko's denylist
   (`shamiko-denylist.txt`), HMA's Vector scope (`hma-scope.txt`) and HMA's own
   `config.json` (`hma-config.json`, template `zelodroid-tools`).
 - `config/profile-schema.json`, `control-plane/internal/profile/identity.go`,
   `cmd/profile-validate`, `cmd/profile-template`; tests pass.
-- `infra/profiles/pixel7-a14` and `pixel6a-a12` — validated profiles.
-- `infra/modules/zelosensor` — in-house Java sensor sandbox + probe. Vector now
+- `infra/profiles/pixel7-a14` and `pixel6a-a12` ï¿½ validated profiles.
+- `infra/modules/zelosensor` ï¿½ in-house Java sensor sandbox + probe. Vector now
   loads the entry (the scope row exists) but the module constructor fails
   because `Looper.getMainLooper()` is null at module-init time
   (`SensorEngine.java:33`), so it stays inactive; the native HAL supplies the
   sensors.
-- `infra/modules/zelosensor/buildhook` — `com.zelodroid.buildhook`, a small
+- `infra/modules/zelosensor/buildhook` ï¿½ `com.zelodroid.buildhook`, a small
   LSPosed module scoped to the probe that replaces `Build.HARDWARE`/`HOST`/`USER`
   and `SystemProperties.get("ro.hardware")` inside that process only.
 - `infra/modules/zelosensor` classic conversion, Vector manager install, DB
   seed via adb, module-side logging.
-- `infra/modules/zelosensor/detect` — `com.zelodroid.detect`, an anti-fraud style
+- `infra/modules/zelosensor/detect` ï¿½ `com.zelodroid.detect`, an anti-fraud style
   SDK (27 checks) that is scoped like a production target and writes its report
   to its files dir and to `/data/local/tmp/zelodroid-detect/`.
 - `qa-evidence/phase6-arm64-verification.json`, Phase 6 docs and two workflows.
@@ -149,7 +149,7 @@ enter PID 1's mount namespace with `nsenter -t 1 -m` and bind the module's
 `kernel-version` over `/proc/version` (and `kernel-release` over
 `/proc/sys/kernel/osrelease`). That covers every app that reads the file, but
 `uname()` and therefore `System.getProperty("os.version")` still return the host
-release — a kernel-level limit, not a file one. `rild` and `com.android.phone`
+release ï¿½ a kernel-level limit, not a file one. `rild` and `com.android.phone`
 run without a modem, so `TelephonyManager` is answered per app from the identity
 properties (`READY`, `310260`, T-Mobile). Camera parity is **closed at the
 app-facing layer** by owner decision (2026-12-16): the feature flags and the
@@ -160,7 +160,7 @@ so `NfcAdapter` stays null even after poking its boot receiver; a native HAL
 would only turn that into "NFC present but switched off" and cannot enable
 tap-to-pay. GeeLark does not fake NFC either.
 
-## Anti-fraud detector view (run `49993714876`)
+## Anti-fraud detector view (run `49995887693`)
 
 `com.zelodroid.detect` plays the part of an ad/anti-fraud SDK: it is installed
 and scoped like a production target (BuildHook, HMA scope, Magisk denylist) and
@@ -187,8 +187,8 @@ two owner-accepted gaps above.
 
 ## Verification evidence
 
-- Latest green: `49993714876` (2937c0b) - 65 checks, 62 passed, 0 hard, 3 optional; detector 2/27 flagged.
-- Earlier greens: `49992316972` (948fdff, detector 3/27), `49990733231` (842836c, detector 4/27), `49985161705` (1074dac), `49982317076` (2be0ddc), `49876680727` (6a2a030, detector 4/27), `49872695569` (c464875, detector 5/27), `49866538584` (62af5f5), `49864678664` (b09221b), `49847786999` (7eb53f6), `49817247990` (8edaf4e), `49803393369` (9330bd0), `49799303184` (f3d2df2), `49796881792` (fbcb6cf), `49793939486` (bedf9b8), `49537006651` (49b9aae), `49519723016` (a2256fe), `49500281517` (5ee9fba),
+- Latest green: `49995887693` (b474fca) - 65 checks, 62 passed, 0 hard, 3 optional; detector 2/27 flagged.
+- Earlier greens: `49993714876` (2937c0b, detector 2/27), `49992316972` (948fdff, detector 3/27), `49990733231` (842836c, detector 4/27), `49985161705` (1074dac), `49982317076` (2be0ddc), `49876680727` (6a2a030, detector 4/27), `49872695569` (c464875, detector 5/27), `49866538584` (62af5f5), `49864678664` (b09221b), `49847786999` (7eb53f6), `49817247990` (8edaf4e), `49803393369` (9330bd0), `49799303184` (f3d2df2), `49796881792` (fbcb6cf), `49793939486` (bedf9b8), `49537006651` (49b9aae), `49519723016` (a2256fe), `49500281517` (5ee9fba),
   `49498660501` (ac661bd), `49495451925` (36fb7f9),
   `49493984105`, `49492495666` (b8f7c28), `49491568206` (ad8b70a),
   `49480017605` (35deff3), `49479109875`, `49478297380` (3e38d1a),
@@ -202,7 +202,7 @@ two owner-accepted gaps above.
   the first attempt. Earlier strikes: `49501217371`, `49507165115`,
   `49508812961` (servicemanager/`vold`, `Binder driver could not be opened`).
 - Hard-check pass: Magisk, Zygisk-Next, Vector, Shamiko, DeviceSpoofLab,
-  TrickyStore, PIF, HMA, `zelodroid_selinux`, GMS/Play Store/GSF, layers 1–4, 6,
+  TrickyStore, PIF, HMA, `zelodroid_selinux`, GMS/Play Store/GSF, layers 1ï¿½4, 6,
   8, 10 (bootloader and SELinux), Mali-G710 GPU renderer, six native sensors,
   the probe itself (`hide:probe`) and the hiding configuration
   (`shamiko:enforce_off`, `shamiko:denylist`, `hma:config`, `hma:config_owner`,
@@ -274,7 +274,7 @@ two owner-accepted gaps above.
 | Priority | Work | Estimate | Blocker |
 |---|---|---|---|
 | P1 | ~~Root hiding under Zygisk-Next~~ | closed | Done by substitution: **Zygisk Assistant v2.1.4** hides root for denylisted processes; `hide:su_binary` passes in run `49535735907` |
-| P2 | Step counter sensor | 0.5–1 day | Mock HAL exposes no step counter; owner accepted the gap |
+| P2 | Step counter sensor | 0.5ï¿½1 day | Mock HAL exposes no step counter; owner accepted the gap |
 | P2 | Real SELinux enforcement | Not achievable in a shared-kernel container | Detection surface is spoofed (`zelodroid_selinux`); real enforcement needs a kernel-level SELinux namespace |
 | P2 | Real Play Integrity attestation | 0.5 day after keybox | Owner `keybox.xml`/`p256.key` |
 | P2 | Camera surface (feature + id list) | done | Owner accepted app-facing parity on 2026-12-16 (`marker:camera` passes with `ids=2`); real capture is out of scope, so no camera HAL is planned |
