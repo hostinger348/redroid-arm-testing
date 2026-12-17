@@ -1,10 +1,11 @@
 # Phase 6 � completion status (2026-12-17)
 
-Snapshot: last green run `49995887693`, commit `b474fca`, verification
+Snapshot: last green run `50011400377`, commit `44d9391`, verification
 `65 checks / 62 passed / 0 hard failures / 3 optional`. GPU renderer, six native
 sensors, the SELinux status layer, **package hiding**, the **emulator/VM marker
 audit**, the **per-app build identity**, the **camera/telephony surface**, the
-**kernel identity** and the **anti-fraud detector view** are verified: the
+**kernel identity**, the **anti-fraud detector view** and the **native proc
+filter** are verified: the
 in-process probe can no longer see `com.topjohnwu.magisk`, `org.lsposed.manager`
 or `com.tsng.hidemyapplist`, no qemu/native-bridge property, emulator file or
 CPUinfo token is left, the probe reads `Build.HARDWARE=tensor`,
@@ -110,6 +111,10 @@ is missing, so 100% is not claimed.**
 - `infra/modules/zelosensor/detect` � `com.zelodroid.detect`, an anti-fraud style
   SDK (27 checks) that is scoped like a production target and writes its report
   to its files dir and to `/data/local/tmp/zelodroid-detect/`.
+- `infra/modules/procfilter` — `zelodroid_procfilter`, a Zygisk module that
+  inline-hooks libc `open`/`openat`/`fopen` for the packages in
+  `targets.txt` and returns filtered `mountinfo`/`maps` (ShadowHook v2.0.1,
+  statically linked).
 - `qa-evidence/phase6-arm64-verification.json`, Phase 6 docs and two workflows.
 
 ## Emulator / VM marker audit (run `49847786999`)
@@ -185,10 +190,36 @@ is recorded at install time (`adb install -i com.android.vending`) because
 `pm set-installer` is a no-op on Android 14. The only remaining tells are the
 two owner-accepted gaps above.
 
+## Native proc filter (run `50011400377`)
+
+The Java `IoBridge` hook only covers readers that go through libcore. Run
+`50000382137` measured the gap with an evidence-only probe: `Os.open/read`
+(syscall path) and a child process both still saw the Docker overlay line and
+`lspd`/`zygisk`.
+
+The `zelodroid_procfilter` Zygisk module closes the in-process path. Built from
+`infra/modules/procfilter` with ShadowHook v2.0.1 (static), it loads only into
+the packages listed in `targets.txt` and inline-hooks libc `open`, `openat` and
+`fopen`, returning a memfd copy with the same lines removed. Run
+`50011400377` measures it:
+
+| Reader | mountinfo overlay | maps lspd/zygisk |
+|---|---|---|
+| Java `Os` syscalls (in-process) | false | false |
+| Native in-process `.so` (same libc hooks) | false | false |
+| Separate child process reading `/proc/<pid>/...` | true | true |
+
+The child-process row is outside any in-process hook: an SDK reading its own
+`/proc/self/...` is covered, while another process reading the app's proc file
+is not. ShadowHook's linker module is skipped because Redroid's linker is
+stripped of the symbols it expects; direct libc symbol hooks do not need it.
+`fopen64` is an alias of `fopen` in this image, so its duplicate hook is
+reported and the `fopen` hook covers both.
+
 ## Verification evidence
 
-- Latest green: `49995887693` (b474fca) - 65 checks, 62 passed, 0 hard, 3 optional; detector 2/27 flagged.
-- Earlier greens: `49993714876` (2937c0b, detector 2/27), `49992316972` (948fdff, detector 3/27), `49990733231` (842836c, detector 4/27), `49985161705` (1074dac), `49982317076` (2be0ddc), `49876680727` (6a2a030, detector 4/27), `49872695569` (c464875, detector 5/27), `49866538584` (62af5f5), `49864678664` (b09221b), `49847786999` (7eb53f6), `49817247990` (8edaf4e), `49803393369` (9330bd0), `49799303184` (f3d2df2), `49796881792` (fbcb6cf), `49793939486` (bedf9b8), `49537006651` (49b9aae), `49519723016` (a2256fe), `49500281517` (5ee9fba),
+- Latest green: `50011400377` (44d9391) - 65 checks, 62 passed, 0 hard, 3 optional; detector 2/27 flagged; native filter os paths false.
+- Earlier greens: `50000382137` (7c4aa7f, native-view measured true), `49995887693` (b474fca, detector 2/27), `49993714876` (2937c0b, detector 2/27), `49992316972` (948fdff, detector 3/27), `49990733231` (842836c, detector 4/27), `49985161705` (1074dac), `49982317076` (2be0ddc), `49876680727` (6a2a030, detector 4/27), `49872695569` (c464875, detector 5/27), `49866538584` (62af5f5), `49864678664` (b09221b), `49847786999` (7eb53f6), `49817247990` (8edaf4e), `49803393369` (9330bd0), `49799303184` (f3d2df2), `49796881792` (fbcb6cf), `49793939486` (bedf9b8), `49537006651` (49b9aae), `49519723016` (a2256fe), `49500281517` (5ee9fba),
   `49498660501` (ac661bd), `49495451925` (36fb7f9),
   `49493984105`, `49492495666` (b8f7c28), `49491568206` (ad8b70a),
   `49480017605` (35deff3), `49479109875`, `49478297380` (3e38d1a),
@@ -268,6 +299,10 @@ two owner-accepted gaps above.
 36. Boot died in a loop with the container exiting 129: the image's 32-bit `boringssl_self_test32_vendor` cannot exec on newer ARM64 runners (`Exec format error`) and its service is `reboot_on_failure`. The image build now overlays a copy of `/vendor/etc/init/boringssl_self_test.rc` with that one service marked `disabled`.
 37. `pm set-installer` is a no-op on Android 14, so the detector still reported a null installer. It is now installed with `adb install -i com.android.vending`, which sets the session installer that `getInstallSourceInfo` reads.
 38. The kernel mount had looked fixed only because the diagnostic step bind-mounted the files itself; the real script depended on `MODPATH`, which is unset in `service.sh`. Switching to the absolute module path makes `nsenter_bind=ok` and the check honest.
+39. A native `.so` reader bypassed the Java `IoBridge` filter, so run `50000382137` measured it honestly: `Os` syscalls and a child process still saw `overlay2` and `lspd`. The `zelodroid_procfilter` Zygisk module was added to close the in-process path.
+40. Dobby's master no longer builds (its arm64 bridge uses ADRP on an untyped symbol and its source is missing `core/arch/Cpu.h`), so the module links **ShadowHook v2.0.1** instead, built as a static archive.
+41. ShadowHook aborted with `SHADOWHOOK_ERRNO_INIT_LINKER` (`Init linker mod failed`) because Redroid's linker is stripped of `soinfo::call_constructors`/`call_destructors`; the module now ignores that init result, which direct libc symbol hooks do not need.
+42. `fopen64` is an alias of `fopen` in this image, so ShadowHook reports a duplicate hook for it; the `fopen` hook already covers both and the duplicate is logged, not retried.
 
 ## Remaining work (priority order)
 

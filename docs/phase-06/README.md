@@ -82,6 +82,25 @@ second boot applies the identity and is audited. A mismatch fails the session at
 the orchestrator boundary (`verify.sh` exits non-zero), which is the Phase 6
 acceptance gate.
 
+## Native proc filter
+
+`infra/modules/procfilter` builds `zelodroid_procfilter`, a Zygisk module loaded
+by Zygisk-Next. It reads `/data/adb/modules/zelodroid_procfilter/targets.txt`
+and, only in those processes, inline-hooks libc `open`, `openat` and `fopen` so
+`/proc/self/mountinfo` and `/proc/self/maps` return the same filtered view the
+Java `IoBridge` hook gives (Docker lines and `lspd`/`zygisk`/`magisk` paths
+removed). ShadowHook v2.0.1 is fetched at build time, built as a static archive
+and linked in; its linker module is skipped because Redroid's linker is stripped
+of the symbols it looks up. Build with:
+
+```bash
+ANDROID_NDK_ROOT=<ndk> infra/modules/procfilter/build.sh
+```
+
+The evidence probe writes `native-view.txt`; in run `50011400377` the in-process
+`Os` path reports `false` for both files while a separate child process reading
+`/proc/<pid>/...` still sees the real content (outside any in-process hook).
+
 ## Verification status (2026-12-14)
 
 Local, this machine:
