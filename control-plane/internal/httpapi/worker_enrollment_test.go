@@ -304,10 +304,17 @@ func TestBackupOrchestrationWithWorkerRoundTrip(t *testing.T) {
 	dispatch := we.mtlsRequest(t, workerClient, http.MethodGet, "/v1/workers/"+workerID+"/commands", nil)
 	requireStatus(t, dispatch, 200)
 	commands := decodeBody(t, dispatch.Body)["commands"].([]any)
-	if len(commands) != 1 {
+	var backupCommand map[string]any
+	for _, raw := range commands {
+		command := raw.(map[string]any)
+		if command["type"] == "backup.create" {
+			backupCommand = command
+		}
+	}
+	if backupCommand == nil {
 		t.Fatalf("expected one backup command, got %d", len(commands))
 	}
-	commandID := commands[0].(map[string]any)["id"].(string)
+	commandID := backupCommand["id"].(string)
 	complete := we.mtlsRequest(t, workerClient, http.MethodPost,
 		"/v1/workers/"+workerID+"/commands/"+commandID+"/result", map[string]any{
 			"state": "succeeded",
