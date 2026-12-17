@@ -64,3 +64,77 @@ jobs:
         run: |
           cd worker-agent
           go test ./... -count=1 -v
+
+  screen-e2e:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: zelo
+          POSTGRES_PASSWORD: zelo
+          POSTGRES_DB: zelodroid_control_plane_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U zelo"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      ZELODROID_TEST_DATABASE_URL: postgres://zelo:zelo@127.0.0.1:5432/zelodroid_control_plane_test?sslmode=disable
+      ZELODROID_E2E_ADB: 127.0.0.1:5555
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.5'
+
+      - name: Install adb
+        run: sudo apt-get update && sudo apt-get install -y adb
+
+      - name: Boot Redroid for the screen E2E
+        run: |
+          set -euo pipefail
+          sudo modprobe binder_linux devices=binder,hwbinder,vndbinder
+          sudo umount /dev/binderfs >/dev/null 2>&1 || true
+          sudo mkdir -p /dev/binderfs
+          sudo mount -t binder binder /dev/binderfs
+          sudo chmod 0666 /dev/binderfs/binder /dev/binderfs/hwbinder /dev/binderfs/vndbinder || true
+          docker run -d --privileged --name rd-screen \
+            -p 127.0.0.1:5555:5555 \
+            -v /dev/binderfs:/dev/binderfs \
+            -v /dev/binderfs/binder:/dev/binder \
+            -v /dev/binderfs/hwbinder:/dev/hwbinder \
+            -v /dev/binderfs/vndbinder:/dev/vndbinder \
+            redroid/redroid@sha256:a6c464bbedcf1dcb67dbf91f329fbb19bee5b50631f0ca6bda6ed7c41b0e64e2 \
+            androidboot.use_memfd=true \
+            androidboot.redroid_gpu_mode=guest \
+            androidboot.redroid_width=1080 \
+            androidboot.redroid_height=2400 \
+            androidboot.redroid_fps=15
+          for attempt in $(seq 1 40); do
+            timeout 5 adb connect 127.0.0.1:5555 || true
+            if [ "$(timeout 5 adb -s 127.0.0.1:5555 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; then
+              echo "booted on attempt ${attempt}"
+              exit 0
+            fi
+            sleep 3
+          done
+          docker logs --tail 80 rd-screen || true
+          exit 1
+
+      - name: Screen frame and input E2E (real Redroid)
+        run: |
+          cd control-plane
+          go test ./internal/httpapi -tags e2e -run TestScreenFrameAndInputE2E -count=1 -v
+
+      - name: Redroid logs
+        if: always()
+        run: docker logs --tail 120 rd-screen || true
+
+      - name: Cleanup Redroid
+        if: always()
+        run: docker rm -f rd-screen || true
