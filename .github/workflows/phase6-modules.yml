@@ -126,6 +126,9 @@ jobs:
           /tmp/profile-validate -schema ../config/profile-schema.json \
             -profile ../infra/profiles/pixel7-a14/profile.json
 
+      # Boot reliability: the image disables the 32-bit BoringSSL self-test and
+      # the workflow binds the binder nodes, so a run that still dies at boot is
+      # a runner strike; retry rather than editing the recipe.
       - name: Toolchain
         run: |
           sudo apt-get update -y -qq
