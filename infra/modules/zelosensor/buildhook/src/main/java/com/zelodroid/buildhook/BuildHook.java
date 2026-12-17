@@ -7,7 +7,9 @@ import android.system.OsConstants;
 import android.util.Log;
 
 import java.io.ByteArrayOutputStream;
+import java.io.File;
 import java.io.FileDescriptor;
+import java.io.FileOutputStream;
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
@@ -318,12 +320,20 @@ public final class BuildHook implements IXposedHookLoadPackage {
             kept.append(line).append('\n');
         }
         byte[] data = kept.toString().getBytes(StandardCharsets.UTF_8);
-        FileDescriptor filtered = Os.memfdCreate("mountinfo", 0);
-        int offset = 0;
-        while (offset < data.length) {
-            offset += Os.write(filtered, data, offset, data.length - offset);
+        // memfd_create is not in the public SDK, so the filtered copy goes
+        // through /data/local/tmp (0777) and the fd is opened before unlink.
+        File target = new File(
+                "/data/local/tmp/zelodroid-mountinfo." + android.os.Process.myPid() + ".txt");
+        FileOutputStream out = new FileOutputStream(target);
+        try {
+            out.write(data);
+        } finally {
+            out.close();
         }
-        Os.lseek(filtered, 0, OsConstants.SEEK_SET);
+        FileDescriptor filtered = Os.open(target.getAbsolutePath(),
+                OsConstants.O_RDONLY, 0);
+        //noinspection ResultOfMethodCallIgnored
+        target.delete();
         return filtered;
     }
 
