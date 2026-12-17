@@ -48,19 +48,18 @@ path = sys.argv[1]
 with open(path, "r", encoding="utf-8") as handle:
     text = handle.read()
 marker = "#define TMP_REG_0 x17"
-declaration = marker + "\n.globl cdecl(common_closure_bridge_handler)"
-if declaration not in text:
-    text = text.replace(marker, declaration, 1)
+if marker not in text:
+    raise SystemExit("Dobby asm marker not found")
 old = (
     "adrp TMP_REG_0, cdecl(common_closure_bridge_handler)@PAGE\n"
     "add TMP_REG_0, TMP_REG_0, cdecl(common_closure_bridge_handler)@PAGEOFF\n"
     "blr TMP_REG_0"
 )
 new = "bl cdecl(common_closure_bridge_handler)"
-if new not in text:
-    if old not in text:
-        raise SystemExit("Dobby asm pattern not found")
+if old in text:
     text = text.replace(old, new, 1)
+else:
+    raise SystemExit("Dobby asm pattern not found")
 with open(path, "w", encoding="utf-8") as handle:
     handle.write(text)
 PY
