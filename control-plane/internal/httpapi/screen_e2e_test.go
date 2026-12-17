@@ -69,7 +69,7 @@ func TestScreenFrameAndInputE2E(t *testing.T) {
 		"name": "screen-e2e",
 	}, nil)
 	requireStatus(t, device, 201)
-	deviceID := nestedID(t, device.Body, "id")
+	deviceID := nestedID(t, device.Body, "device", "id")
 
 	started := we.env.request(t, http.MethodPost, "/v1/devices/"+deviceID+"/start", admin.Token, nil, nil)
 	requireStatus(t, started, 200)
