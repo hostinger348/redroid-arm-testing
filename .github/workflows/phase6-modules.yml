@@ -59,12 +59,13 @@ jobs:
       - name: Build the Zygisk procfilter module
         run: |
           set -euo pipefail
-          sudo apt-get install -y -qq cmake
-          # Dobby's arm64 assembly does not assemble with NDK 27's clang 18
-          # (invalid ADRP relocation), so this library uses NDK 25. The module
-          # still targets android-26 and runs on the Android 14 container.
-          sdkmanager "ndk;25.2.9519653" >/dev/null
-          bash infra/modules/procfilter/build.sh --ndk "$ANDROID_SDK_ROOT/ndk/25.2.9519653"
+          # ShadowHook's CMake requires 4.0+, newer than the runner's default.
+          curl -fsSL -o /tmp/cmake.tar.gz \
+            https://github.com/Kitware/CMake/releases/download/v4.0.2/cmake-4.0.2-linux-x86_64.tar.gz
+          tar -xzf /tmp/cmake.tar.gz -C /tmp
+          export PATH="/tmp/cmake-4.0.2-linux-x86_64/bin:$PATH"
+          cmake --version
+          bash infra/modules/procfilter/build.sh --ndk "$ANDROID_SDK_ROOT/ndk/27.0.12077973"
           file infra/modules/procfilter/zygisk/arm64-v8a.so
 
       - uses: actions/upload-artifact@v4

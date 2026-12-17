@@ -17,7 +17,7 @@
 #include <sys/types.h>
 #include <unistd.h>
 
-#include "dobby.h"
+#include "shadowhook.h"
 #include "zygisk.hpp"
 
 #define LOG_TAG "ZeloProcFilter"
@@ -286,16 +286,14 @@ FILE *hook_fopen64(const char *path, const char *mode) {
 }
 
 void hook_symbol(const char *symbol, void *replacement, void **original) {
-    void *address = DobbySymbolResolver("libc.so", symbol);
-    if (address == nullptr) {
-        address = DobbySymbolResolver(nullptr, symbol);
-    }
-    if (address == nullptr) {
-        LOGI("symbol missing %s", symbol);
+    void *stub = shadowhook_hook_sym_name("libc.so", symbol, replacement, original);
+    if (stub == nullptr) {
+        int error = shadowhook_get_errno();
+        LOGE("hook failed %s errno=%d %s", symbol, error,
+             shadowhook_to_errmsg(error));
         return;
     }
-    int rc = DobbyHook(address, replacement, original);
-    LOGI("hook %s addr=%p rc=%d orig=%p", symbol, address, rc, *original);
+    LOGI("hook %s stub=%p orig=%p", symbol, stub, *original);
 }
 
 void install_hooks() {
@@ -303,6 +301,8 @@ void install_hooks() {
         return;
     }
     hooks_done = true;
+    int init = shadowhook_init(SHADOWHOOK_MODE_UNIQUE, false);
+    LOGI("shadowhook init=%d errno=%d", init, shadowhook_get_errno());
     hook_symbol("openat", reinterpret_cast<void *>(hook_openat),
                 reinterpret_cast<void **>(&orig_openat));
     hook_symbol("open", reinterpret_cast<void *>(hook_open),
