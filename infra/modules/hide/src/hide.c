@@ -30,6 +30,19 @@ static int is_mountinfo(const char *path) {
         || strcmp(path, "/proc/thread-self/mountinfo") == 0;
 }
 
+static void mark(const char *name) {
+    char path[128];
+    int n = snprintf(path, sizeof(path), "/data/local/tmp/zelohide/%s", name);
+    if (n <= 0 || (size_t) n >= sizeof(path)) {
+        return;
+    }
+    int fd = (int) syscall(SYS_openat, AT_FDCWD, path, O_WRONLY | O_CREAT | O_APPEND, 0644);
+    if (fd >= 0) {
+        (void) write(fd, "ok\n", 3);
+        close(fd);
+    }
+}
+
 static int sanitized_mountinfo(void) {
     int src = real_openat(AT_FDCWD, "/proc/self/mountinfo", O_RDONLY | O_CLOEXEC);
     if (src < 0) {
@@ -70,36 +83,16 @@ static int sanitized_mountinfo(void) {
     }
     int clean = dup(fd);
     fclose(out);
+    mark("sanitized");
     return clean;
 }
 
 __attribute__((constructor)) static void zelo_hide_init(void) {
     real_openat = (int (*)(int, const char *, int, ...)) dlsym(RTLD_NEXT, "openat");
-
-    /* Marker so a boot-time test can prove the preload actually happened. */
-    int marker = (int) syscall(SYS_openat, AT_FDCWD,
-                               "/data/local/tmp/zelohide/loaded",
-                               O_WRONLY | O_CREAT | O_APPEND, 0644);
-    if (marker >= 0) {
-        const char *msg = "loaded\n";
-        (void) write(marker, msg, strlen(msg));
-        close(marker);
-    }
+    mark("loaded");
 }
 
 int openat(int dirfd, const char *path, int flags, ...) {
-    if (real_openat == NULL) {
-        real_openat = (int (*)(int, const char *, int, ...)) dlsym(RTLD_NEXT, "openat");
-        if (real_openat == NULL) {
-            return -1;
-        }
-    }
-    if (is_mountinfo(path) && (flags & O_ACCMODE) == O_RDONLY) {
-        int fd = sanitized_mountinfo();
-        if (fd >= 0) {
-            return fd;
-        }
-    }
     mode_t mode = 0;
     if ((flags & O_CREAT) != 0) {
         va_list args;
@@ -107,7 +100,19 @@ int openat(int dirfd, const char *path, int flags, ...) {
         mode = (mode_t) va_arg(args, int);
         va_end(args);
     }
-    return real_openat(dirfd, path, flags, mode);
+    if (real_openat == NULL) {
+        real_openat = (int (*)(int, const char *, int, ...)) dlsym(RTLD_NEXT, "openat");
+    }
+    if (is_mountinfo(path) && (flags & O_ACCMODE) == O_RDONLY && real_openat != NULL) {
+        int fd = sanitized_mountinfo();
+        if (fd >= 0) {
+            return fd;
+        }
+    }
+    if (real_openat != NULL) {
+        return real_openat(dirfd, path, flags, mode);
+    }
+    return (int) syscall(SYS_openat, dirfd, path, flags, mode);
 }
 
 int open(const char *path, int flags, ...) {

@@ -431,8 +431,9 @@ jobs:
           docker exec rd-p6 /system/bin/sh -c 'ls -l /system/lib64/libzelohide.so 2>&1' >> evidence/detect-launch.txt 2>&1 || true
           sleep 3
           adb -s "$ADB_SERIAL" logcat -d \
-            | grep -iE 'zelohide|wrap\.com\.zelodroid|zelodroid\.detect|FATAL' | tail -40 \
+            | grep -iE 'zelohide|wrap\.com\.zelodroid|zelodroid\.detect|preload|linker|AndroidRuntime|FATAL' | tail -60 \
             >> evidence/detect-launch.txt 2>&1 || true
+          adb -s "$ADB_SERIAL" logcat -d -b crash | tail -80 >> evidence/detect-launch.txt 2>&1 || true
           cat evidence/detect-launch.txt
           docker exec rd-p6 /system/bin/sh -c \
             'dumpsys package com.zelodroid.detect | grep -iE "installer|installSource" | head -5' \
