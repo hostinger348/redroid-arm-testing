@@ -570,6 +570,24 @@ if [[ "$SKIP_IDENTITY" == "0" && -n "$PROFILE" && -d "${PROFILE}/hide-module" ]]
   as_root "chmod 0644 /data/adb/modules/zelodroid_hide/module.prop" >/dev/null 2>&1 || true
 fi
 
+# Native /proc filter for the scoped apps, loaded by Zygisk-Next. The Java
+# IoBridge hook only covers libcore readers; this module hooks libc in the
+# target processes so a native .so sees the same filtered mountinfo/maps.
+if [[ -f "${CACHE}/procfilter/arm64-v8a.so" ]]; then
+  log "push procfilter module"
+  as_root "rm -rf /data/adb/modules/zelodroid_procfilter" >/dev/null 2>&1 || true
+  as_root "mkdir -p /data/adb/modules/zelodroid_procfilter/zygisk" >/dev/null
+  "${ADB[@]}" push "${HERE}/procfilter/module.prop" \
+    /data/adb/modules/zelodroid_procfilter/module.prop >/dev/null
+  "${ADB[@]}" push "${HERE}/procfilter/targets.txt" \
+    /data/adb/modules/zelodroid_procfilter/targets.txt >/dev/null
+  "${ADB[@]}" push "${CACHE}/procfilter/arm64-v8a.so" \
+    /data/adb/modules/zelodroid_procfilter/zygisk/arm64-v8a.so >/dev/null
+  as_root "chmod 0644 /data/adb/modules/zelodroid_procfilter/module.prop /data/adb/modules/zelodroid_procfilter/targets.txt /data/adb/modules/zelodroid_procfilter/zygisk/arm64-v8a.so" >/dev/null 2>&1 || true
+else
+  log "procfilter .so missing from cache; skipping module"
+fi
+
 # Telephony feature surface; rild and com.android.phone already run in the image.
 # Pushed directly like zelodroid_selinux, because it only overlays
 # /system/etc/permissions and needs no Magisk installer.

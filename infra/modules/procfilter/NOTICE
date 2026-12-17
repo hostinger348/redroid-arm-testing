@@ -1,0 +1,15 @@
+ZeloDroid procfilter module
+===========================
+
+src/zygisk.hpp is the public Zygisk module API header from
+https://github.com/topjohnwu/zygisk-module-sample (GPL-3.0), vendored so the
+module builds without a network fetch of the header.
+
+Dobby (https://github.com/jmpews/Dobby, Apache-2.0) is fetched at build time by
+build.sh from the pinned commit 5dfc8546954ce3b3198132ab13fddb89ee92cdd7 and
+linked statically; it is not committed to this repository.
+
+The module is loaded by Zygisk-Next (pinned v1.5.3). It reads
+/data/adb/modules/zelodroid_procfilter/targets.txt, hooks libc file opens in
+the listed processes only, and returns a filtered copy of /proc/self/mountinfo
+and /proc/self/maps. It never touches other processes.

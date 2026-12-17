@@ -1,0 +1,2 @@
+com.zelodroid.detect
+com.zelodroid.sensorprobe

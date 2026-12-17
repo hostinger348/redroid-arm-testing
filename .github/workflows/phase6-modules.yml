@@ -56,6 +56,14 @@ jobs:
             infra/modules/hide/src/hide.c -lc -ldl
           file infra/modules/hide/build/libzelohide.so
 
+      - name: Build the Zygisk procfilter module
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y -qq cmake
+          NDK="$ANDROID_SDK_ROOT/ndk/27.0.12077973"
+          bash infra/modules/procfilter/build.sh --ndk "$NDK"
+          file infra/modules/procfilter/zygisk/arm64-v8a.so
+
       - uses: actions/upload-artifact@v4
         with:
           name: zelosensor-apks
@@ -65,6 +73,7 @@ jobs:
             infra/modules/zelosensor/buildhook/build/outputs/apk/debug/*.apk
             infra/modules/zelosensor/detect/build/outputs/apk/debug/*.apk
             infra/modules/hide/build/*.so
+            infra/modules/procfilter/zygisk/*.so
           retention-days: 14
 
   sensorhal:
@@ -301,13 +310,16 @@ jobs:
           BUILD_APK="$(find /tmp/zelosensor-apks -name 'buildhook-debug.apk' | head -n1)"
           DETECT_APK="$(find /tmp/zelosensor-apks -name 'detect-debug.apk' | head -n1)"
           HIDE_LIB="$(find /tmp/zelosensor-apks -name 'libzelohide.so' | head -n1)"
-          [ -n "$MODULE_APK" ] && [ -n "$PROBE_APK" ] && [ -n "$BUILD_APK" ] && [ -n "$DETECT_APK" ] && [ -n "$HIDE_LIB" ]
+          PROC_SO="$(find /tmp/zelosensor-apks -path '*procfilter*' -name 'arm64-v8a.so' | head -n1)"
+          [ -n "$MODULE_APK" ] && [ -n "$PROBE_APK" ] && [ -n "$BUILD_APK" ] && [ -n "$DETECT_APK" ] && [ -n "$HIDE_LIB" ] && [ -n "$PROC_SO" ]
           cp "$MODULE_APK" infra/modules/cache/zelosensor-module.apk
           cp "$PROBE_APK" infra/modules/cache/zelosensor-probe.apk
           cp "$BUILD_APK" infra/modules/cache/buildhook-module.apk
           cp "$DETECT_APK" infra/modules/cache/detect-app.apk
           cp "$HIDE_LIB" infra/modules/cache/libzelohide.so
-          ls -lh infra/modules/cache/*.apk infra/modules/cache/*.so
+          mkdir -p infra/modules/cache/procfilter
+          cp "$PROC_SO" infra/modules/cache/procfilter/arm64-v8a.so
+          ls -lh infra/modules/cache/*.apk infra/modules/cache/*.so infra/modules/cache/procfilter/*.so
 
       - name: Install module stack and reboot
         run: |
@@ -441,7 +453,7 @@ jobs:
           docker exec rd-p6 /system/bin/sh -c 'ls -l /system/lib64/libzelohide.so 2>&1' >> evidence/detect-launch.txt 2>&1 || true
           sleep 3
           adb -s "$ADB_SERIAL" logcat -d \
-            | grep -iE 'zelohide|wrap\.com\.zelodroid|zelodroid\.detect|preload|linker|AndroidRuntime|FATAL' | tail -60 \
+            | grep -iE 'zelohide|ZeloProcFilter|wrap\.com\.zelodroid|zelodroid\.detect|preload|linker|AndroidRuntime|FATAL' | tail -80 \
             >> evidence/detect-launch.txt 2>&1 || true
           adb -s "$ADB_SERIAL" logcat -d -b crash | tail -80 >> evidence/detect-launch.txt 2>&1 || true
           cat evidence/detect-launch.txt

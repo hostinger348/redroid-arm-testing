@@ -1,0 +1,6 @@
+id=zelodroid_procfilter
+name=ZeloDroid Proc Filter
+version=1.0
+versionCode=1
+author=ZeloDroid
+description=Native /proc filter for scoped apps (mountinfo + maps) through Zygisk.
