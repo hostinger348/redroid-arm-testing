@@ -1,6 +1,6 @@
-# Phase 6 — completion status (2026-12-16)
+# Phase 6 — completion status (2026-12-17)
 
-Snapshot: last green run `49876680727`, commit `6a2a030`, verification
+Snapshot: last green run `49993714876`, commit `2937c0b`, verification
 `65 checks / 62 passed / 0 hard failures / 3 optional`. GPU renderer, six native
 sensors, the SELinux status layer, **package hiding**, the **emulator/VM marker
 audit**, the **per-app build identity**, the **camera/telephony surface**, the
@@ -11,7 +11,7 @@ CPUinfo token is left, the probe reads `Build.HARDWARE=tensor`,
 `HOST=abfarm-release`, `USER=android-build`, sees two camera ids, the telephony
 feature and a `READY` SIM with operator `310260`, `/proc/version` reports an
 Android kernel string, and the scoped detector (`com.zelodroid.detect`) reports
-**4 flags out of 27 checks**.
+**2 flags out of 27 checks** (the two owner-accepted gaps, NFC and adb).
 
 The three remaining optional gaps are `shamiko:status` (Zygisk-Next skips
 Shamiko, so its status file never appears), `layer7:step_counter`
@@ -160,7 +160,7 @@ so `NfcAdapter` stays null even after poking its boot receiver; a native HAL
 would only turn that into "NFC present but switched off" and cannot enable
 tap-to-pay. GeeLark does not fake NFC either.
 
-## Anti-fraud detector view (run `49876680727`)
+## Anti-fraud detector view (run `49993714876`)
 
 `com.zelodroid.detect` plays the part of an ad/anti-fraud SDK: it is installed
 and scoped like a production target (BuildHook, HMA scope, Magisk denylist) and
@@ -168,30 +168,39 @@ runs 27 checks the way such an SDK would.
 
 | Result | Checks |
 |---|---|
-| pass (23) | su paths, Magisk mount, Magisk app by name, LSPosed manager, Xposed class, qemu props/files, cpuinfo, kernel string, `Build.HARDWARE/HOST/USER`, test-keys, debuggable, secure, sensors (16), camera (2 ids), telephony (feature + `READY`), network interfaces, cgroup, proxy, developer settings, installer (`com.android.vending`) |
-| flagged (4) | `hook.lspd_maps` (LSPosed injection is visible in `/proc/self/maps`), `emu.nfc` (accepted gap), `container.overlay` (`mountinfo` exposes `/var/lib/docker/overlay2/...`), `debug.adb` (`adb_enabled=1`, required by the CI harness) |
+| pass (25) | su paths, Magisk mount, Magisk app by name, LSPosed manager, `hook.lspd_maps`, Xposed class, qemu props/files, cpuinfo, kernel string, `Build.HARDWARE/HOST/USER`, test-keys, debuggable, secure, sensors (16), camera (2 ids), telephony (feature + `READY`), network interfaces, cgroup, `container.overlay`, proxy, developer settings, installer (`com.android.vending`) |
+| flagged (2) | `emu.nfc` (accepted gap: no NFC HAL), `debug.adb` (`adb_enabled=1`, required by the CI harness) |
+
+The last two tells were closed on 2026-12-17 without a native preload: the
+BuildHook LSPosed module now hooks `libcore.io.IoBridge.open` and returns a
+filtered copy of `/proc/self/mountinfo` (Docker overlay lines removed) and
+`/proc/self/maps` (`lspd`, `zygisk`, `/data/adb`, `magisk`, `lsposed` lines
+removed), so any Java reader in a scoped process sees the filtered content. The
+zygote `wrap.<package>` preload route was abandoned because it killed the
+detector process before it could write its report.
 
 The by-name Magisk lookup is hidden by the BuildHook (HMA only filters list
 queries), the kernel sample waits for the boot-time bind mount, and the installer
 is recorded at install time (`adb install -i com.android.vending`) because
-`pm set-installer` is a no-op on Android 14. The two remaining product tells
-(`overlay`, `adb`) are configuration items for the production image, not Phase 6
-checks.
+`pm set-installer` is a no-op on Android 14. The only remaining tells are the
+two owner-accepted gaps above.
 
 ## Verification evidence
 
-- Latest green: `49876680727` (6a2a030) - 65 checks, 62 passed, 0 hard, 3 optional; detector 4/27 flagged.
-- Earlier greens: `49872695569` (c464875, detector 5/27), `49866538584` (62af5f5), `49864678664` (b09221b), `49847786999` (7eb53f6), `49817247990` (8edaf4e), `49803393369` (9330bd0), `49799303184` (f3d2df2), `49796881792` (fbcb6cf), `49793939486` (bedf9b8), `49537006651` (49b9aae), `49519723016` (a2256fe), `49500281517` (5ee9fba),
+- Latest green: `49993714876` (2937c0b) - 65 checks, 62 passed, 0 hard, 3 optional; detector 2/27 flagged.
+- Earlier greens: `49992316972` (948fdff, detector 3/27), `49990733231` (842836c, detector 4/27), `49985161705` (1074dac), `49982317076` (2be0ddc), `49876680727` (6a2a030, detector 4/27), `49872695569` (c464875, detector 5/27), `49866538584` (62af5f5), `49864678664` (b09221b), `49847786999` (7eb53f6), `49817247990` (8edaf4e), `49803393369` (9330bd0), `49799303184` (f3d2df2), `49796881792` (fbcb6cf), `49793939486` (bedf9b8), `49537006651` (49b9aae), `49519723016` (a2256fe), `49500281517` (5ee9fba),
   `49498660501` (ac661bd), `49495451925` (36fb7f9),
   `49493984105`, `49492495666` (b8f7c28), `49491568206` (ad8b70a),
   `49480017605` (35deff3), `49479109875`, `49478297380` (3e38d1a),
   `49468789118` (f724c12), `49464143066` (d256a5e), `49308021310`,
   `49302609044`, `49281173407`, `49276584502`, `49275444092`, `49271797188`,
   `49267067059`, `49265423197`, `49263038356`, `49260640702`, `49256108530`.
-- Boot strikes after the last green (no verify evidence): `49501217371`,
-  `49507165115`, `49508812961`. All three aborted in `servicemanager`/`vold`
-  with `Binder driver could not be opened`, with `binderfs=mounted` and
-  `crw-rw-rw-` nodes present — the same recipe that booted six times before.
+- Boot strikes after the last green (no verify evidence): `49988566002` and
+  `49986722639`. Both aborted in all eight attempts with the same
+  `vold: Failed to open default fstab` / `reboot_on_failure` line, on commits
+  that did not touch the boot recipe; the third push (`49990733231`) booted on
+  the first attempt. Earlier strikes: `49501217371`, `49507165115`,
+  `49508812961` (servicemanager/`vold`, `Binder driver could not be opened`).
 - Hard-check pass: Magisk, Zygisk-Next, Vector, Shamiko, DeviceSpoofLab,
   TrickyStore, PIF, HMA, `zelodroid_selinux`, GMS/Play Store/GSF, layers 1–4, 6,
   8, 10 (bootloader and SELinux), Mali-G710 GPU renderer, six native sensors,
