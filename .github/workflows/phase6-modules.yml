@@ -134,6 +134,8 @@ jobs:
       # the code under test was unchanged, so this push is only a retry.
       # Run 49988566002 struck the same way (8/8, identical vold line), again
       # with no boot-recipe change in the pushed commits; retry once more.
+      # 2026-12-17 (later): owner asked for a complete detector re-test, so this
+      # push re-runs the full pipeline against the unchanged detector build.
       - name: Toolchain
         run: |
           sudo apt-get update -y -qq
