@@ -60,8 +60,11 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get install -y -qq cmake
-          NDK="$ANDROID_SDK_ROOT/ndk/27.0.12077973"
-          bash infra/modules/procfilter/build.sh --ndk "$NDK"
+          # Dobby's arm64 assembly does not assemble with NDK 27's clang 18
+          # (invalid ADRP relocation), so this library uses NDK 25. The module
+          # still targets android-26 and runs on the Android 14 container.
+          sdkmanager "ndk;25.2.9519653" >/dev/null
+          bash infra/modules/procfilter/build.sh --ndk "$ANDROID_SDK_ROOT/ndk/25.2.9519653"
           file infra/modules/procfilter/zygisk/arm64-v8a.so
 
       - uses: actions/upload-artifact@v4
