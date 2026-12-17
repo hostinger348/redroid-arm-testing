@@ -51,6 +51,9 @@ new = "add_library(${TARGET} STATIC ${SRC})"
 if old not in text:
     raise SystemExit("ShadowHook CMake pattern not found")
 text = text.replace(old, new, 1)
+# Upstream compiles with -Weverything -Werror, which newer clang releases
+# reject on warning-only diagnostics (unsafe-buffer-usage, C99 declarations).
+text = text.replace("-Weverything -Werror", "-Wno-everything")
 with open(path, "w", encoding="utf-8") as handle:
     handle.write(text)
 PY
