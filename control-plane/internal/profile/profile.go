@@ -88,6 +88,19 @@ func scanProfile(row scanner) (Profile, error) {
 	return item, nil
 }
 
+// ActiveWorkerID returns the worker holding the device's active lease. Screen
+// and input commands are dispatched to exactly that worker.
+func (s *Service) ActiveWorkerID(ctx context.Context, tenantID, profileID uuid.UUID) (uuid.UUID, error) {
+	active, err := s.leases.ActiveLease(ctx, tenantID, profileID)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	if active == nil || active.WorkerID == nil {
+		return uuid.Nil, fmt.Errorf("%w: device has no active worker lease", ErrStateConflict)
+	}
+	return *active.WorkerID, nil
+}
+
 // List returns profiles for exactly one tenant.
 func (s *Service) List(ctx context.Context, tenantID uuid.UUID, state string, limit int) ([]Profile, error) {
 	if limit < 1 || limit > 200 {

@@ -354,6 +354,29 @@ func (s *Service) CompleteCommand(ctx context.Context, workerID, commandID uuid.
 	return item, nil
 }
 
+// GetCommand returns one command owned by the worker. It is used by the screen
+// relay to wait for a command result without trusting client input.
+func (s *Service) GetCommand(ctx context.Context, workerID, commandID uuid.UUID) (Command, error) {
+	var item Command
+	var rawJSON []byte
+	err := db.Conn(ctx, s.pool).QueryRow(ctx, `
+		SELECT id, worker_id, type, payload, state, dispatches, result, last_error,
+		       created_at, dispatched_at, completed_at
+		FROM worker_commands
+		WHERE id = $1 AND worker_id = $2`,
+		commandID, workerID).Scan(
+		&item.ID, &item.WorkerID, &item.Type, &rawJSON, &item.State, &item.Dispatches,
+		&item.Result, &item.LastError, &item.CreatedAt, &item.DispatchedAt, &item.CompletedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Command{}, ErrCommandNotFound
+	}
+	if err != nil {
+		return Command{}, fmt.Errorf("get command: %w", err)
+	}
+	item.Payload = json.RawMessage(rawJSON)
+	return item, nil
+}
+
 // EnqueueCommand adds a command for a worker to execute using the shared pool
 // (or the caller's ambient transaction).
 func (s *Service) EnqueueCommand(ctx context.Context, workerID uuid.UUID, cmdType string, payload any) (Command, error) {

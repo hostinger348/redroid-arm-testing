@@ -55,7 +55,18 @@ func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	return agent.New(cfg).Run(ctx)
+	instance := agent.New(cfg)
+	agent.RegisterRuntime(instance, agent.RuntimeConfig{
+		ADBSerial: envOrDefault("ZELODROID_ADB_SERIAL", "127.0.0.1:5555"),
+	})
+	return instance.Run(ctx)
+}
+
+func envOrDefault(key, fallback string) string {
+	if value := os.Getenv(key); value != "" {
+		return value
+	}
+	return fallback
 }
 
 func defaultStateDir() string {

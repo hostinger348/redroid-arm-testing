@@ -201,6 +201,8 @@ func (a *API) Router() http.Handler {
 				r.With(a.requireScope(auth.ScopeDeviceRead)).Get("/devices/{id}", a.getDevice)
 				r.With(a.requireScope(auth.ScopeDeviceRead)).Get("/devices/{id}/state", a.getDeviceState)
 				r.With(a.requireScope(auth.ScopeDeviceRead)).Get("/devices/{id}/observability", a.getDeviceObservability)
+				r.With(a.requireScope(auth.ScopeDeviceRead)).Get("/devices/{id}/screen/frame", a.screenFrame)
+				r.With(a.requireScope(auth.ScopeDeviceWrite), a.idempotency).Post("/devices/{id}/input", a.inputCommand)
 				r.With(a.requireScope(auth.ScopeDeviceWrite), a.idempotency).Post("/devices", a.createDevice)
 				r.With(a.requireScope(auth.ScopeDeviceWrite), a.idempotency).Post("/devices/{id}/start", a.startDevice)
 				r.With(a.requireScope(auth.ScopeDeviceWrite), a.idempotency).Post("/devices/{id}/stop", a.stopDevice)
