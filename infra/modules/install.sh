@@ -650,6 +650,7 @@ if [[ -n "$DETECT_APK" ]]; then
   # Android 14, and getInstallSourceInfo reads this session's installer.
   "${ADB[@]}" install -r -g -i com.android.vending "$DETECT_APK" >/dev/null
   VECTOR_PAIRS+=("com.zelodroid.buildhook:com.zelodroid.detect")
+  as_root "mkdir -p /data/local/tmp/zelohide && chmod 0777 /data/local/tmp/zelohide" >/dev/null 2>&1 || true
   # A production install comes from Play; recording the installer package is
   # what getInstallSourceInfo reports to an SDK. Log the output: a silent
   # failure here looks exactly like the tell it is meant to remove.

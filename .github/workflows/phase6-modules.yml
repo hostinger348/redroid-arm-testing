@@ -427,6 +427,13 @@ jobs:
           adb -s "$ADB_SERIAL" shell pm set-installer --user 0 com.zelodroid.detect com.android.vending || true
           adb -s "$ADB_SERIAL" shell am force-stop com.zelodroid.detect || true
           adb -s "$ADB_SERIAL" shell am start -n com.zelodroid.detect/.MainActivity || true
+          adb -s "$ADB_SERIAL" shell getprop wrap.com.zelodroid.detect > evidence/detect-launch.txt 2>&1 || true
+          docker exec rd-p6 /system/bin/sh -c 'ls -l /system/lib64/libzelohide.so 2>&1' >> evidence/detect-launch.txt 2>&1 || true
+          sleep 3
+          adb -s "$ADB_SERIAL" logcat -d \
+            | grep -iE 'zelohide|wrap\.com\.zelodroid|zelodroid\.detect|FATAL' | tail -40 \
+            >> evidence/detect-launch.txt 2>&1 || true
+          cat evidence/detect-launch.txt
           docker exec rd-p6 /system/bin/sh -c \
             'dumpsys package com.zelodroid.detect | grep -iE "installer|installSource" | head -5' \
             > evidence/detect-installer.txt 2>&1 || true
@@ -471,7 +478,7 @@ jobs:
             'cat /proc/version; echo ---; mount | grep -E "proc/version|osrelease" || true; echo ---; cat /data/adb/zelodroid/kernel-mount.log 2>/dev/null | tail -20; echo ---; ls -l /data/adb/modules/zelodroid_identity 2>/dev/null | head' \
             > evidence/kernel-mount.txt 2>&1
           cat evidence/kernel-mount.txt
-          docker exec rd-p6 cat /data/local/tmp/zelohide-loaded > evidence/zelohide-loaded.txt 2>&1 || true
+          docker exec rd-p6 cat /data/local/tmp/zelohide/loaded > evidence/zelohide-loaded.txt 2>&1 || true
           cat evidence/zelohide-loaded.txt
 
       - name: Verify identity and module stack

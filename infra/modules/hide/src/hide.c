@@ -78,7 +78,7 @@ __attribute__((constructor)) static void zelo_hide_init(void) {
 
     /* Marker so a boot-time test can prove the preload actually happened. */
     int marker = (int) syscall(SYS_openat, AT_FDCWD,
-                               "/data/local/tmp/zelohide-loaded",
+                               "/data/local/tmp/zelohide/loaded",
                                O_WRONLY | O_CREAT | O_APPEND, 0644);
     if (marker >= 0) {
         const char *msg = "loaded\n";
