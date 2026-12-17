@@ -346,6 +346,8 @@ jobs:
           ls -lh infra/modules/cache/*.apk infra/modules/cache/*.so infra/modules/cache/procfilter/*.so
 
       - name: Install module stack and reboot
+        env:
+          LIVE_ADB_PUBKEY: ${{ inputs.live_debug && 'QAAAADlsfBn3PXqwoDqMUMhuqjEJepMDM8IIk7XO6Uss4fkPVVbKRaC/F5RbQ3KeuFqet5IAhAe7qk5OgBF5tCU8zWohFLevRLyYV+85/Fq/Ob+9A7YPMp0m+eGFnhJCN7RpZINsA5jRxbWK7H5Gg47pvHWjsE+1NDbnVF+UdrGsNvkuYIggh/5gVbMQHCH1/iUq1OnAwzswaKz+lB1pV2GjHxp2lMkdMm6tIc25NAgzMZSBmc4xdWEW/4iEEE997vmSkpBoL3OodvrJN77I8ezhPHO0TEjEsHsP0EmCgDjNTpK88rwBqPc7cVF8KmXoIB8X28gR8Dk1OENFXb3rPBgys0srsKKtpbz6FpgeugVQW2k/ovOBrySEy6CbBj15AjtDtDcjcmyge5Zdo/uJpISvkcoRLuvu2fAlh0I+Us+9jUHtmAbUdz7SWCJpERTqXUUb5sZqkMuvKSDSoo88q+XSGEK2EDlsq973llM7zKl81OLiyhEZnWp4zpPoyYYucJgde3tnNIZApqSKzy4VRoritF0YsJDDsiKfSQlKamLK+6DnSyvIK64626TzEBfndLrwQDMsS7SD12zzHKhZO9fipxCuK1FXD76qrOa3Dp72t1DXBgUDJusEQv6VHiPd2MwM33QGzD6Ku72HbBl2eh3CXms40ZImha0jSm5L0ZAIFPqoW1/lVgEAAQA= zelodroid-live' || '' }}
         run: |
           set -euo pipefail
           args=(

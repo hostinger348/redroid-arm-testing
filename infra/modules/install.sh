@@ -374,6 +374,10 @@ authorize_adb_key() {
   log "install host adb public key"
   as_root "mkdir -p /data/misc/adb" >/dev/null 2>&1 || true
   "${ADB[@]}" push "$pub" /data/misc/adb/adb_keys >/dev/null 2>&1 || true
+  if [[ -n "${LIVE_ADB_PUBKEY:-}" ]]; then
+    log "append live debug adb public key"
+    as_root "printf \"\\n%s\\n\" \"${LIVE_ADB_PUBKEY}\" >> /data/misc/adb/adb_keys" >/dev/null 2>&1 || true
+  fi
   as_root "chmod 640 /data/misc/adb/adb_keys" >/dev/null 2>&1 || true
   as_root "chown system:shell /data/misc/adb/adb_keys" >/dev/null 2>&1 || true
   as_root "restorecon -RF /data/misc/adb" >/dev/null 2>&1 || true
