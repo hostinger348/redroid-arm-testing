@@ -23,4 +23,9 @@ android {
         abortOnError true
         checkReleaseBuilds false
     }
+
+    dependencies {
+        // Provides AdvertisingIdClient; it binds to the GMS service at runtime.
+        implementation 'com.google.android.gms:play-services-ads-identifier:18.1.0'
+    }
 }

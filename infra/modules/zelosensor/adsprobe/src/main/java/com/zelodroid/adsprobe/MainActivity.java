@@ -150,7 +150,9 @@ public final class MainActivity extends Activity {
             } catch (Throwable ignored) {
             }
             flagged += add(checks, "ads.webview_ua", "medium",
-                    ua.isEmpty() || ua.contains("; wv"), ua);
+                    !ua.contains("Android") || ua.contains("goldfish")
+                            || ua.contains("sdk_gphone") || ua.contains("ranchu"),
+                    ua);
 
             String locale = Locale.getDefault().toString() + " / "
                     + TimeZone.getDefault().getID();
