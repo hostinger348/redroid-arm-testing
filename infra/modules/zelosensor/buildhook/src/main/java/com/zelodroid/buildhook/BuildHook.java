@@ -1,5 +1,6 @@
 package com.zelodroid.buildhook;
 
+import android.content.Context;
 import android.content.pm.PackageManager;
 import android.os.Build;
 import android.system.Os;
@@ -274,6 +275,7 @@ public final class BuildHook implements IXposedHookLoadPackage {
      */
     private void hookFileReads(LoadPackageParam lpparam) {
         try {
+            final String pkg = lpparam.packageName;
             Class<?> ioBridge = XposedHelpers.findClass(
                     "libcore.io.IoBridge", lpparam.classLoader);
             XposedBridge.hookAllMethods(ioBridge, "open", new XC_MethodHook() {
@@ -286,7 +288,7 @@ public final class BuildHook implements IXposedHookLoadPackage {
                         return;
                     }
                     try {
-                        param.setResult(readSanitizedMountinfo());
+                        param.setResult(readSanitizedMountinfo(pkg));
                     } catch (Throwable error) {
                         Log.e(TAG, "mountinfo filter failed", error);
                     }
@@ -299,7 +301,7 @@ public final class BuildHook implements IXposedHookLoadPackage {
     }
 
     /** Os.* is used on purpose: it bypasses the hooked IoBridge.open. */
-    private FileDescriptor readSanitizedMountinfo() throws Exception {
+    private FileDescriptor readSanitizedMountinfo(String pkg) throws Exception {
         FileDescriptor source = Os.open("/proc/self/mountinfo", OsConstants.O_RDONLY, 0);
         ByteArrayOutputStream raw = new ByteArrayOutputStream();
         try {
@@ -320,10 +322,11 @@ public final class BuildHook implements IXposedHookLoadPackage {
             kept.append(line).append('\n');
         }
         byte[] data = kept.toString().getBytes(StandardCharsets.UTF_8);
-        // memfd_create is not in the public SDK, so the filtered copy goes
-        // through /data/local/tmp (0777) and the fd is opened before unlink.
-        File target = new File(
-                "/data/local/tmp/zelodroid-mountinfo." + android.os.Process.myPid() + ".txt");
+        // memfd_create is not in the public SDK and the app cannot write to
+        // /data/local/tmp, so the filtered copy goes to the app's own cache
+        // dir and the fd is opened before the file is unlinked.
+        File target = new File(appCacheDir(pkg),
+                "zelodroid-mountinfo." + android.os.Process.myPid() + ".txt");
         FileOutputStream out = new FileOutputStream(target);
         try {
             out.write(data);
@@ -335,6 +338,21 @@ public final class BuildHook implements IXposedHookLoadPackage {
         //noinspection ResultOfMethodCallIgnored
         target.delete();
         return filtered;
+    }
+
+    /** The hook runs in the app process, so its application context exists. */
+    private File appCacheDir(String pkg) {
+        try {
+            Class<?> helper = XposedHelpers.findClass(
+                    "android.app.AndroidAppHelper", null);
+            Object app = helper.getMethod("currentApplication").invoke(null);
+            if (app instanceof Context) {
+                return ((Context) app).getCacheDir();
+            }
+        } catch (Throwable error) {
+            Log.w(TAG, "app context unavailable; using the data path");
+        }
+        return new File("/data/user/0/" + pkg + "/cache");
     }
 
     private void setString(Class<?> target, String method, final String value) {
