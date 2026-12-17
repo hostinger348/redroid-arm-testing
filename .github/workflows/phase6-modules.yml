@@ -12,6 +12,15 @@ on:
       - 'config/**'
       - 'control-plane/**'
   workflow_dispatch:
+    inputs:
+      live_debug:
+        description: Keep the golden device online for a Tailscale + scrcpy session
+        type: boolean
+        default: false
+      live_minutes:
+        description: Minutes to keep the live session open (1-20)
+        type: number
+        default: 10
 
 permissions:
   contents: read
@@ -599,3 +608,71 @@ jobs:
           name: phase6-modules-evidence
           path: evidence/
           retention-days: 14
+
+      - name: Live debug preflight
+        if: github.event_name == 'workflow_dispatch' && inputs.live_debug
+        env:
+          TS_KEY: ${{ secrets.TAILSCALE_AUTHKEY }}
+        run: |
+          if [ -z "$TS_KEY" ]; then
+            echo "::error::Set the TAILSCALE_AUTHKEY repository secret before enabling live_debug."
+            exit 1
+          fi
+          if [ "$(docker inspect -f '{{.State.Running}}' rd-p6 2>/dev/null)" != "true" ]; then
+            echo "::error::rd-p6 is not running; nothing to expose."
+            exit 1
+          fi
+
+      - name: Join Tailscale for the live session
+        if: github.event_name == 'workflow_dispatch' && inputs.live_debug
+        uses: tailscale/github-action@v4
+        with:
+          authkey: ${{ secrets.TAILSCALE_AUTHKEY }}
+
+      - name: Serve the golden device over Tailscale
+        if: github.event_name == 'workflow_dispatch' && inputs.live_debug
+        timeout-minutes: 25
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq openssh-server
+          mkdir -p "$HOME/.ssh"
+          curl -fsSL "https://github.com/${GITHUB_ACTOR}.keys" -o "$HOME/.ssh/authorized_keys"
+          grep -Eq '^ssh-(ed25519|rsa) |^ecdsa-' "$HOME/.ssh/authorized_keys"
+          chmod 700 "$HOME/.ssh"
+          chmod 600 "$HOME/.ssh/authorized_keys"
+          sudo mkdir -p /run/sshd
+          sudo ssh-keygen -A
+          cat > "$RUNNER_TEMP/redroid-sshd.conf" <<EOF
+          Port 2223
+          ListenAddress 127.0.0.1
+          HostKey /etc/ssh/ssh_host_ed25519_key
+          AuthorizedKeysFile $HOME/.ssh/authorized_keys
+          PubkeyAuthentication yes
+          UsePAM yes
+          PasswordAuthentication no
+          KbdInteractiveAuthentication no
+          PermitRootLogin no
+          AllowUsers $(id -un)
+          AllowTcpForwarding local
+          PermitOpen 127.0.0.1:5555
+          GatewayPorts no
+          PermitTTY no
+          X11Forwarding no
+          AllowAgentForwarding no
+          MaxSessions 0
+          EOF
+          sudo /usr/sbin/sshd -t -f "$RUNNER_TEMP/redroid-sshd.conf"
+          sudo /usr/sbin/sshd -E "$RUNNER_TEMP/redroid-sshd.log" -f "$RUNNER_TEMP/redroid-sshd.conf"
+          sudo tailscale serve --bg --tcp 2222 2223
+          minutes=$(( ${{ inputs.live_minutes }} ))
+          [ "$minutes" -ge 1 ] || minutes=10
+          [ "$minutes" -le 20 ] || minutes=20
+          echo "Live for ${minutes} minutes:"
+          echo "ssh -N -L 5555:127.0.0.1:5555 -p 2222 $(id -un)@$(tailscale ip -4)"
+          echo "then run: scrcpy -s 127.0.0.1:5555"
+          sleep $(( minutes * 60 ))
+
+      - name: Stop the live forwarding
+        if: always() && github.event_name == 'workflow_dispatch' && inputs.live_debug
+        run: sudo tailscale serve reset || true
