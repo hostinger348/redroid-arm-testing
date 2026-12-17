@@ -76,6 +76,13 @@ if [[ " ${TARGETS[*]} " != *" ${DETECT} "* ]]; then
   TARGETS+=("$DETECT")
 fi
 
+# The strong detector is the same contract with harder probes (JNI, raw
+# syscall, keystore attestation, Widevine); scope it identically.
+STRONG="com.zelodroid.strongdetect"
+if [[ " ${TARGETS[*]} " != *" ${STRONG} "* ]]; then
+  TARGETS+=("$STRONG")
+fi
+
 TEMPLATE="zelodroid-tools"
 HMA_CONFIG_VERSION=65
 
@@ -84,7 +91,7 @@ HMA_CONFIG_VERSION=65
 # listed again and PIF's "no GMS on the denylist while enforcing" rule does not
 # apply.
 printf '0\n' > "${OUT}/shamiko-enforce.txt"
-DENYLIST=("${DEFAULT_TARGETS[@]}" "$PROBE" "$DETECT")
+DENYLIST=("${DEFAULT_TARGETS[@]}" "$PROBE" "$DETECT" "$STRONG")
 printf '%s\n' "${DENYLIST[@]}" > "${OUT}/shamiko-denylist.txt"
 # HMA is a modern libxposed module whose module.prop declares staticScope=true
 # with scope.list=system. Vector prunes any per-app scope row for such a module,

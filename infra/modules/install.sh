@@ -682,6 +682,15 @@ if [[ -n "$DETECT_APK" ]]; then
   log "detector installer: ${installer_out:-no output}"
 fi
 
+# The strong detector runs the same scoped contract with harder probes: JNI
+# libc/syscall reads, keystore attestation, Widevine, TracerPid and VPN.
+STRONG_APK="$(find "$CACHE" -maxdepth 1 -type f -name 'strongdetect-*.apk' | head -n1 || true)"
+if [[ -n "$STRONG_APK" ]]; then
+  log "install $(basename "$STRONG_APK")"
+  "${ADB[@]}" install -r -g -i com.android.vending "$STRONG_APK" >/dev/null
+  VECTOR_PAIRS+=("com.zelodroid.buildhook:com.zelodroid.strongdetect")
+fi
+
 VECTOR_ZIP="$(find "$CACHE" -maxdepth 1 -type f -name 'lsposed-*.zip' | head -n1 || true)"
 if [[ -n "$VECTOR_ZIP" ]]; then
   log "install Vector manager"
