@@ -545,6 +545,25 @@ if [[ "$SKIP_IDENTITY" == "0" && -n "$PROFILE" && -d "${PROFILE}/selinux-module"
   as_root "chmod 0644 /data/adb/modules/zelodroid_selinux/module.prop" >/dev/null 2>&1 || true
 fi
 
+# Native hide layer for the scoped detector (zygote wrap preload).
+if [[ "$SKIP_IDENTITY" == "0" && -n "$PROFILE" && -d "${PROFILE}/hide-module" ]]; then
+  log "push hide module"
+  as_root "rm -rf /data/adb/modules/zelodroid_hide" >/dev/null 2>&1 || true
+  as_root "mkdir -p /data/adb/modules/zelodroid_hide/system/lib64" >/dev/null
+  for file in module.prop post-fs-data.sh; do
+    if [[ -f "${PROFILE}/hide-module/${file}" ]]; then
+      "${ADB[@]}" push "${PROFILE}/hide-module/${file}" "/data/adb/modules/zelodroid_hide/${file}" >/dev/null
+    fi
+  done
+  if [[ -f "${PROFILE}/hide-module/system/lib64/libzelohide.so" ]]; then
+    "${ADB[@]}" push "${PROFILE}/hide-module/system/lib64/libzelohide.so" \
+      /data/adb/modules/zelodroid_hide/system/lib64/libzelohide.so >/dev/null
+    as_root "chmod 0644 /data/adb/modules/zelodroid_hide/system/lib64/libzelohide.so" >/dev/null 2>&1 || true
+  fi
+  as_root "chmod 0755 /data/adb/modules/zelodroid_hide/post-fs-data.sh" >/dev/null 2>&1 || true
+  as_root "chmod 0644 /data/adb/modules/zelodroid_hide/module.prop" >/dev/null 2>&1 || true
+fi
+
 # Telephony feature surface; rild and com.android.phone already run in the image.
 # Pushed directly like zelodroid_selinux, because it only overlays
 # /system/etc/permissions and needs no Magisk installer.

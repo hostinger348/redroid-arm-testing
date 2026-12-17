@@ -498,6 +498,33 @@ echo Enforcing
 EOF
 chmod 0755 "${SELINUX_DIR}"/post-fs-data.sh "${SELINUX_DIR}"/service.sh "${SELINUX_DIR}"/system/bin/getenforce
 
+# Native hide layer. Zygote reads wrap.<package> and preloads the named library
+# in that app only; libzelohide.so then drops the Docker overlay lines from
+# /proc/self/mountinfo before any Java code runs.
+HIDE_DIR="${STAGE}/hide-module"
+mkdir -p "${HIDE_DIR}/system/lib64"
+cat > "${HIDE_DIR}/module.prop" <<'EOF'
+id=zelodroid_hide
+name=ZeloDroid Hide
+version=1.0
+versionCode=1
+author=ZeloDroid
+description=Native proc filter for scoped apps (mountinfo overlay lines).
+EOF
+HIDE_SRC="${HERE}/../modules/cache/libzelohide.so"
+if [ -f "${HIDE_SRC}" ]; then
+  cp "${HIDE_SRC}" "${HIDE_DIR}/system/lib64/libzelohide.so"
+  chmod 0644 "${HIDE_DIR}/system/lib64/libzelohide.so"
+fi
+cat > "${HIDE_DIR}/post-fs-data.sh" <<'EOF'
+#!/system/bin/sh
+# Zygote preloads the library for the detector only.
+RP=/data/adb/magisk/resetprop
+[ -x "$RP" ] || RP=resetprop
+"$RP" -n wrap.com.zelodroid.detect libzelohide.so 2>/dev/null || true
+EOF
+chmod 0755 "${HIDE_DIR}/post-fs-data.sh"
+
 # Isolated telephony feature surface. rild and com.android.phone already run in
 # the image; only the feature declaration PackageManager parses at boot is
 # missing, so this module adds it without touching the system partition.

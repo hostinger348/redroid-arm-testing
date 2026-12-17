@@ -37,6 +37,22 @@ jobs:
       - name: Build ZeloSensor module and probe
         working-directory: infra/modules/zelosensor
         run: gradle :module:assembleDebug :probe:assembleDebug :buildhook:assembleDebug :detect:assembleDebug --no-daemon --stacktrace
+
+      - name: Build the native hide library
+        run: |
+          set -euo pipefail
+          sudo apt-get update -y -qq
+          sudo apt-get install -y -qq clang
+          yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          sdkmanager "ndk;27.0.12077973" >/dev/null
+          SYSROOT="$ANDROID_SDK_ROOT/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/sysroot"
+          mkdir -p infra/modules/hide/build
+          clang --target=aarch64-linux-android26 --sysroot="$SYSROOT" \
+            -shared -fPIC -O2 -Wall \
+            -o infra/modules/hide/build/libzelohide.so \
+            infra/modules/hide/src/hide.c
+          file infra/modules/hide/build/libzelohide.so
+
       - uses: actions/upload-artifact@v4
         with:
           name: zelosensor-apks
@@ -45,6 +61,7 @@ jobs:
             infra/modules/zelosensor/probe/build/outputs/apk/debug/*.apk
             infra/modules/zelosensor/buildhook/build/outputs/apk/debug/*.apk
             infra/modules/zelosensor/detect/build/outputs/apk/debug/*.apk
+            infra/modules/hide/build/*.so
           retention-days: 14
 
   sensorhal:
@@ -270,12 +287,14 @@ jobs:
           PROBE_APK="$(find /tmp/zelosensor-apks -name 'probe-debug.apk' | head -n1)"
           BUILD_APK="$(find /tmp/zelosensor-apks -name 'buildhook-debug.apk' | head -n1)"
           DETECT_APK="$(find /tmp/zelosensor-apks -name 'detect-debug.apk' | head -n1)"
-          [ -n "$MODULE_APK" ] && [ -n "$PROBE_APK" ] && [ -n "$BUILD_APK" ] && [ -n "$DETECT_APK" ]
+          HIDE_LIB="$(find /tmp/zelosensor-apks -name 'libzelohide.so' | head -n1)"
+          [ -n "$MODULE_APK" ] && [ -n "$PROBE_APK" ] && [ -n "$BUILD_APK" ] && [ -n "$DETECT_APK" ] && [ -n "$HIDE_LIB" ]
           cp "$MODULE_APK" infra/modules/cache/zelosensor-module.apk
           cp "$PROBE_APK" infra/modules/cache/zelosensor-probe.apk
           cp "$BUILD_APK" infra/modules/cache/buildhook-module.apk
           cp "$DETECT_APK" infra/modules/cache/detect-app.apk
-          ls -lh infra/modules/cache/*.apk
+          cp "$HIDE_LIB" infra/modules/cache/libzelohide.so
+          ls -lh infra/modules/cache/*.apk infra/modules/cache/*.so
 
       - name: Install module stack and reboot
         run: |
@@ -449,6 +468,8 @@ jobs:
             'cat /proc/version; echo ---; mount | grep -E "proc/version|osrelease" || true; echo ---; cat /data/adb/zelodroid/kernel-mount.log 2>/dev/null | tail -20; echo ---; ls -l /data/adb/modules/zelodroid_identity 2>/dev/null | head' \
             > evidence/kernel-mount.txt 2>&1
           cat evidence/kernel-mount.txt
+          docker exec rd-p6 cat /data/local/tmp/zelohide-loaded > evidence/zelohide-loaded.txt 2>&1 || true
+          cat evidence/zelohide-loaded.txt
 
       - name: Verify identity and module stack
         run: |
