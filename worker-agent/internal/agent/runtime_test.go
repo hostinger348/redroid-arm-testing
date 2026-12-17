@@ -93,3 +93,63 @@ func TestUnknownCommandStillFailsClosed(t *testing.T) {
 		t.Fatal("unexpected success for an unregistered command")
 	}
 }
+
+func TestDeviceStartBootsAndWaits(t *testing.T) {
+	var calls [][]string
+	previous := runCommand
+	runCommand = func(_ context.Context, name string, args ...string) ([]byte, error) {
+		calls = append(calls, append([]string{name}, args...))
+		joined := strings.Join(args, " ")
+		switch {
+		case name == "adb" && strings.Contains(joined, "getprop"):
+			return []byte("1\r\n"), nil
+		case name == "docker" && len(args) > 0 && args[0] == "run":
+			return []byte("container-id\n"), nil
+		default:
+			return nil, nil
+		}
+	}
+	t.Cleanup(func() { runCommand = previous })
+
+	agent := New(Config{})
+	RegisterRuntime(agent, RuntimeConfig{RedroidPort: 5555})
+	payload, _ := json.Marshal(map[string]string{
+		"device_id": "d1439398-d3f3-426f-a4e9-43c65994d43c",
+	})
+	result, err := agent.executors.Execute(context.Background(),
+		Command{Type: "device.start", Payload: payload})
+	if err != nil {
+		t.Fatalf("device.start: %v", err)
+	}
+	if result["ready"] != true || result["serial"] != "127.0.0.1:5555" {
+		t.Fatalf("unexpected device.start result: %v", result)
+	}
+	var dockerRun bool
+	for _, call := range calls {
+		if call[0] == "docker" && len(call) > 3 && call[1] == "run" {
+			dockerRun = strings.Contains(strings.Join(call, " "), "zelodroid-d1439398-d3")
+			if !dockerRun {
+				t.Fatalf("container name missing from docker run: %v", call)
+			}
+		}
+	}
+	if !dockerRun {
+		t.Fatal("device.start did not invoke docker run")
+	}
+}
+
+func TestDeviceStopRemovesContainer(t *testing.T) {
+	var calls [][]string
+	withFakeRun(t, nil, &calls)
+	agent := New(Config{})
+	RegisterRuntime(agent, RuntimeConfig{})
+	payload, _ := json.Marshal(map[string]string{"device_id": "abc-123"})
+	if _, err := agent.executors.Execute(context.Background(),
+		Command{Type: "device.stop", Payload: payload}); err != nil {
+		t.Fatalf("device.stop: %v", err)
+	}
+	joined := strings.Join(calls[0], " ")
+	if !strings.Contains(joined, "rm -f zelodroid-abc-123") {
+		t.Fatalf("unexpected stop call: %s", joined)
+	}
+}

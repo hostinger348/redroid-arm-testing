@@ -95,7 +95,7 @@ jobs:
       - name: Install adb
         run: sudo apt-get update && sudo apt-get install -y adb
 
-      - name: Boot Redroid for the screen E2E
+      - name: Prepare binderfs for device.start
         run: |
           set -euo pipefail
           sudo modprobe binder_linux devices=binder,hwbinder,vndbinder
@@ -103,28 +103,6 @@ jobs:
           sudo mkdir -p /dev/binderfs
           sudo mount -t binder binder /dev/binderfs
           sudo chmod 0666 /dev/binderfs/binder /dev/binderfs/hwbinder /dev/binderfs/vndbinder || true
-          docker run -d --privileged --name rd-screen \
-            -p 127.0.0.1:5555:5555 \
-            -v /dev/binderfs:/dev/binderfs \
-            -v /dev/binderfs/binder:/dev/binder \
-            -v /dev/binderfs/hwbinder:/dev/hwbinder \
-            -v /dev/binderfs/vndbinder:/dev/vndbinder \
-            redroid/redroid@sha256:a6c464bbedcf1dcb67dbf91f329fbb19bee5b50631f0ca6bda6ed7c41b0e64e2 \
-            androidboot.use_memfd=true \
-            androidboot.redroid_gpu_mode=guest \
-            androidboot.redroid_width=1080 \
-            androidboot.redroid_height=2400 \
-            androidboot.redroid_fps=15
-          for attempt in $(seq 1 40); do
-            timeout 5 adb connect 127.0.0.1:5555 || true
-            if [ "$(timeout 5 adb -s 127.0.0.1:5555 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; then
-              echo "booted on attempt ${attempt}"
-              exit 0
-            fi
-            sleep 3
-          done
-          docker logs --tail 80 rd-screen || true
-          exit 1
 
       - name: Screen frame and input E2E (real Redroid)
         run: |
@@ -133,8 +111,14 @@ jobs:
 
       - name: Redroid logs
         if: always()
-        run: docker logs --tail 120 rd-screen || true
+        run: |
+          docker ps -a --filter name=zelodroid- --format '{{.Names}}' | while read -r name; do
+            echo "--- ${name}"
+            docker logs --tail 120 "$name" || true
+          done
 
       - name: Cleanup Redroid
         if: always()
-        run: docker rm -f rd-screen || true
+        run: |
+          docker ps -aq --filter name=zelodroid- | xargs -r docker rm -f
+          docker rm -f rd-screen >/dev/null 2>&1 || true

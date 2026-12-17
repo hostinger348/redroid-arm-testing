@@ -162,6 +162,14 @@ func (a *API) startDevice(w http.ResponseWriter, r *http.Request) {
 		a.mapError(w, r, err)
 		return
 	}
+	if result.Lease.WorkerID != nil {
+		if _, err := a.workers.EnqueueCommand(r.Context(), *result.Lease.WorkerID, "device.start", map[string]any{
+			"device_id": deviceID.String(),
+		}); err != nil {
+			httpx.Fail(w, r, http.StatusBadGateway, "device_start_failed", "The device lease was acquired but the worker command could not be queued.")
+			return
+		}
+	}
 	a.recordPrincipalAudit(r, principal, "device.started", "device", deviceID.String(), http.StatusOK, map[string]any{
 		"worker_id": result.Lease.WorkerID,
 	})
@@ -175,10 +183,16 @@ func (a *API) stopDevice(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, r, http.StatusBadRequest, "invalid_request", err.Error())
 		return
 	}
+	workerID, leaseErr := a.profiles.ActiveWorkerID(r.Context(), principal.TenantID, deviceID)
 	device, err := a.profiles.Stop(r.Context(), principal.TenantID, deviceID)
 	if err != nil {
 		a.mapError(w, r, err)
 		return
+	}
+	if leaseErr == nil {
+		_, _ = a.workers.EnqueueCommand(r.Context(), workerID, "device.stop", map[string]any{
+			"device_id": deviceID.String(),
+		})
 	}
 	a.recordPrincipalAudit(r, principal, "device.stopped", "device", deviceID.String(), http.StatusOK, nil)
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"device": device})

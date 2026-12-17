@@ -7,9 +7,11 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
+	"os"
 	"os/exec"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // RuntimeConfig describes the local Redroid runtime the agent drives.
@@ -18,6 +20,12 @@ type RuntimeConfig struct {
 	ADBSerial string
 	// ADBBinary is the adb executable (default "adb").
 	ADBBinary string
+	// DockerBinary is the docker executable (default "docker").
+	DockerBinary string
+	// RedroidImage is the container image device.start boots.
+	RedroidImage string
+	// RedroidPort is the host port published for the device's adb.
+	RedroidPort int
 }
 
 // runCommand is replaceable in tests.
@@ -36,16 +44,81 @@ var runCommand = func(ctx context.Context, name string, args ...string) ([]byte,
 // (device.start/stop) stays with the host provisioner; these commands assume
 // the Redroid container is already reachable on ADBSerial.
 func RegisterRuntime(a *Agent, cfg RuntimeConfig) {
-	if cfg.ADBSerial == "" {
-		cfg.ADBSerial = "127.0.0.1:5555"
-	}
 	if cfg.ADBBinary == "" {
 		cfg.ADBBinary = "adb"
+	}
+	if cfg.DockerBinary == "" {
+		cfg.DockerBinary = "docker"
+	}
+	if cfg.RedroidImage == "" {
+		cfg.RedroidImage = "redroid/redroid@sha256:a6c464bbedcf1dcb67dbf91f329fbb19bee5b50631f0ca6bda6ed7c41b0e64e2"
+	}
+	if cfg.RedroidPort == 0 {
+		cfg.RedroidPort = 5555
+	}
+	if cfg.ADBSerial == "" {
+		cfg.ADBSerial = fmt.Sprintf("127.0.0.1:%d", cfg.RedroidPort)
 	}
 	adb := func(ctx context.Context, args ...string) ([]byte, error) {
 		full := append([]string{"-s", cfg.ADBSerial}, args...)
 		return runCommand(ctx, cfg.ADBBinary, full...)
 	}
+
+	a.RegisterExecutor("device.start", func(ctx context.Context, command Command) (map[string]any, error) {
+		var payload struct {
+			DeviceID string `json:"device_id"`
+		}
+		if err := json.Unmarshal(command.Payload, &payload); err != nil {
+			return nil, fmt.Errorf("device.start payload: %w", err)
+		}
+		if payload.DeviceID == "" {
+			return nil, fmt.Errorf("device.start requires device_id")
+		}
+		name := containerName(payload.DeviceID)
+		args := []string{
+			"run", "-d", "--privileged", "--name", name,
+			"-p", fmt.Sprintf("127.0.0.1:%d:5555", cfg.RedroidPort),
+		}
+		if _, err := os.Stat("/dev/binderfs/binder"); err == nil {
+			args = append(args,
+				"-v", "/dev/binderfs:/dev/binderfs",
+				"-v", "/dev/binderfs/binder:/dev/binder",
+				"-v", "/dev/binderfs/hwbinder:/dev/hwbinder",
+				"-v", "/dev/binderfs/vndbinder:/dev/vndbinder",
+			)
+		}
+		args = append(args, cfg.RedroidImage,
+			"androidboot.use_memfd=true",
+			"androidboot.redroid_gpu_mode=guest",
+			"androidboot.redroid_width=1080",
+			"androidboot.redroid_height=2400",
+			"androidboot.redroid_fps=15",
+		)
+		if _, err := runCommand(ctx, cfg.DockerBinary, args...); err != nil {
+			return nil, err
+		}
+		if err := waitForBoot(ctx, cfg.ADBBinary, cfg.ADBSerial); err != nil {
+			return nil, err
+		}
+		return map[string]any{"container": name, "serial": cfg.ADBSerial, "ready": true}, nil
+	})
+
+	a.RegisterExecutor("device.stop", func(ctx context.Context, command Command) (map[string]any, error) {
+		var payload struct {
+			DeviceID string `json:"device_id"`
+		}
+		if err := json.Unmarshal(command.Payload, &payload); err != nil {
+			return nil, fmt.Errorf("device.stop payload: %w", err)
+		}
+		if payload.DeviceID == "" {
+			return nil, fmt.Errorf("device.stop requires device_id")
+		}
+		name := containerName(payload.DeviceID)
+		if _, err := runCommand(ctx, cfg.DockerBinary, "rm", "-f", name); err != nil {
+			return nil, err
+		}
+		return map[string]any{"container": name, "stopped": true}, nil
+	})
 
 	a.RegisterExecutor("screen.frame", func(ctx context.Context, command Command) (map[string]any, error) {
 		raw, err := adb(ctx, "exec-out", "screencap", "-p")
@@ -153,4 +226,37 @@ func pngSize(data []byte) (int, int, error) {
 		return 0, 0, fmt.Errorf("PNG has invalid dimensions %dx%d", width, height)
 	}
 	return width, height, nil
+}
+
+func containerName(deviceID string) string {
+	cleaned := strings.Map(func(r rune) rune {
+		switch {
+		case r >= 'a' && r <= 'z', r >= '0' && r <= '9', r == '-':
+			return r
+		default:
+			return -1
+		}
+	}, strings.ToLower(deviceID))
+	if len(cleaned) > 12 {
+		cleaned = cleaned[:12]
+	}
+	if cleaned == "" {
+		cleaned = "device"
+	}
+	return "zelodroid-" + cleaned
+}
+
+func waitForBoot(ctx context.Context, adbBinary, serial string) error {
+	deadline := time.Now().Add(120 * time.Second)
+	for {
+		_, _ = runCommand(ctx, adbBinary, "connect", serial)
+		out, err := runCommand(ctx, adbBinary, "-s", serial, "shell", "getprop", "sys.boot_completed")
+		if err == nil && strings.TrimSpace(string(out)) == "1" {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("device %s did not finish booting", serial)
+		}
+		time.Sleep(2 * time.Second)
+	}
 }

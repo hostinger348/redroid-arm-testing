@@ -74,8 +74,20 @@ func TestScreenFrameAndInputE2E(t *testing.T) {
 	started := we.env.request(t, http.MethodPost, "/v1/devices/"+deviceID+"/start", admin.Token, nil, nil)
 	requireStatus(t, started, 200)
 
-	first := we.env.request(t, http.MethodGet, "/v1/devices/"+deviceID+"/screen/frame", admin.Token, nil, nil)
-	requireStatus(t, first, 200)
+	// device.start runs on the worker; the first frame commands queue behind it
+	// until the container has booted.
+	var first httpResult
+	deadline := time.Now().Add(120 * time.Second)
+	for {
+		first = we.env.request(t, http.MethodGet, "/v1/devices/"+deviceID+"/screen/frame", admin.Token, nil, nil)
+		if first.Status == http.StatusOK {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("device did not boot and return a frame: %s", first.Body)
+		}
+		time.Sleep(2 * time.Second)
+	}
 	frameOne := decodeFrame(t, first.Body)
 	if frameOne.width <= 0 || frameOne.height <= 0 {
 		t.Fatalf("frame dimensions = %dx%d", frameOne.width, frameOne.height)
@@ -92,6 +104,21 @@ func TestScreenFrameAndInputE2E(t *testing.T) {
 	requireStatus(t, second, 200)
 	if bytes.Equal(sha(frameOne.image), sha(frameFromBody(t, second.Body).image)) {
 		t.Fatal("screen did not change after POWER; input did not reach the device")
+	}
+
+	stopped := we.env.request(t, http.MethodPost, "/v1/devices/"+deviceID+"/stop", admin.Token, nil, nil)
+	requireStatus(t, stopped, 200)
+	container := "zelodroid-" + deviceID[:12]
+	stopDeadline := time.Now().Add(20 * time.Second)
+	for {
+		err := exec.Command("docker", "inspect", container).Run()
+		if err != nil {
+			break
+		}
+		if time.Now().After(stopDeadline) {
+			t.Fatalf("container %s still exists after device.stop", container)
+		}
+		time.Sleep(500 * time.Millisecond)
 	}
 }
 
@@ -168,6 +195,52 @@ func runWorkerLoop(t *testing.T, we *workerEnvironment, workerID, serial string,
 
 func executeCommand(serial string, command worker.Command) (map[string]any, error) {
 	switch command.Type {
+	case "device.start":
+		var payload struct {
+			DeviceID string `json:"device_id"`
+		}
+		_ = json.Unmarshal(command.Payload, &payload)
+		if payload.DeviceID == "" {
+			return nil, fmt.Errorf("device.start payload has no device_id")
+		}
+		name := "zelodroid-" + payload.DeviceID[:12]
+		args := []string{"run", "-d", "--privileged", "--name", name,
+			"-p", "127.0.0.1:5555:5555"}
+		if _, err := os.Stat("/dev/binderfs/binder"); err == nil {
+			args = append(args,
+				"-v", "/dev/binderfs:/dev/binderfs",
+				"-v", "/dev/binderfs/binder:/dev/binder",
+				"-v", "/dev/binderfs/hwbinder:/dev/hwbinder",
+				"-v", "/dev/binderfs/vndbinder:/dev/vndbinder")
+		}
+		args = append(args, "redroid/redroid@sha256:a6c464bbedcf1dcb67dbf91f329fbb19bee5b50631f0ca6bda6ed7c41b0e64e2",
+			"androidboot.use_memfd=true", "androidboot.redroid_gpu_mode=guest",
+			"androidboot.redroid_width=1080", "androidboot.redroid_height=2400",
+			"androidboot.redroid_fps=15")
+		if _, err := exec.Command("docker", args...).Output(); err != nil {
+			return nil, fmt.Errorf("docker run: %w", err)
+		}
+		deadline := time.Now().Add(120 * time.Second)
+		for {
+			_, _ = exec.Command("adb", "connect", serial).Output()
+			out, err := adb(serial, "shell", "getprop", "sys.boot_completed")
+			if err == nil && string(bytes.TrimSpace(out)) == "1" {
+				return map[string]any{"container": name, "serial": serial, "ready": true}, nil
+			}
+			if time.Now().After(deadline) {
+				return nil, fmt.Errorf("device %s did not boot", serial)
+			}
+			time.Sleep(2 * time.Second)
+		}
+	case "device.stop":
+		var payload struct {
+			DeviceID string `json:"device_id"`
+		}
+		_ = json.Unmarshal(command.Payload, &payload)
+		if len(payload.DeviceID) >= 12 {
+			_, _ = exec.Command("docker", "rm", "-f", "zelodroid-"+payload.DeviceID[:12]).Output()
+		}
+		return map[string]any{"stopped": true}, nil
 	case "screen.frame":
 		raw, err := adb(serial, "exec-out", "screencap", "-p")
 		if err != nil {
