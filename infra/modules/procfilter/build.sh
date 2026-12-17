@@ -38,24 +38,25 @@ git clone --quiet https://github.com/jmpews/Dobby "$WORK/dobby"
 git -C "$WORK/dobby" checkout --quiet "$DOBBY_COMMIT"
 
 # Dobby's arm64 bridge uses ADRP on an inline C++ symbol that is undefined
-# inside the assembly unit, which newer LLVM assemblers reject ("invalid
-# symbol kind for ADRP relocation"). The file already stores the handler in a
-# literal, so load the address from that local label instead.
+# inside the assembly unit, which LLVM assemblers reject ("invalid symbol
+# kind for ADRP relocation"). A direct BL reaches the same handler through
+# the linker's PLT/veneer, so replace the ADRP/BLR sequence.
 python3 - "$WORK/dobby/source/TrampolineBridge/ClosureTrampolineBridge/arm64/closure_bridge_arm64.asm" <<'PY'
 import sys
 
 path = sys.argv[1]
 with open(path, "r", encoding="utf-8") as handle:
     text = handle.read()
+marker = "#define TMP_REG_0 x17"
+declaration = marker + "\n.globl cdecl(common_closure_bridge_handler)"
+if declaration not in text:
+    text = text.replace(marker, declaration, 1)
 old = (
     "adrp TMP_REG_0, cdecl(common_closure_bridge_handler)@PAGE\n"
-    "add TMP_REG_0, TMP_REG_0, cdecl(common_closure_bridge_handler)@PAGEOFF"
+    "add TMP_REG_0, TMP_REG_0, cdecl(common_closure_bridge_handler)@PAGEOFF\n"
+    "blr TMP_REG_0"
 )
-new = (
-    "adrp TMP_REG_0, cdecl(common_closure_bridge_handler_addr)@PAGE\n"
-    "add TMP_REG_0, TMP_REG_0, cdecl(common_closure_bridge_handler_addr)@PAGEOFF\n"
-    "ldr TMP_REG_0, [TMP_REG_0]"
-)
+new = "bl cdecl(common_closure_bridge_handler)"
 if new not in text:
     if old not in text:
         raise SystemExit("Dobby asm pattern not found")
@@ -63,6 +64,8 @@ if new not in text:
 with open(path, "w", encoding="utf-8") as handle:
     handle.write(text)
 PY
+grep -n "common_closure_bridge_handler" \
+  "$WORK/dobby/source/TrampolineBridge/ClosureTrampolineBridge/arm64/closure_bridge_arm64.asm"
 
 echo "== building libdobby.a"
 cmake -S "$WORK/dobby" -B "$WORK/build" \
