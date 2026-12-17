@@ -559,6 +559,12 @@ if [[ "$SKIP_IDENTITY" == "0" && -n "$PROFILE" && -d "${PROFILE}/hide-module" ]]
     "${ADB[@]}" push "${PROFILE}/hide-module/system/lib64/libzelohide.so" \
       /data/adb/modules/zelodroid_hide/system/lib64/libzelohide.so >/dev/null
     as_root "chmod 0644 /data/adb/modules/zelodroid_hide/system/lib64/libzelohide.so" >/dev/null 2>&1 || true
+  elif [[ -f "${CACHE}/libzelohide.so" ]]; then
+    # inject.sh stages before the APK/lib artifact is downloaded, so the
+    # module tree can be empty here; the cache copy is the one to push.
+    "${ADB[@]}" push "${CACHE}/libzelohide.so" \
+      /data/adb/modules/zelodroid_hide/system/lib64/libzelohide.so >/dev/null
+    as_root "chmod 0644 /data/adb/modules/zelodroid_hide/system/lib64/libzelohide.so" >/dev/null 2>&1 || true
   fi
   as_root "chmod 0755 /data/adb/modules/zelodroid_hide/post-fs-data.sh" >/dev/null 2>&1 || true
   as_root "chmod 0644 /data/adb/modules/zelodroid_hide/module.prop" >/dev/null 2>&1 || true
