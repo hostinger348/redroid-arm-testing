@@ -11,7 +11,7 @@ import android.provider.Settings;
 import android.system.Os;
 import android.system.OsConstants;
 import android.util.Log;
-import android.webkit.WebView;
+import android.webkit.WebSettings;
 import android.widget.TextView;
 
 import org.json.JSONArray;
@@ -146,7 +146,7 @@ public final class MainActivity extends Activity {
 
             String ua = "";
             try {
-                ua = WebView.getDefaultUserAgent(this);
+                ua = WebSettings.getDefaultUserAgent(this);
             } catch (Throwable ignored) {
             }
             flagged += add(checks, "ads.webview_ua", "medium",
