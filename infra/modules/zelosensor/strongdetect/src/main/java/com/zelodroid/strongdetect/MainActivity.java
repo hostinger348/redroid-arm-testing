@@ -229,8 +229,7 @@ public final class MainActivity extends Activity {
             flagged += add(checks, "attest.keystore_level", "high", !keyStrong, keyLevel);
 
             String widevine = widevineLevel();
-            flagged += add(checks, "attest.widevine", "high",
-                    widevine.isEmpty() || "L3".equals(widevine), widevine);
+            flagged += add(checks, "attest.widevine", "high", !"L1".equals(widevine), widevine);
 
             writeReport(checks, flagged);
         } catch (Throwable error) {
