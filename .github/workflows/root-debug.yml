@@ -14,7 +14,7 @@ permissions:
 jobs:
   root-test:
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - name: Boot Redroid
         run: |
@@ -56,9 +56,16 @@ jobs:
         uses: tailscale/github-action@v4
         with:
           authkey: ${{ secrets.TAILSCALE_AUTHKEY }}
+      - name: Serve adb over Tailscale
+        if: github.event_name == 'workflow_dispatch' && inputs.debug
+        run: |
+          set -euo pipefail
+          sudo tailscale serve --bg --tcp 5555 tcp://127.0.0.1:5555
+          echo "adb connect $(tailscale ip -4):5555"
+          echo "then: scrcpy -s $(tailscale ip -4):5555"
       - name: Authenticated Android port forwarding
         if: github.event_name == 'workflow_dispatch' && inputs.debug
-        timeout-minutes: 12
+        timeout-minutes: 17
         run: |
           set -euo pipefail
           sudo apt-get install -y openssh-server
@@ -97,7 +104,7 @@ jobs:
           echo "Connect from your private Tailscale network:"
           echo "ssh -N -L 5555:127.0.0.1:5555 -p 2222 $(id -un)@$(tailscale ip -4)"
           sudo ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
-          sleep 600
+          sleep 900
           sudo cat "$RUNNER_TEMP/redroid-sshd.log"
       - name: Stop private forwarding
         if: always() && github.event_name == 'workflow_dispatch' && inputs.debug
