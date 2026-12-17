@@ -128,6 +128,26 @@ fi
 docker rm -f "$cid" >/dev/null 2>&1 || true
 chmod 0644 "$self_test_rc"
 
+# The same class of failure hits vold: a transient fstab/opendir error makes
+# init reboot the whole container because the service is marked
+# reboot_on_failure. Drop that flag so init restarts vold instead; the boot
+# attempt then either recovers or fails on the normal 60s timeout.
+echo "== drop vold reboot_on_failure =="
+vold_rc="${BUILD_DIR}/fixes/system/etc/init/vold.rc"
+mkdir -p "$(dirname "$vold_rc")"
+cid="$(docker create "$BASE_IMAGE")"
+if docker cp "${cid}:/system/etc/init/vold.rc" "$vold_rc" 2>/dev/null; then
+  sed -i '/reboot_on_failure/d' "$vold_rc"
+  chmod 0644 "$vold_rc"
+  echo "patched vold.rc"
+else
+  # Never ship an empty vold.rc: losing the service definition is worse than
+  # the flag. Leave the base file untouched.
+  rmdir -p "$(dirname "$vold_rc")" 2>/dev/null || true
+  echo "no vold.rc in the base; left untouched"
+fi
+docker rm -f "$cid" >/dev/null 2>&1 || true
+
 mkdir -p "${BUILD_DIR}/gapps"
 touch "${BUILD_DIR}/gapps/.keep"
 if [[ "$WITH_GAPPS" == "1" ]]; then
