@@ -459,6 +459,11 @@ jobs:
             || docker exec rd-p6 cat /data/local/tmp/zelodroid-detect/detect.json > evidence/detect-report.json 2>&1 \
             || true
           cat evidence/detect-report.json
+          # Evidence-only native-view probe: what an .so reader sees.
+          docker exec rd-p6 cat /data/user/0/com.zelodroid.detect/files/native-view.txt > evidence/native-view.txt 2>/dev/null \
+            || docker exec rd-p6 cat /data/local/tmp/zelodroid-detect/native-view.txt > evidence/native-view.txt 2>&1 \
+            || true
+          cat evidence/native-view.txt
 
       - name: Diagnose NFC service
         if: always()

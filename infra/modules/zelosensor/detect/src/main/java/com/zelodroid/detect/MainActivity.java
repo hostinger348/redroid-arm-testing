@@ -8,6 +8,8 @@ import android.nfc.NfcAdapter;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
+import android.system.Os;
+import android.system.OsConstants;
 import android.telephony.TelephonyManager;
 import android.util.Log;
 import android.widget.TextView;
@@ -16,7 +18,9 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.BufferedReader;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FileDescriptor;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStreamReader;
@@ -232,6 +236,11 @@ public final class MainActivity extends Activity {
             flagged += add(checks, "debug.adb", adb == 1, "adb_enabled=" + adb);
             flagged += add(checks, "debug.developer", dev == 1, "dev_settings=" + dev);
 
+            try {
+                writeNativeView();
+            } catch (Throwable error) {
+                Log.e(TAG, "native view failed", error);
+            }
             writeReport(checks, flagged);
         } catch (Throwable error) {
             Log.e(TAG, "detector failed", error);
@@ -299,6 +308,92 @@ public final class MainActivity extends Activity {
             }
         }
         Log.i(TAG, "detect json=" + json);
+    }
+
+    /**
+     * Evidence only, not one of the 27 scored checks: reads the same proc files
+     * through the paths a native SDK uses (Os syscalls and a child process) so
+     * the report shows what the Java IoBridge filter does not cover.
+     */
+    private void writeNativeView() {
+        String pid = String.valueOf(android.os.Process.myPid());
+        String osMount = readViaOs("/proc/self/mountinfo");
+        String osMaps = readViaOs("/proc/self/maps");
+        String childMount = readViaCat("/proc/" + pid + "/mountinfo");
+        String childMaps = readViaCat("/proc/" + pid + "/maps");
+        boolean osOverlay = osMount.contains("overlay");
+        boolean osLspd = osMaps.contains("lspd") || osMaps.contains("zygisk");
+        boolean childOverlay = childMount.contains("overlay");
+        boolean childLspd = childMaps.contains("lspd") || childMaps.contains("zygisk");
+        String text = "pid=" + pid
+                + "\nos_mountinfo_overlay=" + osOverlay
+                + "\nos_maps_lspd=" + osLspd
+                + "\nchild_mountinfo_overlay=" + childOverlay
+                + "\nchild_maps_lspd=" + childLspd
+                + "\nos_mountinfo_line=" + firstMatch(osMount, "overlay")
+                + "\nos_maps_line=" + firstMatch(osMaps, "lspd")
+                + "\nchild_mountinfo_line=" + firstMatch(childMount, "overlay")
+                + "\nchild_maps_line=" + firstMatch(childMaps, "lspd")
+                + "\n";
+        writeText("native-view.txt", text);
+        Log.i(TAG, "native view os_overlay=" + osOverlay + " os_lspd=" + osLspd
+                + " child_overlay=" + childOverlay + " child_lspd=" + childLspd);
+    }
+
+    /** Os.* goes straight to the syscall; the IoBridge hook never sees it. */
+    private static String readViaOs(String path) {
+        try {
+            FileDescriptor fd = Os.open(path, OsConstants.O_RDONLY, 0);
+            try {
+                ByteArrayOutputStream out = new ByteArrayOutputStream();
+                byte[] buffer = new byte[8192];
+                int read;
+                while ((read = Os.read(fd, buffer, 0, buffer.length)) > 0) {
+                    out.write(buffer, 0, read);
+                }
+                return out.toString("UTF-8");
+            } finally {
+                Os.close(fd);
+            }
+        } catch (Throwable error) {
+            return "";
+        }
+    }
+
+    private static String readViaCat(String path) {
+        try {
+            Process process = Runtime.getRuntime().exec(new String[]{"cat", path});
+            StringBuilder out = new StringBuilder();
+            try (BufferedReader reader = new BufferedReader(
+                    new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = reader.readLine()) != null) {
+                    out.append(line).append('\n');
+                }
+            }
+            process.waitFor();
+            return out.toString();
+        } catch (Throwable error) {
+            return "";
+        }
+    }
+
+    private void writeText(String name, String text) {
+        for (String path : new String[]{getFilesDir() + "/" + name, OUT_DIR + "/" + name}) {
+            try {
+                File file = new File(path);
+                File dir = file.getParentFile();
+                if (dir != null && !dir.exists()) {
+                    //noinspection ResultOfMethodCallIgnored
+                    dir.mkdirs();
+                }
+                try (FileOutputStream out = new FileOutputStream(file)) {
+                    out.write(text.getBytes(StandardCharsets.UTF_8));
+                }
+            } catch (Throwable error) {
+                Log.w(TAG, "cannot write " + path);
+            }
+        }
     }
 
     // ------------------------------------------------------------------ utils
