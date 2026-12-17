@@ -27,9 +27,9 @@ import java.io.InputStreamReader;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
-import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.security.KeyStore;
+import java.security.cert.Certificate;
 import java.security.cert.X509Certificate;
 import java.text.SimpleDateFormat;
 import java.util.Date;
@@ -123,11 +123,11 @@ public final class MainActivity extends Activity {
             flagged += add(checks, "emu.qemu_props", "high", !qemu.isEmpty(), qemu);
             flagged += add(checks, "emu.qemu_files", "high", anyExists(QEMU_FILES), existing(QEMU_FILES));
             String cpuinfo = nullSafe(Native.readLibc("/proc/cpuinfo")).toLowerCase(Locale.US);
-            flagged += add(checks, "emu.cpuinfo", "high", tokenHit(cpuinfo, CPU_TOKENS), tokenHit(cpuinfo, CPU_TOKENS));
+            String cpuHit = tokenHit(cpuinfo, CPU_TOKENS);
+            flagged += add(checks, "emu.cpuinfo", "high", !cpuHit.isEmpty(), cpuHit);
             String kernel = nullSafe(Native.readLibc("/proc/version"));
-            flagged += add(checks, "emu.kernel_tokens", "high",
-                    tokenHit(kernel.toLowerCase(Locale.US), KERNEL_TOKENS),
-                    tokenHit(kernel.toLowerCase(Locale.US), KERNEL_TOKENS));
+            String kernelHit = tokenHit(kernel.toLowerCase(Locale.US), KERNEL_TOKENS);
+            flagged += add(checks, "emu.kernel_tokens", "high", !kernelHit.isEmpty(), kernelHit);
             String release = "";
             try {
                 release = Os.uname().release;
@@ -360,9 +360,12 @@ public final class MainActivity extends Activity {
                     .setDigests(KeyProperties.DIGEST_SHA256)
                     .setAttestationChallenge("zelodroid".getBytes(StandardCharsets.UTF_8))
                     .build());
-            KeyPair pair = generator.generateKeyPair();
-            X509Certificate leaf = (X509Certificate) pair.getPrivate()
-                    .getCertificateChain()[0];
+            generator.generateKeyPair();
+            Certificate[] chain = keyStore.getCertificateChain("zelo_strong_attest");
+            if (chain == null || chain.length == 0) {
+                return "no certificate chain";
+            }
+            X509Certificate leaf = (X509Certificate) chain[0];
             byte[] extension = leaf.getExtensionValue("1.3.6.1.4.1.11129.2.1.17");
             if (extension == null) {
                 return "no attestation extension";
@@ -424,7 +427,7 @@ public final class MainActivity extends Activity {
         MediaDrm drm = null;
         try {
             drm = new MediaDrm(UUID.fromString(WIDEVINE_UUID));
-            return nullToEmpty(drm.getPropertyString(MediaDrm.PROPERTY_SECURITY_LEVEL));
+            return nullToEmpty(drm.getPropertyString("securityLevel"));
         } catch (Throwable error) {
             return "error: " + error.getClass().getSimpleName();
         } finally {
