@@ -146,8 +146,9 @@ jobs:
       - name: Unit-test the profile validator
         run: |
           cd control-plane
-          go test ./internal/profile/... -count=1
+          go test ./internal/profile/... ./cmd/profile-template/... -count=1
           go build -o /tmp/profile-validate ./cmd/profile-validate
+          go build -o /tmp/profile-template ./cmd/profile-template
           /tmp/profile-validate -schema ../config/profile-schema.json \
             -profile ../infra/profiles/pixel7-a14/profile.json
 
@@ -188,12 +189,36 @@ jobs:
           fi
           docker image inspect zelodroid/redroid:14-p6 --format '{{.Id}}' | tee evidence/image-id.txt
 
+      - name: Allocate the instance identity
+        run: |
+          set -euo pipefail
+          seed="${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          registry="$RUNNER_TEMP/identity-registry.jsonl"
+          /tmp/profile-template -template "$PROFILE" -seed "$seed" \
+            -registry "$registry" -out "$STAGE_DIR/instance.json"
+          /tmp/profile-template -template "$PROFILE" -seed "${seed}-other" \
+            -out "$RUNNER_TEMP/instance-other.json"
+          /tmp/profile-template -template "$PROFILE" -seed "$seed" \
+            -out "$RUNNER_TEMP/instance-same.json"
+          cmp "$STAGE_DIR/instance.json" "$RUNNER_TEMP/instance-same.json"
+          for path in '.device.serialno' '.telephony.imei' '.secure.android_id' '.advertising.gaid' '.network.wifi_mac_persistent' '.network.bluetooth_mac'; do
+            left="$(jq -r "$path" "$STAGE_DIR/instance.json")"
+            right="$(jq -r "$path" "$RUNNER_TEMP/instance-other.json")"
+            if [ "$left" = "$right" ]; then
+              echo "duplicate $path across two seeds: $left"
+              exit 1
+            fi
+          done
+          jq -c '{serialno: .device.serialno, imei: .telephony.imei, meid: .telephony.meid, android_id: .secure.android_id, gaid: .advertising.gaid, wifi_mac: .network.wifi_mac_persistent, bluetooth_mac: .network.bluetooth_mac}' \
+            "$STAGE_DIR/instance.json" | tee evidence/identity-allocate.txt
+          echo "identity_seed=$seed"
+
       - name: Stage profile identity
         run: |
           set -euo pipefail
           mkdir -p "$STAGE_DIR"
           infra/identity/inject.sh \
-            --profile "$PROFILE" \
+            --profile "$STAGE_DIR/instance.json" \
             --data "$STAGE_DIR" \
             --stage "$STAGE_DIR/identity" \
             --module-dir "$STAGE_DIR/identity/module" \
@@ -369,8 +394,8 @@ jobs:
           set -euo pipefail
           chmod +x infra/sms/*.sh
           export SMS_BASE_URL=http://127.0.0.1:8899
-          infra/sms/allocate.sh --profile "$PROFILE" --out "$STAGE_DIR/identity/rotate-a.conf"
-          infra/sms/allocate.sh --profile "$PROFILE" --out "$STAGE_DIR/identity/sms.conf"
+          infra/sms/allocate.sh --profile "$STAGE_DIR/instance.json" --out "$STAGE_DIR/identity/rotate-a.conf"
+          infra/sms/allocate.sh --profile "$STAGE_DIR/instance.json" --out "$STAGE_DIR/identity/sms.conf"
           first="$(sed -n 's/^SMS_NUMBER=//p' "$STAGE_DIR/identity/rotate-a.conf")"
           second="$(sed -n 's/^SMS_NUMBER=//p' "$STAGE_DIR/identity/sms.conf")"
           country="$(sed -n 's/^SMS_COUNTRY=//p' "$STAGE_DIR/identity/sms.conf")"
@@ -611,7 +636,7 @@ jobs:
             --serial "$ADB_SERIAL" \
             --container rd-p6 \
             --android 14 \
-            --profile "$PROFILE" \
+            --profile "$STAGE_DIR/instance.json" \
             --stage "$STAGE_DIR/identity" \
             --json-out evidence/phase6-verify.json \
             --allow-optional
