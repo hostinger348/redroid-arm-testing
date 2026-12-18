@@ -422,6 +422,17 @@ public final class MainActivity extends Activity implements SensorEventListener 
             safePut(features, "android_id_hook", "error");
         }
         try {
+            android.location.LocationManager locations =
+                    (android.location.LocationManager) getSystemService(LOCATION_SERVICE);
+            android.location.Location fix = locations == null ? null
+                    : locations.getLastKnownLocation(
+                            android.location.LocationManager.GPS_PROVIDER);
+            features.put("location_mock",
+                    fix == null ? "none" : String.valueOf(fix.isFromMockProvider()));
+        } catch (Throwable error) {
+            safePut(features, "location_mock", "error");
+        }
+        try {
             int toolCount = 0;
             for (android.content.pm.PackageInfo info : getPackageManager().getInstalledPackages(0)) {
                 for (String tool : TOOL_PACKAGES) {

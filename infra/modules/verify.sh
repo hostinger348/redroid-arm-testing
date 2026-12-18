@@ -558,6 +558,24 @@ if [[ -n "$POLICY_DIR" && -f "${POLICY_DIR}/policy-probe.txt" ]]; then
         else
           record "marker:location" false "gps ${want_lat},${want_lng}" "no profile coordinates in dumpsys location; pid=${loc_pid:-none}" 1 "com.zelodroid.mocklocation did not publish a test provider"
         fi
+        mock_flag="$(printf '%s' "$features" | jq -r '.location_mock // ""' 2>/dev/null || echo "")"
+        if [[ "$mock_flag" == "false" ]]; then
+          record "marker:mock_flag" true "isFromMockProvider=false" "the scoped app reads the profile fix as a normal fix"
+        else
+          record "marker:mock_flag" false "isFromMockProvider=false" "location_mock=${mock_flag:-none}" 0 "the delivered Location still reports mock=true inside the scoped app"
+        fi
+        # W-06 watchdog: force-stop the provider and let the boot watchdog bring
+        # it back. This also proves the appops row survives a stop.
+        if shell "[ -d /data/user/0/com.zelodroid.mocklocation ] && echo yes" | grep -q yes; then
+          shell "am force-stop com.zelodroid.mocklocation" >/dev/null 2>&1 || true
+          sleep 45
+          watchdog_pid="$(shell "pidof com.zelodroid.mocklocation" | tr -d '\r' || true)"
+          if [[ -n "$watchdog_pid" ]]; then
+            record "marker:watchdog" true "restart after force-stop" "pid=${watchdog_pid} after 45s"
+          else
+            record "marker:watchdog" false "restart after force-stop" "not running after 45s" 0 "the boot watchdog did not restart the location provider"
+          fi
+        fi
       fi
 
       proxy_port="$(profile_get '.network.proxy.port')"

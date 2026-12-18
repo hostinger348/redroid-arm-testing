@@ -27,7 +27,7 @@ import java.io.FileReader;
  */
 public final class MockService extends Service {
     private static final String TAG = "ZeloMockLocation";
-    private static final String CHANNEL = "zelodroid_location";
+    private static final String CHANNEL = "device_services";
     private static final long PUSH_MS = 2000L;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -70,10 +70,12 @@ public final class MockService extends Service {
 
     private void startInForeground() {
         NotificationManager notifications = getSystemService(NotificationManager.class);
-        notifications.createNotificationChannel(
-                new NotificationChannel(CHANNEL, "Location", NotificationManager.IMPORTANCE_LOW));
+        NotificationChannel channel = new NotificationChannel(
+                CHANNEL, "Device services", NotificationManager.IMPORTANCE_LOW);
+        channel.setShowBadge(false);
+        notifications.createNotificationChannel(channel);
         Notification notification = new Notification.Builder(this, CHANNEL)
-                .setContentTitle("ZeloDroid location")
+                .setContentTitle("Device services")
                 .setSmallIcon(android.R.drawable.ic_menu_mylocation)
                 .setOngoing(true)
                 .build();

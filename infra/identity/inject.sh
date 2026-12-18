@@ -441,6 +441,21 @@ cat > "${MODULE_DIR}/service.sh" <<EOF
         || am startservice -n com.zelodroid.mocklocation/.MockService 2>&1 \
         || true
     } >> /data/adb/zelodroid/mocklocation.log 2>&1
+
+    # Watchdog: a force-stop or a killed process must not leave the profile
+    # without a fix. `am start-foreground-service` also clears the stopped
+    # state, so this survives `am force-stop`, not just a process kill.
+    (
+      while true; do
+        sleep 30
+        if [ -d /data/user/0/com.zelodroid.mocklocation ] \
+          && ! pidof com.zelodroid.mocklocation >/dev/null 2>&1; then
+          appops set --user 0 com.zelodroid.mocklocation android:mock_location allow 2>/dev/null || true
+          am start-foreground-service -n com.zelodroid.mocklocation/.MockService 2>/dev/null || true
+          echo "watchdog \$(date -u +%FT%TZ)" >> /data/adb/zelodroid/mocklocation.log
+        fi
+      done
+    ) &
   fi
 
   # The image ships NfcNci but never starts it, so INfcAdapter is missing and

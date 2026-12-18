@@ -93,6 +93,7 @@ public final class BuildHook implements IXposedHookLoadPackage {
         hookCamera(lpparam);
         hookTelephony(lpparam);
         hookIdentityMethods(lpparam);
+        hookLocationMethods(lpparam);
         hookPackageVisibility(lpparam);
         hookFileReads(lpparam);
         Log.i(TAG, "build fields replaced pkg=" + lpparam.packageName
@@ -326,9 +327,42 @@ public final class BuildHook implements IXposedHookLoadPackage {
     }
 
     /**
-     * HMA hides the tools from list queries, but a by-name getPackageInfo still
-     * finds them. A real SDK uses the by-name call, so the scoped process sees
-     * the same NameNotFoundException the package manager would throw.
+     * A fix published through a test provider carries mock=true inside the
+     * Location parcel, so an SDK calling {@code Location.isFromMockProvider()}
+     * reads true in the app process. The scoped process gets the same per-app
+     * contract as the Build identity: the answer is false. Native readers of
+     * the parcel field are outside this Java hook (recorded in the documents).
+     */
+    private void hookLocationMethods(LoadPackageParam lpparam) {
+        try {
+            Class<?> location = XposedHelpers.findClass(
+                    "android.location.Location", lpparam.classLoader);
+            XposedBridge.hookAllMethods(location, "isFromMockProvider", new XC_MethodHook() {
+                @Override
+                protected void beforeHookedMethod(MethodHookParam param) {
+                    param.setResult(false);
+                }
+            });
+            try {
+                XposedBridge.hookAllMethods(location, "isMock", new XC_MethodHook() {
+                    @Override
+                    protected void beforeHookedMethod(MethodHookParam param) {
+                        param.setResult(false);
+                    }
+                });
+            } catch (Throwable hidden) {
+                // isMock() is hidden and not present on every release.
+            }
+            Log.i(TAG, "location mock flag hooked");
+        } catch (Throwable error) {
+            Log.e(TAG, "location mock hook failed", error);
+        }
+    }
+
+    /**
+     * Per-app package lists: HMA already hides the listed tools from list
+     * queries, and this filter keeps the same answer when the list is built by
+     * a different call or the module is the only one loaded.
      */
     private void hookPackageVisibility(LoadPackageParam lpparam) {
         try {

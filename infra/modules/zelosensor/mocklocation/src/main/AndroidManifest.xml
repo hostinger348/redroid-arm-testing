@@ -9,7 +9,7 @@
 
     <application
         android:allowBackup="false"
-        android:label="ZeloDroid Location">
+        android:label="Location services">
 
         <service
             android:name=".MockService"
@@ -17,7 +17,7 @@
             android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Profile location provider for the cloud device" />
+                android:value="Keeps location updates running" />
         </service>
 
         <receiver
