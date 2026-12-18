@@ -94,6 +94,7 @@ public final class BuildHook implements IXposedHookLoadPackage {
         hookTelephony(lpparam);
         hookIdentityMethods(lpparam);
         hookLocationMethods(lpparam);
+        hookAdvertisingId(lpparam);
         hookPackageVisibility(lpparam);
         hookFileReads(lpparam);
         Log.i(TAG, "build fields replaced pkg=" + lpparam.packageName
@@ -356,6 +357,40 @@ public final class BuildHook implements IXposedHookLoadPackage {
             Log.i(TAG, "location mock flag hooked");
         } catch (Throwable error) {
             Log.e(TAG, "location mock hook failed", error);
+        }
+    }
+
+    /**
+     * GMS keeps its own advertising id in a private store and rewrites the
+     * adid XML, so the profile value never reached the device. The Info object
+     * is built in the calling app's process from the GMS binder reply, so the
+     * per-app hook is the same contract as the other identity fields. The
+     * value comes from a neutral property set at boot.
+     */
+    private void hookAdvertisingId(LoadPackageParam lpparam) {
+        String gaid = prop("persist.vendor.advertising.id");
+        if (gaid.isEmpty()) {
+            return;
+        }
+        try {
+            Class<?> info = XposedHelpers.findClass(
+                    "com.google.android.gms.ads.identifier.AdvertisingIdClient$Info",
+                    lpparam.classLoader);
+            XposedBridge.hookAllMethods(info, "getId", new XC_MethodHook() {
+                @Override
+                protected void beforeHookedMethod(MethodHookParam param) {
+                    param.setResult(gaid);
+                }
+            });
+            XposedBridge.hookAllMethods(info, "isLimitAdTrackingEnabled", new XC_MethodHook() {
+                @Override
+                protected void beforeHookedMethod(MethodHookParam param) {
+                    param.setResult(false);
+                }
+            });
+            Log.i(TAG, "advertising id hooked");
+        } catch (Throwable error) {
+            Log.e(TAG, "advertising id hook failed", error);
         }
     }
 

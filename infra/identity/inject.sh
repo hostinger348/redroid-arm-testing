@@ -430,6 +430,17 @@ cat > "${MODULE_DIR}/service.sh" <<EOF
     fi
   fi
 
+  # Advertising id: GMS keeps its own ad id and rewrites the adid XML, so the
+  # profile value reaches apps through the per-app hook instead. The property
+  # is neutral-named and carries no vendor string.
+  RP=/data/adb/magisk/resetprop
+  [ -x "\$RP" ] || RP=/system/etc/init/magisk/resetprop
+  if [ -x "\$RP" ]; then
+    "\$RP" -n persist.vendor.advertising.id "${GAID}" 2>/dev/null || true
+  else
+    setprop persist.vendor.advertising.id "${GAID}" 2>/dev/null || true
+  fi
+
   # Mock location provider: start it from root. A freshly installed app sits in
   # the stopped state, so BOOT_COMPLETED may never reach its receiver.
   if [ -d /data/user/0/com.zelodroid.mocklocation ]; then

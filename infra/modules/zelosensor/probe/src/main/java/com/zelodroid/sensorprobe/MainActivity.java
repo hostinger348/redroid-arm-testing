@@ -429,6 +429,10 @@ public final class MainActivity extends Activity implements SensorEventListener 
                             android.location.LocationManager.GPS_PROVIDER);
             features.put("location_mock",
                     fix == null ? "none" : String.valueOf(fix.isFromMockProvider()));
+            if (fix != null) {
+                features.put("location_lat", String.format(Locale.US, "%.6f", fix.getLatitude()));
+                features.put("location_lng", String.format(Locale.US, "%.6f", fix.getLongitude()));
+            }
         } catch (Throwable error) {
             safePut(features, "location_mock", "error");
         }

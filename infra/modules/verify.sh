@@ -564,6 +564,13 @@ if [[ -n "$POLICY_DIR" && -f "${POLICY_DIR}/policy-probe.txt" ]]; then
         else
           record "marker:mock_flag" false "isFromMockProvider=false" "location_mock=${mock_flag:-none}" 0 "the delivered Location still reports mock=true inside the scoped app"
         fi
+        app_lat="$(printf '%s' "$features" | jq -r '.location_lat // ""' 2>/dev/null || echo "")"
+        app_lng="$(printf '%s' "$features" | jq -r '.location_lng // ""' 2>/dev/null || echo "")"
+        if [[ "$app_lat" == "$want_lat" && "$app_lng" == "$want_lng" ]]; then
+          record "marker:location_app" true "app fix ${want_lat},${want_lng}" "the scoped app reads the profile coordinates"
+        else
+          record "marker:location_app" false "app fix ${want_lat},${want_lng}" "app fix=${app_lat:-none},${app_lng:-none}" 0 "the delivered fix does not match the profile"
+        fi
         # W-06 watchdog: force-stop the provider and let the boot watchdog bring
         # it back. This also proves the appops row survives a stop.
         if shell "[ -d /data/user/0/com.zelodroid.mocklocation ] && echo yes" | grep -q yes; then
@@ -608,15 +615,17 @@ if [[ -n "$POLICY_DIR" && -f "${POLICY_DIR}/policy-probe.txt" ]]; then
 
       expected_serial="$(profile_get '.device.serialno')"
       expected_imei="$(profile_get '.telephony.imei')"
+      expected_meid="$(profile_get '.telephony.meid')"
       expected_android="$(profile_get '.secure.android_id')"
       serial_hook="$(printf '%s' "$features" | jq -r '.serial_hook // ""' 2>/dev/null || echo "")"
       imei_hook="$(printf '%s' "$features" | jq -r '.imei_hook // ""' 2>/dev/null || echo "")"
+      meid_hook="$(printf '%s' "$features" | jq -r '.meid_hook // ""' 2>/dev/null || echo "")"
       android_hook="$(printf '%s' "$features" | jq -r '.android_id_hook // ""' 2>/dev/null || echo "")"
       tools_list="$(printf '%s' "$features" | jq -r '.tools_in_list // -1' 2>/dev/null || echo -1)"
-      if [[ -n "$expected_serial" && "$serial_hook" == "$expected_serial" && "$imei_hook" == "$expected_imei" && "$android_hook" == "$expected_android" && "$tools_list" == "0" ]]; then
-        record "marker:hooks" true "serial/imei/android_id + hidden tools" "all match"
+      if [[ -n "$expected_serial" && "$serial_hook" == "$expected_serial" && "$imei_hook" == "$expected_imei" && "$meid_hook" == "$expected_meid" && "$android_hook" == "$expected_android" && "$tools_list" == "0" ]]; then
+        record "marker:hooks" true "serial/imei/meid/android_id + hidden tools" "all match"
       else
-        record "marker:hooks" false "serial/imei/android_id + hidden tools" "serial=${serial_hook:-none} imei=${imei_hook:-none} android=${android_hook:-none} tools=${tools_list}" 0 "the scoped BuildHook did not answer the identity getters"
+        record "marker:hooks" false "serial/imei/meid/android_id + hidden tools" "serial=${serial_hook:-none} imei=${imei_hook:-none} meid=${meid_hook:-none} android=${android_hook:-none} tools=${tools_list}" 0 "the scoped BuildHook did not answer the identity getters"
       fi
 
       if [[ -n "$STAGE" && -f "${STAGE}/sms.conf" ]]; then
@@ -626,6 +635,27 @@ if [[ -n "$POLICY_DIR" && -f "${POLICY_DIR}/policy-probe.txt" ]]; then
           record "marker:number" true "$sms_number" "probe line1 matches the allocated number"
         else
           record "marker:number" false "$sms_number" "line1=${line1:-none}" 0 "the probe did not read the allocated line1"
+        fi
+        # The number must belong to the profile's country, not just to the
+        # provider: the allocator derives the country from the proxy then the
+        # location, and this checks the visible prefix against it.
+        sms_country="$(sed -n 's/^SMS_COUNTRY=//p' "${STAGE}/sms.conf" | head -n1)"
+        case "$sms_country" in
+          US|CA) calling_code=1 ;;
+          GB) calling_code=44 ;;
+          IN) calling_code=91 ;;
+          PK) calling_code=92 ;;
+          DE) calling_code=49 ;;
+          JP) calling_code=81 ;;
+          AU) calling_code=61 ;;
+          *) calling_code="" ;;
+        esac
+        if [[ -n "$calling_code" && "$sms_number" == "+${calling_code}"* ]]; then
+          record "marker:number_country" true "+${calling_code} (${sms_country})" "$sms_number"
+        elif [[ -z "$calling_code" ]]; then
+          record "marker:number_country" false "known country" "no calling-code map for ${sms_country:-none}" 1 "the profile country is outside the check map"
+        else
+          record "marker:number_country" false "+${calling_code} (${sms_country})" "$sms_number" 0 "the allocated number does not carry the profile country's calling code"
         fi
       fi
 
@@ -675,6 +705,21 @@ if [[ -n "$POLICY_DIR" && -f "${POLICY_DIR}/policy-probe.txt" ]]; then
           record "marker:build_identity" true "profile build fields" "Build.* matches the profile"
         else
           record "marker:build_identity" false "profile build fields" "$build_mismatch" 1 "app-facing Build fields; ro.hardware cannot be rewritten safely at runtime"
+        fi
+        # The ads probe is a third-party SDK stand-in: its GAID must be the
+        # profile value, not a GMS-generated one.
+        ads_report="${ADS_REPORT:-evidence/ads-report.json}"
+        expected_gaid="$(profile_get '.advertising.gaid')"
+        actual_gaid=""
+        if [[ -f "$ads_report" ]]; then
+          actual_gaid="$(jq -r '.checks[]? | select(.id == "ads.gaid") | .detail' "$ads_report" 2>/dev/null | head -n1)"
+        fi
+        if [[ -n "$expected_gaid" && -n "$actual_gaid" && "$actual_gaid" == "$expected_gaid" ]]; then
+          record "marker:gaid" true "$expected_gaid" "the ads probe reads the profile advertising id"
+        elif [[ -z "$actual_gaid" ]]; then
+          record "marker:gaid" false "$expected_gaid" "ads-report.json missing or has no gaid row" 1 "the ads probe report was not collected"
+        else
+          record "marker:gaid" false "$expected_gaid" "device gaid=${actual_gaid}" 0 "the app-facing advertising id does not match the profile"
         fi
       fi
     fi
