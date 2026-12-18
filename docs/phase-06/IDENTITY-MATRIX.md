@@ -1,7 +1,7 @@
 # ZeloDroid Device Identity Matrix
 
 **Document type:** Reference — every device identity value, what it buys, what it costs when wrong, how the ad layer reads it, how the banking layer reads it, and what our own built system currently does.
-**Baseline:** Phase 6 run `50318170768`, commit `881f107`, 71 checks / 68 passed / 0 hard failures / 3 optional failures.
+**Baseline:** Phase 6 run `50322779297`, commit `ec48733`, 71 checks / 68 passed / 0 hard failures / 3 optional failures.
 **Scope:** Golden image on Pixel 7 (panther), Android 14. Values quoted from `infra/profiles/pixel7-a14/profile.json`.
 **Language:** Simple Roman Urdu with technical terms kept in English. No colour codes, no abbreviated column labels.
 
@@ -296,7 +296,7 @@ This register is the fix queue. Every row names the implementing file, what actu
 | W-08 | Attestation aur hardware limits | `install.sh` keybox path; strongdetect flags | Keybox aur TEE nahi (Play Integrity STRONG fail), Widevine L1 nahi, SELinux sirf dikhawa, `uname` asli kernel, `/proc/meminfo` asli RAM | Keybox aur TEE sirf hardware se aate hain; baqi ke liye kernel aur meminfo hooks | Open |
 | W-09 | Lab ke instrument apps image mein hain | Workflow install steps; HMA config | `com.zelodroid.detect`, `strongdetect`, `adsprobe` aur `sensorprobe` package list mein dikhte hain | Production image se nikal do ya HMA ki hide list mein dalo | Open |
 | W-10 | Verification gaps | `infra/modules/verify.sh` | Number sirf probe se, proxy sirf setting se, location sirf dumpsys se check hoti hai; duplicate ID aur vendor props ka koi check nahi | App-level checks aur duplicate-ID check | Open |
-| W-11 | IP, GPS, timezone aur number ka rule nahi | `config/profile-schema.json`; `control-plane/internal/profile` validator | Mismatched profile bhi validate ho jati hai | Cross-field rule: proxy country = location country = number prefix = timezone | Open |
+| W-11 | IP, GPS, timezone aur number ka rule nahi | `config/profile-schema.json`; `control-plane/internal/profile` validator | Mismatched profile bhi validate ho jati hai | Cross-field rule: proxy country = location country = number prefix = timezone | Closed by run 50322779297: the validator now requires `network.proxy.country_code`, `location.country_code` and `locale.region` to agree, checks a known carrier MCC against the region, and requires the IANA timezone offset to sit within ±4h of `longitude/15`; unit tests cover the proxy, timezone and carrier mismatches, and the workflow validator step passes on both profiles. The rented number's prefix follows the same country because the allocator derives it from these fields |
 | W-12 | Scale aur operations lab level par | Workflow; one-minute plan document | Instance 10 minute leta hai, ek worker par ek device, fixed port 5555, phone ephemeral, vold strikes | Frozen image plus data template plus multi-instance | Open |
 
 ### Accepted limits, not in the fix queue
@@ -340,3 +340,4 @@ This file is the reference for every future identity change. Update it in the sa
 | 2026-12-18 | W-03 closed: a local proxy daemon carries the upstream credentials and type, the framework proxy points at it, and its boot self-test passed against a credentialed upstream. | 50304315789 / e1fb49d |
 | 2026-12-18 | W-04 closed: the probe's own HTTPS request is proven through the platform proxy by its response and the daemon's tunnel line; a real pool endpoint remains a limit. | 50315403403 / 108901b |
 | 2026-12-18 | W-07 closed: the scoped module now answers serial, Android ID, IMEI/MEID/IMSI and filters package lists, with `marker:hooks` proving the profile match. | 50318170768 / 881f107 |
+| 2026-12-18 | W-11 closed: the validator rejects a profile whose proxy country, location, locale region, carrier MCC and timezone offset do not describe one place. | 50322779297 / ec48733 |
