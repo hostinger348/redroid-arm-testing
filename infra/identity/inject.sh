@@ -372,7 +372,15 @@ cat > "${MODULE_DIR}/service.sh" <<EOF
   if [ -f "\$PROXY_CONF" ]; then
     . "\$PROXY_CONF"
     case "\$PROXY_HOST" in
-      gateway|auto) PROXY_HOST="\$(ip route 2>/dev/null | awk '/default/ {print \$3; exit}')" ;;
+      gateway|auto)
+        PROXY_HOST="\$(ip route 2>/dev/null | awk '/default/ {print \$3; exit}')"
+        if [ -z "\$PROXY_HOST" ]; then
+          PROXY_IP="\$(ip -4 -o addr show eth0 2>/dev/null | awk '{print \$4}' | cut -d/ -f1)"
+          if [ -n "\$PROXY_IP" ]; then
+            PROXY_HOST="\$(echo "\$PROXY_IP" | awk -F. '{printf "%s.%s.%s.1", \$1, \$2, \$3}')"
+          fi
+        fi
+        ;;
     esac
     if [ -n "\$PROXY_HOST" ] && [ -n "\${PROXY_PORT:-}" ]; then
       settings put global http_proxy "\${PROXY_HOST}:\${PROXY_PORT}" 2>/dev/null || true

@@ -529,6 +529,12 @@ if [[ -n "$POLICY_DIR" && -f "${POLICY_DIR}/policy-probe.txt" ]]; then
         proxy_host="$(profile_get '.network.proxy.host')"
         if [[ "$proxy_host" == "gateway" || "$proxy_host" == "auto" ]]; then
           proxy_host="$(shell "ip route 2>/dev/null | awk '/default/ {print \$3; exit}'" | tr -d '\r')"
+          if [[ -z "$proxy_host" ]]; then
+            proxy_ip="$(shell "ip -4 -o addr show eth0 2>/dev/null | awk '{print \$4}' | cut -d/ -f1" | tr -d '\r')"
+            if [[ -n "$proxy_ip" ]]; then
+              proxy_host="$(printf '%s' "$proxy_ip" | awk -F. '{printf "%s.%s.%s.1", $1, $2, $3}')"
+            fi
+          fi
         fi
         proxy_now="$(shell settings get global http_proxy | tr -d '\r' || true)"
         if [[ -n "$proxy_host" && "$proxy_now" == "${proxy_host}:${proxy_port}" ]]; then
