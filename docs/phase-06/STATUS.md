@@ -1,7 +1,7 @@
 # Phase 6 � completion status (2026-12-17)
 
-Snapshot: last green run `50322779297`, commit `ec48733`, verification
-`71 checks / 68 passed / 0 hard failures / 3 optional`. GPU renderer, six native
+Snapshot: last green run `50327441336`, commit `b34e5c0`, verification
+`72 checks / 69 passed / 0 hard failures / 3 optional`. GPU renderer, six native
 sensors, the SELinux status layer, **package hiding**, the **emulator/VM marker
 audit**, the **per-app build identity**, the **scoped identifier hooks**
 (serial, Android ID, IMEI/MEID/IMSI, package lists), the **profile geography
@@ -11,10 +11,13 @@ the **per-instance egress proxy with credentials**, the **app-level egress
 proof**, the **allocated phone number**, the
 **per-instance identity allocator**, the
 **vendor-name-free property space**, the
+**hidden lab instruments** (the production install gate plus the HMA template),
+the
 **anti-fraud detector view** and the
 **native proc filter** are verified: the
 in-process probe can no longer see `com.topjohnwu.magisk`, `org.lsposed.manager`
-or `com.tsng.hidemyapplist`, no qemu/native-bridge property, emulator file or
+or `com.tsng.hidemyapplist`, nor the detector, strong detector or ads probe,
+no qemu/native-bridge property, emulator file or
 CPUinfo token is left, the probe reads `Build.HARDWARE=tensor`,
 `HOST=abfarm-release`, `USER=android-build`, sees two camera ids, the telephony
 feature and a `READY` SIM with operator `310260`, `/proc/version` reports an
@@ -33,8 +36,8 @@ without a HAL; owner-accepted as a documented gap on 2026-12-16).
 This is the handover snapshot. Everything below was measured on the ARM64
 runner; no number here is hand-written from memory.
 
-- **Golden image:** run `50322779297` (commit `ec48733`) is green with 71 checks,
-  68 passed, 0 hard failures and 3 optional.
+- **Golden image:** run `50327441336` (commit `b34e5c0`) is green with 72 checks,
+  69 passed, 0 hard failures and 3 optional.
 - **Phone number / SMS:** `telephony.sms` selects the automatic policy
   (`mode: auto`, `rotate: session`). `infra/sms/allocate.sh` derives the country
   from `network.proxy.country_code` then `location.country_code` (never a
@@ -305,7 +308,8 @@ reported and the `fopen` hook covers both.
 
 ## Verification evidence
 
-- Latest green: `50322779297` (ec48733) - 71 checks, 68 passed, 0 hard, 3 optional; the validator now rejects mismatched proxy country, location, locale region, carrier MCC and timezone offset, and its step passes on both profiles.
+- Latest green: `50327441336` (b34e5c0) - 72 checks, 69 passed, 0 hard, 3 optional; a production image installs none of the measuring apps (`install.sh --no-instruments`), the HMA template hides the detector, strong detector, ads probe and probe from every scoped target, and `hide:instruments` / `hma:config` / `marker:hooks` all pass.
+- Previous green: `50322779297` (ec48733) - 71 checks, 68 passed, 0 hard, 3 optional; the validator now rejects mismatched proxy country, location, locale region, carrier MCC and timezone offset, and its step passes on both profiles.
 - Previous green: `50318170768` (881f107) - 71 checks, 68 passed, 0 hard, 3 optional; `marker:hooks` proves serial, IMEI, Android ID and an empty tool list inside the scoped app.
 - Previous green: `50315403403` (108901b) - 70 checks, 67 passed, 0 hard, 3 optional; app-level egress proof (`proxy_egress=ok code=404`, daemon `tunnel example.com:443`).
 - Live screen/touch: Phase 5 run `50043120574` (830a9c1) - Start booted Redroid, frame returned, POWER changed the screen, Stop removed the container.
