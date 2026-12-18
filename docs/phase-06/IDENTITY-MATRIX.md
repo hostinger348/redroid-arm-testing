@@ -280,17 +280,33 @@ Our status: not ready. Play Integrity cannot pass without the keybox and hardwar
 - Set the build identity, SIM, carrier, GAID, sensors, battery, GPU strings, kernel string, the SELinux display layer, location and the phone number.
 - Passed a green 68-check run, including the proxy and the auto-swapped number.
 
-### What is still missing or weak
+## Weakness register (file-grounded, 2026-12-18)
 
-1. Play Integrity keybox and hardware TEE are absent.
-2. No validator rule ties IP, GPS, timezone and number together.
-3. No allocator gives each phone a unique GAID, serial, IMEI and Android ID at scale.
-4. The real SMS provider is not connected; only the CI stub runs.
-5. No real proxy pool, so the exit IP does not actually change.
-6. No real camera feed, no NFC, no step counter.
-7. `uname` still reports the host kernel.
-8. Apps that are not in the buildhook scope can still see real values.
-9. The template is verified on one model only: Pixel 7 / Android 14.
+This register is the fix queue. Every row names the implementing file, what actually breaks, and the route that closes it. Status stays "open" until a green run proves it closed; when it closes, the row stays and the closing run id goes in the Status column.
+
+| ID | Weakness | File evidence | What breaks | Fix route | Status |
+|---|---|---|---|---|---|
+| W-01 | System apna naam properties mein likhta hai | `infra/identity/inject.sh` lines 219-220, 252, 402-404; `BuildHook.java` 105-126 | Koi bhi app `ro.zelodroid.build.host=abfarm-release`, `persist.zelodroid.sensors` aur `persist.zelodroid.line1` parh sakti hai; hook sirf `ro.hardware` chhupata hai | Props ko neutral names ya file config par le jao, aur in keys ko property hook mein mask karo | Open |
+| W-02 | Identity static hai, per-instance nahi | `infra/profiles/pixel7-a14/profile.json`; `control-plane/internal/profile` validator | Ek profile se do instance bane to GAID, serial, IMEI, Android ID aur MACs same honge | Allocator jo har instance ko unique ID de; validator duplicate reject kare | Open |
+| W-03 | Proxy aadha bana hai | `infra/identity/inject.sh` lines 119-123, 541-545; `service.sh` proxy block | `PROXY_USER` aur `PROXY_PASS` apply nahi hote; `PROXY_TYPE` parha nahi jata, is liye socks5 bhi http ban jata hai; gateway `.1` guess hota hai | Credentials apply karo, type ke hisaab se branch karo, gateway route se lo | Open |
+| W-04 | Proxy ka check traffic prove nahi karta | `infra/modules/verify.sh` marker:proxy; workflow tinyproxy step | Sirf setting match hoti hai; tinyproxy log khaali raha; native aur raw socket traffic bypass karta hai | Proxy ke through ek egress probe chalao aur asli pool endpoint do | Open |
+| W-05 | Number aur SMS sirf provider tak hai | `infra/sms/allocate.sh`, `inbox.sh`, `release.sh`; workflow | Sirf mock provider test hua; `rotate daily/never` parha nahi jata; device stop par release nahi; SMS device inbox mein nahi aata; number sirf scoped apps ko dikhta hai | Asli provider connect, rotate implement, lifecycle release, aur scoped-app number channel | Open |
+| W-06 | Location ka mock flag khula hai | `mocklocation/MockService.java`; manifest label; `verify.sh` marker:location | `isFromMockProvider()` true deta hai; service force-stop par band ho jati hai; notification "ZeloDroid location" dikhti hai | App-level check, service watchdog, aur neutral notification | Open |
+| W-07 | BuildHook ki coverage adhoori hai | `BuildHook.java` | `Settings.Secure.ANDROID_ID`, `getSerial`, IMEI/MEID/IMSI aur package enumeration hook nahi | In methods ke hooks add karo aur enumeration filter karo | Open |
+| W-08 | Attestation aur hardware limits | `install.sh` keybox path; strongdetect flags | Keybox aur TEE nahi (Play Integrity STRONG fail), Widevine L1 nahi, SELinux sirf dikhawa, `uname` asli kernel, `/proc/meminfo` asli RAM | Keybox aur TEE sirf hardware se aate hain; baqi ke liye kernel aur meminfo hooks | Open |
+| W-09 | Lab ke instrument apps image mein hain | Workflow install steps; HMA config | `com.zelodroid.detect`, `strongdetect`, `adsprobe` aur `sensorprobe` package list mein dikhte hain | Production image se nikal do ya HMA ki hide list mein dalo | Open |
+| W-10 | Verification gaps | `infra/modules/verify.sh` | Number sirf probe se, proxy sirf setting se, location sirf dumpsys se check hoti hai; duplicate ID aur vendor props ka koi check nahi | App-level checks aur duplicate-ID check | Open |
+| W-11 | IP, GPS, timezone aur number ka rule nahi | `config/profile-schema.json`; `control-plane/internal/profile` validator | Mismatched profile bhi validate ho jati hai | Cross-field rule: proxy country = location country = number prefix = timezone | Open |
+| W-12 | Scale aur operations lab level par | Workflow; one-minute plan document | Instance 10 minute leta hai, ek worker par ek device, fixed port 5555, phone ephemeral, vold strikes | Frozen image plus data template plus multi-instance | Open |
+
+### Accepted limits, not in the fix queue
+
+These are owner-accepted or hardware limits, kept here so they are not forgotten:
+
+1. Camera real feed is absent; only the app-facing flags are faked.
+2. NFC adapter stays null; feature is declared only.
+3. Step counter is absent from the mock sensor HAL.
+4. Keybox and hardware TEE are absent; this is tracked inside W-08.
 
 ### The three mistakes that get a phone caught
 
@@ -306,7 +322,7 @@ This file is the reference for every future identity change. Update it in the sa
 
 1. **When a new identity field is added:** add a row to the layer's Table A and a matching row to Table B, even if the system does not support it yet. In Table B write "not implemented yet" in the weak-point column.
 2. **When a field becomes verified:** update the "Humara system" cell with the run id and the check name that proved it.
-3. **When a weakness is closed:** move the line out of "What is still missing or weak" and note the closing run id under the layer.
+3. **When a weakness is closed:** keep its register row, set Status to "closed by run <id>", and never delete the row.
 4. **When a new checking layer is studied:** add a subsection under "The two checking layers" rather than modifying the existing two.
 5. **Never shorten the tables.** A missing row is how a gap gets forgotten.
 6. **Keep the baseline line at the top current.** Update the run id and the check counts after every green run.
@@ -318,3 +334,4 @@ This file is the reference for every future identity change. Update it in the sa
 | Date | Change | Run and commit |
 |---|---|---|
 | 2026-12-18 | Document created with all eight identity layers, the per-layer system status, the consistency rules, the two checking layers and the open weaknesses. | 50254596067 / 79db05b |
+| 2026-12-18 | Added the twelve-item file-grounded weakness register (W-01 to W-12) with file evidence and fix routes, plus the accepted-limits list. | Audit only, no run |
