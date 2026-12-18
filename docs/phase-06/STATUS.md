@@ -22,7 +22,9 @@ CPUinfo token is left, the probe reads `Build.HARDWARE=tensor`,
 `HOST=abfarm-release`, `USER=android-build`, sees two camera ids, the telephony
 feature and a `READY` SIM with operator `310260`, `/proc/version` reports an
 Android kernel string, and the scoped detector (`com.zelodroid.detect`) reports
-**2 flags out of 27 checks** (the two owner-accepted gaps, NFC and adb).
+**3 flags out of 27 checks**: NFC (`adapter=false`, owner-accepted), the
+platform proxy at `127.0.0.1` (the visible side of the per-instance egress
+layer) and `adb_enabled=1` (adbd is kept serving the container by owner choice).
 
 The three remaining optional gaps are `shamiko:status` (Zygisk-Next skips
 Shamiko, so its status file never appears), `layer7:step_counter`
@@ -278,7 +280,7 @@ The by-name Magisk lookup is hidden by the BuildHook (HMA only filters list
 queries), the kernel sample waits for the boot-time bind mount, and the installer
 is recorded at install time (`adb install -i com.android.vending`) because
 `pm set-installer` is a no-op on Android 14. The only remaining tells are the
-two owner-accepted gaps above.
+NFC gap, the visible loopback proxy and `adb_enabled=1`.
 
 ## Native proc filter (run `50011400377`)
 
