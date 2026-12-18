@@ -73,7 +73,16 @@
         "sim_state": { "enum": ["READY", "ABSENT", "PIN_REQUIRED"] },
         "carrier_mcc": { "type": "string", "pattern": "^[0-9]{3}$" },
         "carrier_mnc": { "type": "string", "pattern": "^[0-9]{2,3}$" },
-        "carrier_name": { "type": "string", "minLength": 1, "maxLength": 64 }
+        "carrier_name": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "sms": {
+          "description": "Automatic number policy. The number is allocated per instance; its country follows network.proxy/location country_code, never a manual choice.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "mode": { "enum": ["auto"] },
+            "rotate": { "enum": ["session", "daily", "never"] }
+          }
+        }
       }
     },
 

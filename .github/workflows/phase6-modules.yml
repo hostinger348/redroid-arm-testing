@@ -321,6 +321,13 @@ jobs:
           sleep 1
           ss -ltn | grep ':8888' || sudo systemctl status tinyproxy --no-pager || true
 
+      - name: Start the SMS provider stub
+        run: |
+          set -euo pipefail
+          nohup python3 infra/sms/mock_server.py --port 8899 > /tmp/sms-mock.log 2>&1 &
+          sleep 1
+          curl -fsS http://127.0.0.1:8899/health
+
       - name: Fetch pinned modules
         run: |
           infra/modules/fetch.sh --android 14
@@ -356,6 +363,20 @@ jobs:
           mkdir -p infra/modules/cache/procfilter
           cp "$PROC_SO" infra/modules/cache/procfilter/arm64-v8a.so
           ls -lh infra/modules/cache/*.apk infra/modules/cache/*.so infra/modules/cache/procfilter/*.so
+
+      - name: Allocate the instance number
+        run: |
+          set -euo pipefail
+          chmod +x infra/sms/*.sh
+          export SMS_BASE_URL=http://127.0.0.1:8899
+          infra/sms/allocate.sh --profile "$PROFILE" --out "$STAGE_DIR/identity/rotate-a.conf"
+          infra/sms/allocate.sh --profile "$PROFILE" --out "$STAGE_DIR/identity/sms.conf"
+          first="$(sed -n 's/^SMS_NUMBER=//p' "$STAGE_DIR/identity/rotate-a.conf")"
+          second="$(sed -n 's/^SMS_NUMBER=//p' "$STAGE_DIR/identity/sms.conf")"
+          country="$(sed -n 's/^SMS_COUNTRY=//p' "$STAGE_DIR/identity/sms.conf")"
+          [ "$first" != "$second" ]
+          infra/sms/release.sh --conf "$STAGE_DIR/identity/rotate-a.conf"
+          echo "number=$second country=$country (auto-swapped from $first)" | tee evidence/sms-number.txt
 
       - name: Install module stack and reboot
         env:
@@ -639,6 +660,27 @@ jobs:
             echo "== dumpsys"
             adb -s "$ADB_SERIAL" shell dumpsys location | head -100 || true
           } > evidence/location-diag.txt 2>&1
+
+      - name: Verify the SMS inbox
+        if: always()
+        run: |
+          set -euo pipefail
+          if [ ! -f "$STAGE_DIR/identity/sms.conf" ]; then
+            echo "no sms.conf"
+            exit 1
+          fi
+          export SMS_BASE_URL=http://127.0.0.1:8899
+          code="$(infra/sms/inbox.sh --conf "$STAGE_DIR/identity/sms.conf")"
+          echo "sms_code=${code}" | tee evidence/sms.txt
+          [[ "$code" =~ ^[0-9]{6}$ ]]
+          infra/sms/release.sh --conf "$STAGE_DIR/identity/sms.conf" | tee -a evidence/sms.txt
+
+      - name: Release the number on failure
+        if: always()
+        run: |
+          if [ -f "$STAGE_DIR/identity/sms.conf" ]; then
+            SMS_BASE_URL=http://127.0.0.1:8899 infra/sms/release.sh --conf "$STAGE_DIR/identity/sms.conf" || true
+          fi
 
       - name: Upload Phase 6 evidence
         if: always()

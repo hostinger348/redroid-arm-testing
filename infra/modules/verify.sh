@@ -544,6 +544,16 @@ if [[ -n "$POLICY_DIR" && -f "${POLICY_DIR}/policy-probe.txt" ]]; then
         fi
       fi
 
+      if [[ -n "$STAGE" && -f "${STAGE}/sms.conf" ]]; then
+        sms_number="$(sed -n 's/^SMS_NUMBER=//p' "${STAGE}/sms.conf" | head -n1)"
+        line1="$(printf '%s' "$features" | jq -r '.line1 // ""' 2>/dev/null || echo "")"
+        if [[ -n "$sms_number" && "$line1" == "$sms_number" ]]; then
+          record "marker:number" true "$sms_number" "probe line1 matches the allocated number"
+        else
+          record "marker:number" false "$sms_number" "line1=${line1:-none}" 0 "the probe did not read the allocated line1"
+        fi
+      fi
+
       nfc_ok="$(printf '%s' "$features" | jq -r '(.nfc_feature == true) and (.nfc_adapter == true)' 2>/dev/null || echo false)"
       if [[ "$nfc_ok" == "true" ]]; then
         record "marker:nfc" true "feature + adapter" "NFC reported present"

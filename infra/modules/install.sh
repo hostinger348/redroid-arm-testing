@@ -534,6 +534,10 @@ if [[ "$SKIP_IDENTITY" == "0" && -n "$PROFILE" && -d "${PROFILE}/module" ]]; the
   if [[ -f "${PROFILE}/proxy.conf" ]]; then
     "${ADB[@]}" push "${PROFILE}/proxy.conf" "/data/adb/modules/zelodroid_identity/proxy.conf" >/dev/null
   fi
+  if [[ -f "${PROFILE}/sms.conf" ]]; then
+    as_root "mkdir -p /data/adb/zelodroid" >/dev/null 2>&1 || true
+    "${ADB[@]}" push "${PROFILE}/sms.conf" "/data/adb/zelodroid/sms.conf" >/dev/null
+  fi
   as_root "chmod 0755 /data/adb/modules/zelodroid_identity/*.sh" >/dev/null 2>&1 || true
   as_root "chmod 0644 /data/adb/modules/zelodroid_identity/module.prop /data/adb/modules/zelodroid_identity/system.prop /data/adb/modules/zelodroid_identity/kernel-version /data/adb/modules/zelodroid_identity/kernel-release" >/dev/null 2>&1 || true
 fi

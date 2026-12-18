@@ -338,6 +338,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
                 features.put("sim_operator", nullToEmpty(telephony.getSimOperator()));
                 features.put("network_operator", nullToEmpty(telephony.getNetworkOperator()));
                 features.put("sim_operator_name", nullToEmpty(telephony.getSimOperatorName()));
+                features.put("line1", nullToEmpty(telephony.getLine1Number()));
             }
         } catch (Throwable error) {
             safePut(features, "sim_state", -1);

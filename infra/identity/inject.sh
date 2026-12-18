@@ -391,6 +391,22 @@ cat > "${MODULE_DIR}/service.sh" <<EOF
     fi
   fi
 
+  # Allocated number: the provider owns the SMS channel; the device only
+  # reports the number through TelephonyManager.getLine1Number().
+  if [ -f /data/adb/zelodroid/sms.conf ]; then
+    . /data/adb/zelodroid/sms.conf
+    if [ -n "\${SMS_NUMBER:-}" ]; then
+      RP=/data/adb/magisk/resetprop
+      [ -x "\$RP" ] || RP=/system/etc/init/magisk/resetprop
+      if [ -x "\$RP" ]; then
+        "\$RP" -n persist.zelodroid.line1 "\$SMS_NUMBER" 2>/dev/null || true
+      else
+        setprop persist.zelodroid.line1 "\$SMS_NUMBER" 2>/dev/null || true
+      fi
+      log -t "\$LOG_TAG" "line1 set \${SMS_NUMBER}"
+    fi
+  fi
+
   # Mock location provider: start it from root. A freshly installed app sits in
   # the stopped state, so BOOT_COMPLETED may never reach its receiver.
   if [ -d /data/user/0/com.zelodroid.mocklocation ]; then

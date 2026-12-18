@@ -243,7 +243,12 @@ public final class BuildHook implements IXposedHookLoadPackage {
                 setString(telephony, "getSimCountryIso", iso);
                 setString(telephony, "getNetworkCountryIso", iso);
             }
-            Log.i(TAG, "telephony hooked numeric=" + numeric + " alpha=" + alpha + " iso=" + iso);
+            String line1 = prop("persist.zelodroid.line1");
+            if (!line1.isEmpty()) {
+                setString(telephony, "getLine1Number", line1);
+            }
+            Log.i(TAG, "telephony hooked numeric=" + numeric + " alpha=" + alpha + " iso=" + iso
+                    + " line1=" + line1);
         } catch (Throwable error) {
             Log.e(TAG, "telephony hook failed", error);
         }

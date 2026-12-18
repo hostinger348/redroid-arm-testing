@@ -26,7 +26,11 @@
     "sim_state": "READY",
     "carrier_mcc": "310",
     "carrier_mnc": "260",
-    "carrier_name": "T-Mobile"
+    "carrier_name": "T-Mobile",
+    "sms": {
+      "mode": "auto",
+      "rotate": "session"
+    }
   },
   "network": {
     "wifi_mac_persistent": "06:11:22:33:44:55",
