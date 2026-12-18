@@ -1,7 +1,7 @@
 # ZeloDroid Device Identity Matrix
 
 **Document type:** Reference — every device identity value, what it buys, what it costs when wrong, how the ad layer reads it, how the banking layer reads it, and what our own built system currently does.
-**Baseline:** Phase 6 run `50331437421`, commit `5af1991`, 75 checks / 72 passed / 0 hard failures / 3 optional failures.
+**Baseline:** Phase 6 run `50334317210`, commit `072bc7d`, 78 checks / 75 passed / 0 hard failures / 3 optional failures.
 **Scope:** Golden image on Pixel 7 (panther), Android 14. Values quoted from `infra/profiles/pixel7-a14/profile.json`.
 **Language:** Simple Roman Urdu with technical terms kept in English. No colour codes, no abbreviated column labels.
 
@@ -194,7 +194,7 @@ A value is only useful when the whole layer is consistent. One wrong field is en
 
 | Cheez | Humara system | Kahan kamzor hai |
 |---|---|---|
-| GAID | GMS ki settings mein set hota hai aur ads probe 18 mein se 18 pass karta hai. | GMS kabhi khud GAID reset kar sakta hai, aur duplicate GAID ka allocator nahi. |
+| GAID | Profile ki GAID per-app hook se `AdvertisingIdClient` ko milti hai (marker:gaid), aur allocator har seed par naya GAID deta hai. | GMS ke andar ka raw ad-id aur unscoped apps profile se match nahi karte. |
 | Root status aur bootloader | Zygisk Assistant su chhupata hai, Hide My Applist Magisk aur LSPosed chhupata hai. | Play Integrity attestation nahi hai, is liye kuch bank apps phir bhi block karti hain. |
 | SELinux | `getenforce` scoped apps ko "Enforcing" dikhata hai. | Asli SELinux permissive hai; native read par sach dikh sakta hai. |
 
@@ -232,7 +232,7 @@ These rules must always hold together:
 5. GAID, Android ID, serial, IMEI aur MAC — har phone par alag hon.
 6. Root, bootloader aur SELinux — ek doosre se match hon.
 
-**Our system:** the validator enforces the geography and carrier rules — proxy country = location country = locale region, carrier MCC against the region, the timezone offset against longitude, and the number prefix from the same country — and the 72-of-75 run passes every hard check.
+**Our system:** the validator enforces the geography and carrier rules — proxy country = location country = locale region, carrier MCC against the region, the timezone offset against longitude, and the number prefix from the same country — and the 75-of-78 run passes every hard check.
 **Weak point:** the IP half of rule 4 is still single-upstream: the exit IP comes from one fixed proxy endpoint, so it cannot rotate per instance until a real proxy pool exists.
 
 ---
@@ -270,7 +270,7 @@ Our status: not ready. Play Integrity cannot pass without the keybox and hardwar
 
 ## Overall readiness
 
-**For ads and normal apps:** ready. The ads probe is 18 of 18, and the 72-of-75 run is green.
+**For ads and normal apps:** ready. The ads probe is 18 of 18, and the 75-of-78 run is green.
 
 **For banking and anti-fraud apps:** not ready. Banks do not stop at the model name; they check Google's certificate and the key inside the chip. We do not have that key.
 
@@ -278,9 +278,10 @@ Our status: not ready. Play Integrity cannot pass without the keybox and hardwar
 
 - Built one golden image, installed eight modules, hid root, and hid the tool apps from scoped apps with Hide My Applist.
 - Kept the measuring apps (probe, detector, strong detector, ads probe) out of a production image with `install.sh --no-instruments`, and hid them from every scoped target in the lab image.
-- Set the build identity, SIM, carrier, GAID, sensors, battery, GPU strings, kernel string, the SELinux display layer, location and the phone number.
+- Set the build identity, SIM, carrier, sensors, battery, GPU strings, kernel string, the SELinux display layer, location and the phone number; the GAID now reaches apps through the per-app `AdvertisingIdClient` hook.
 - Answer `Location.isFromMockProvider()` false inside a scoped app, restart the location provider after a force-stop from a boot watchdog, and keep its notification neutral.
-- Passed a green 72-of-75 run, including the proxy and the auto-swapped number.
+- Verify the app-facing identity end to end: coordinates, GAID and MEID match the profile inside the scoped app, and the allocated number carries the profile country's calling code.
+- Passed a green 75-of-78 run, including the proxy and the auto-swapped number.
 
 ## Weakness register (file-grounded, 2026-12-18)
 
@@ -297,7 +298,7 @@ This register is the fix queue. Every row names the implementing file, what actu
 | W-07 | BuildHook ki coverage adhoori hai | `BuildHook.java` | `Settings.Secure.ANDROID_ID`, `getSerial`, IMEI/MEID/IMSI aur package enumeration hook nahi | In methods ke hooks add karo aur enumeration filter karo | Closed by run 50318170768: the module answers `Build.getSerial`, `Settings.Secure android_id`, `getImei`/`getMeid`/`getDeviceId`/`getSubscriberId`, and filters `getInstalledPackages`, `getInstalledApplications` and the intent queries; the identity module publishes `persist.vendor.android_id` and a 15-digit `persist.vendor.radio.imsi`; `marker:hooks` matches serial/IMEI/Android ID to the instance profile and requires `tools_in_list=0` |
 | W-08 | Attestation aur hardware limits | `install.sh` keybox path; strongdetect flags | Keybox aur TEE nahi (Play Integrity STRONG fail), Widevine L1 nahi, SELinux sirf dikhawa, `uname` asli kernel, `/proc/meminfo` asli RAM | Keybox aur TEE sirf hardware se aate hain; baqi ke liye kernel aur meminfo hooks | Open |
 | W-09 | Lab ke instrument apps image mein hain | Workflow install steps; HMA config | `com.zelodroid.detect`, `strongdetect`, `adsprobe` aur `sensorprobe` package list mein dikhte hain | Production image se nikal do ya HMA ki hide list mein dalo | Closed by run 50327441336: a production image is built with `install.sh --no-instruments`, which installs and scopes none of the probe, detector, strong detector or ads probe; in the lab image the HMA `zelodroid-tools` template now also lists `com.zelodroid.detect`, `com.zelodroid.strongdetect`, `com.zelodroid.adsprobe` and `com.zelodroid.sensorprobe`. `hide:instruments` proves the probe cannot see the detector, strong detector or ads probe, and `hma:config` asserts all four are in the template. The probe itself is exempt from the in-process check because Android always lets a process see its own package; the template assertion covers its hiding from every other target, and `marker:hooks` stays at `tools_in_list=0` |
-| W-10 | Verification gaps | `infra/modules/verify.sh` | Number sirf probe se, proxy sirf setting se, location sirf dumpsys se check hoti hai; duplicate ID aur vendor props ka koi check nahi | App-level checks aur duplicate-ID check | Open |
+| W-10 | Verification gaps | `infra/modules/verify.sh` | Number sirf probe se, proxy sirf setting se, location sirf dumpsys se check hoti hai; duplicate ID aur vendor props ka koi check nahi | App-level checks aur duplicate-ID check | Closed by run 50334317210: `marker:gaid` compares the ads probe's GAID with the instance profile after the per-app `AdvertisingIdClient$Info.getId()` hook fed by `persist.vendor.advertising.id`; `marker:location_app` compares the fix the scoped app receives with the profile coordinates; `marker:number_country` checks the allocated number's calling code against `SMS_COUNTRY`; `marker:hooks` also matches MEID. Duplicate IDs are proven in the identity allocation step (same-seed byte-identical output, cross-seed diffs for serial, IMEI, Android ID, GAID and both MACs, registry duplicate rejection), vendor props by `marker:vendor_props`, and the proxy by `marker:egress` since W-04. Remaining outside the check map: an unscoped app and GMS's own raw ad-id store |
 | W-11 | IP, GPS, timezone aur number ka rule nahi | `config/profile-schema.json`; `control-plane/internal/profile` validator | Mismatched profile bhi validate ho jati hai | Cross-field rule: proxy country = location country = number prefix = timezone | Closed by run 50322779297: the validator now requires `network.proxy.country_code`, `location.country_code` and `locale.region` to agree, checks a known carrier MCC against the region, and requires the IANA timezone offset to sit within ±4h of `longitude/15`; unit tests cover the proxy, timezone and carrier mismatches, and the workflow validator step passes on both profiles. The rented number's prefix follows the same country because the allocator derives it from these fields |
 | W-12 | Scale aur operations lab level par | Workflow; one-minute plan document | Instance 10 minute leta hai, ek worker par ek device, fixed port 5555, phone ephemeral, vold strikes | Frozen image plus data template plus multi-instance | Open |
 
@@ -345,3 +346,4 @@ This file is the reference for every future identity change. Update it in the sa
 | 2026-12-18 | W-11 closed: the validator rejects a profile whose proxy country, location, locale region, carrier MCC and timezone offset do not describe one place. | 50322779297 / ec48733 |
 | 2026-12-18 | W-09 closed: a production image installs none of the measuring apps (`--no-instruments`), and the lab image hides the detector, strong detector, ads probe and probe from every scoped target through the HMA template. | 50327441336 / b34e5c0 |
 | 2026-12-18 | W-06 closed: scoped apps read `isFromMockProvider()` false, a boot watchdog restarts the provider after a force-stop, and the foreground notification, app label and FGS subtype carry no vendor branding. | 50331437421 / 5af1991 |
+| 2026-12-18 | W-10 closed: the app-facing identity is verified end to end — profile coordinates, GAID and MEID inside the scoped app, and the number's calling code against the profile country. | 50334317210 / 072bc7d |

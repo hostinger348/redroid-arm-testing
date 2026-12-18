@@ -1,7 +1,7 @@
 # Phase 6 � completion status (2026-12-17)
 
-Snapshot: last green run `50331437421`, commit `5af1991`, verification
-`75 checks / 72 passed / 0 hard failures / 3 optional`. GPU renderer, six native
+Snapshot: last green run `50334317210`, commit `072bc7d`, verification
+`78 checks / 75 passed / 0 hard failures / 3 optional`. GPU renderer, six native
 sensors, the SELinux status layer, **package hiding**, the **emulator/VM marker
 audit**, the **per-app build identity**, the **scoped identifier hooks**
 (serial, Android ID, IMEI/MEID/IMSI, package lists), the **profile geography
@@ -13,6 +13,8 @@ proof**, the **allocated phone number**, the
 **per-instance identity allocator**, the
 **vendor-name-free property space**, the
 **hidden lab instruments** (the production install gate plus the HMA template),
+the **app-facing identity checks** (profile coordinates, GAID, MEID and the
+number's calling code),
 the
 **anti-fraud detector view** and the
 **native proc filter** are verified: the
@@ -39,8 +41,8 @@ without a HAL; owner-accepted as a documented gap on 2026-12-16).
 This is the handover snapshot. Everything below was measured on the ARM64
 runner; no number here is hand-written from memory.
 
-- **Golden image:** run `50331437421` (commit `5af1991`) is green with 75 checks,
-  72 passed, 0 hard failures and 3 optional.
+- **Golden image:** run `50334317210` (commit `072bc7d`) is green with 78 checks,
+  75 passed, 0 hard failures and 3 optional.
 - **Phone number / SMS:** `telephony.sms` selects the automatic policy
   (`mode: auto`, `rotate: session`). `infra/sms/allocate.sh` derives the country
   from `network.proxy.country_code` then `location.country_code` (never a
@@ -61,7 +63,11 @@ runner; no number here is hand-written from memory.
   owns and stays idempotent for the same seed. Run 50298846333 allocated
   `7P0K7PDV049T` / `356938033254666`, proved two seeds never collide and one
   seed reproduces byte-identical output, and `marker:build_identity` passes
-  against the instance profile.
+  against the instance profile. The GAID reaches the device now: the identity
+  service publishes `persist.vendor.advertising.id` at boot and the scoped
+  BuildHook answers `AdvertisingIdClient$Info.getId()` with it, so
+  `marker:gaid` matches the ads probe to the profile (GMS keeps its own value
+  in its private store).
 - **Egress proxy:** the profile's `network.proxy` block (`type`, `host`, `port`,
   optional credentials/country) is written to the identity module as
   `proxy.conf`. At boot the identity service starts `infra/proxy/zeloproxy` on
@@ -80,24 +86,26 @@ runner; no number here is hand-written from memory.
   the platform proxy (WebView, OkHttp, GMS) follow it; raw-socket/native traffic
   needs a tun2socks or network-namespace layer, and the exit IP only changes when
   the profile points at a real proxy pool endpoint.
-- **Scoped detector (`com.zelodroid.detect`):** 27 checks, **2 flagged** —
-  `emu.nfc` and `debug.adb`, both owner-accepted.
+- **Scoped detector (`com.zelodroid.detect`):** 27 checks, **3 flagged** —
+  `emu.nfc`, `net.proxy` (the visible loopback proxy) and `debug.adb`; NFC and
+  adb are owner-accepted, the proxy is the visible side of the egress layer.
 - **Ads probe (`com.zelodroid.adsprobe`):** 18 checks, **0 flagged** — GAID,
   limit-ad-tracking=false, Play services 26.49.34, Play installer, Pixel 7
   fingerprint, no emulator/root/hook tells. This is the ads-SDK-ready result.
-- **Strong detector (`com.zelodroid.strongdetect`):** 36 checks, **10 flagged**
-  — two libc proc flags (`hook.lspd_maps_libc`, `container.overlay_libc`) show
+- **Strong detector (`com.zelodroid.strongdetect`):** 36 checks, **11 flagged**
+  (7 high, 4 medium) — two libc proc flags (`hook.lspd_maps_libc`, `container.overlay_libc`) show
   the procfilter is still not applied inside this app even after `dac4abf`;
   two are the direct-syscall residual, one the child-process read, one the
-  `uname` mismatch, one keystore `Software`, one Widevine error, and the two
-  owner-accepted NFC/adb gaps.
+  `uname` mismatch, one keystore `Software`, one Widevine error, the visible
+  loopback proxy, and the two owner-accepted NFC/adb gaps.
 - **Location layer:** the profile's `location` block (`latitude`, `longitude`,
   `accuracy_m`, optional `altitude_m`, `country_code`) is written to the
   `com.zelodroid.mocklocation` files dir and published through the framework
   `gps`/`network` test providers. `marker:location` passes with
   `gps 34.052200,-118.243700`; the appops row is set at boot because a reboot
   resets it. Inside a scoped app the BuildHook answers
-  `Location.isFromMockProvider()` false (`marker:mock_flag`), the root boot
+  `Location.isFromMockProvider()` false (`marker:mock_flag`), the fix it receives
+  matches the profile coordinates (`marker:location_app`), the root boot
   watchdog restarts the provider within 45s of an `am force-stop`
   (`marker:watchdog`), and the foreground notification reads `Device services`
   with the old branded channel gone (`marker:notify`). A native reader of the
@@ -315,7 +323,8 @@ reported and the `fopen` hook covers both.
 
 ## Verification evidence
 
-- Latest green: `50331437421` (5af1991) - 75 checks, 72 passed, 0 hard, 3 optional; the scoped app reads `isFromMockProvider=false`, the boot watchdog restarts the location provider after a force-stop, and the notification reads `Device services` with no branded title.
+- Latest green: `50334317210` (072bc7d) - 78 checks, 75 passed, 0 hard, 3 optional; the scoped app reads the profile coordinates (`marker:location_app`), the ads probe reads the profile GAID (`marker:gaid`), `marker:hooks` also matches MEID, and `marker:number_country` proves the allocated number's calling code.
+- Previous green: `50331437421` (5af1991) - 75 checks, 72 passed, 0 hard, 3 optional; the scoped app reads `isFromMockProvider=false`, the boot watchdog restarts the location provider after a force-stop, and the notification reads `Device services` with no branded title.
 - Previous green: `50327441336` (b34e5c0) - 72 checks, 69 passed, 0 hard, 3 optional; a production image installs none of the measuring apps (`install.sh --no-instruments`), and the HMA template hides the detector, strong detector, ads probe and probe from every scoped target.
 - Previous green: `50322779297` (ec48733) - 71 checks, 68 passed, 0 hard, 3 optional; the validator now rejects mismatched proxy country, location, locale region, carrier MCC and timezone offset, and its step passes on both profiles.
 - Previous green: `50318170768` (881f107) - 71 checks, 68 passed, 0 hard, 3 optional; `marker:hooks` proves serial, IMEI, Android ID and an empty tool list inside the scoped app.
