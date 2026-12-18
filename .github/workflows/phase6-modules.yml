@@ -355,6 +355,13 @@ jobs:
           sleep 1
           curl -fsS http://127.0.0.1:8899/health
 
+      - name: Test the number rotation policy
+        run: |
+          set -euo pipefail
+          chmod +x infra/sms/*.sh
+          export SMS_BASE_URL=http://127.0.0.1:8899
+          infra/sms/test_rotate.sh "$STAGE_DIR/instance.json" | tee evidence/sms-rotate.txt
+
       - name: Fetch pinned modules
         run: |
           infra/modules/fetch.sh --android 14

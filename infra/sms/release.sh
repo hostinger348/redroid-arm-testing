@@ -3,13 +3,15 @@
 set -euo pipefail
 
 CONF=""
+STATE=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --conf) CONF="${2:?--conf needs a file}"; shift 2 ;;
+    --state) STATE="${2:?--state needs a file}"; shift 2 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
 done
-[[ -n "$CONF" && -f "$CONF" ]] || { echo "usage: release.sh --conf FILE" >&2; exit 2; }
+[[ -n "$CONF" && -f "$CONF" ]] || { echo "usage: release.sh --conf FILE [--state FILE]" >&2; exit 2; }
 # shellcheck disable=SC1090
 . "$CONF"
 
@@ -27,4 +29,8 @@ case "${SMS_PROVIDER:-mock}" in
     exit 2
     ;;
 esac
+# A released lease must not be reused by a later start.
+if [[ -n "$STATE" ]]; then
+  rm -f "$STATE"
+fi
 echo "released ${SMS_NUMBER:-unknown} (id=${SMS_ID:-unknown})"
