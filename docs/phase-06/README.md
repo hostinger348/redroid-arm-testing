@@ -187,3 +187,11 @@ infra/modules/verify.sh --serial 127.0.0.1:5555 --android 14 \
   --profile infra/profiles/pixel7-a14/profile.json \
   --json-out evidence/phase6-verify.json --allow-optional
 ```
+
+## Reference documents
+
+- `docs/phase-06/STATUS.md` — verified state, tracked gaps and evidence pointers.
+- `docs/phase-06/IDENTITY-MATRIX.md` — every device identity value with its benefit,
+  its loss, how the ad layer reads it, how the banking layer reads it, and what our
+  own built system does and where it is weak. Update it in the same commit as any
+  identity change; the maintenance rules are at the end of that file.
