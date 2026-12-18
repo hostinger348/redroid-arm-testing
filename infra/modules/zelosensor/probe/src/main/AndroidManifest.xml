@@ -5,6 +5,9 @@
          the listed ones from this app, which is what the verifier measures. -->
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
 
+    <!-- The egress check opens one HTTPS connection through the platform proxy. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
     <application
         android:allowBackup="false"
         android:label="ZeloSensor Probe"
