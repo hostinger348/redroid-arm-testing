@@ -79,5 +79,12 @@
     "language": "en",
     "region": "US",
     "timezone": "America/New_York"
+  },
+  "location": {
+    "latitude": 40.7128,
+    "longitude": -74.006,
+    "accuracy_m": 12,
+    "altitude_m": 10,
+    "country_code": "US"
   }
 }

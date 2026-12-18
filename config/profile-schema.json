@@ -181,6 +181,20 @@
         "region": { "type": "string", "pattern": "^[A-Z]{2}$" },
         "timezone": { "type": "string", "minLength": 1, "maxLength": 64 }
       }
+    },
+
+    "location": {
+      "description": "Coordinates the device reports through a mock location provider. Keep the timezone and country consistent with the point.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["latitude", "longitude", "accuracy_m"],
+      "properties": {
+        "latitude": { "type": "number", "minimum": -90, "maximum": 90 },
+        "longitude": { "type": "number", "minimum": -180, "maximum": 180 },
+        "accuracy_m": { "type": "number", "minimum": 0, "maximum": 1000 },
+        "altitude_m": { "type": "number", "minimum": -500, "maximum": 9000 },
+        "country_code": { "type": "string", "pattern": "^[A-Z]{2}$" }
+      }
     }
   },
   "$defs": {

@@ -80,5 +80,12 @@
     "language": "en",
     "region": "US",
     "timezone": "America/Los_Angeles"
+  },
+  "location": {
+    "latitude": 34.0522,
+    "longitude": -118.2437,
+    "accuracy_m": 8,
+    "altitude_m": 71,
+    "country_code": "US"
   }
 }

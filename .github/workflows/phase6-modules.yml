@@ -45,7 +45,7 @@ jobs:
           gradle-version: '8.9'
       - name: Build ZeloSensor module and probe
         working-directory: infra/modules/zelosensor
-        run: gradle :module:assembleDebug :probe:assembleDebug :buildhook:assembleDebug :detect:assembleDebug :strongdetect:assembleDebug :adsprobe:assembleDebug --no-daemon --stacktrace
+        run: gradle :module:assembleDebug :probe:assembleDebug :buildhook:assembleDebug :detect:assembleDebug :strongdetect:assembleDebug :adsprobe:assembleDebug :mocklocation:assembleDebug --no-daemon --stacktrace
 
       - name: Build the native hide library
         run: |
@@ -87,6 +87,7 @@ jobs:
             infra/modules/zelosensor/detect/build/outputs/apk/debug/*.apk
             infra/modules/zelosensor/strongdetect/build/outputs/apk/debug/*.apk
             infra/modules/zelosensor/adsprobe/build/outputs/apk/debug/*.apk
+            infra/modules/zelosensor/mocklocation/build/outputs/apk/debug/*.apk
             infra/modules/hide/build/*.so
             infra/modules/procfilter/zygisk/*.so
           retention-days: 14
@@ -331,15 +332,17 @@ jobs:
           DETECT_APK="$(find /tmp/zelosensor-apks -name 'detect-debug.apk' | head -n1)"
           STRONG_APK="$(find /tmp/zelosensor-apks -name 'strongdetect-debug.apk' | head -n1)"
           ADS_APK="$(find /tmp/zelosensor-apks -name 'adsprobe-debug.apk' | head -n1)"
+          MOCK_APK="$(find /tmp/zelosensor-apks -name 'mocklocation-debug.apk' | head -n1)"
           HIDE_LIB="$(find /tmp/zelosensor-apks -name 'libzelohide.so' | head -n1)"
           PROC_SO="$(find /tmp/zelosensor-apks -path '*procfilter*' -name 'arm64-v8a.so' | head -n1)"
-          [ -n "$MODULE_APK" ] && [ -n "$PROBE_APK" ] && [ -n "$BUILD_APK" ] && [ -n "$DETECT_APK" ] && [ -n "$STRONG_APK" ] && [ -n "$ADS_APK" ] && [ -n "$HIDE_LIB" ] && [ -n "$PROC_SO" ]
+          [ -n "$MODULE_APK" ] && [ -n "$PROBE_APK" ] && [ -n "$BUILD_APK" ] && [ -n "$DETECT_APK" ] && [ -n "$STRONG_APK" ] && [ -n "$ADS_APK" ] && [ -n "$MOCK_APK" ] && [ -n "$HIDE_LIB" ] && [ -n "$PROC_SO" ]
           cp "$MODULE_APK" infra/modules/cache/zelosensor-module.apk
           cp "$PROBE_APK" infra/modules/cache/zelosensor-probe.apk
           cp "$BUILD_APK" infra/modules/cache/buildhook-module.apk
           cp "$DETECT_APK" infra/modules/cache/detect-app.apk
           cp "$STRONG_APK" infra/modules/cache/strongdetect-app.apk
           cp "$ADS_APK" infra/modules/cache/adsprobe-app.apk
+          cp "$MOCK_APK" infra/modules/cache/mocklocation-app.apk
           cp "$HIDE_LIB" infra/modules/cache/libzelohide.so
           mkdir -p infra/modules/cache/procfilter
           cp "$PROC_SO" infra/modules/cache/procfilter/arm64-v8a.so

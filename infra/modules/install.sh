@@ -704,6 +704,32 @@ if [[ -n "$ADS_APK" ]]; then
   VECTOR_PAIRS+=("com.zelodroid.buildhook:com.zelodroid.adsprobe")
 fi
 
+# Mock location provider: an app whose appops row allows android:mock_location
+# may replace the gps/network providers. The coordinates come from the profile
+# and are seeded into the app's files dir; the service is started once so the
+# BOOT_COMPLETED receiver fires after the module-stack reboot.
+MOCK_APK="$(find "$CACHE" -maxdepth 1 -type f -name 'mocklocation-*.apk' | head -n1 || true)"
+if [[ -n "$MOCK_APK" ]]; then
+  log "install $(basename "$MOCK_APK")"
+  "${ADB[@]}" install -r -g "$MOCK_APK" >/dev/null
+  as_root "appops set com.zelodroid.mocklocation android:mock_location allow" >/dev/null 2>&1 || true
+  as_root "settings put secure mock_location 1" >/dev/null 2>&1 || true
+  if [[ -f "${PROFILE}/location.conf" ]]; then
+    loc_dir="/data/user/0/com.zelodroid.mocklocation/files"
+    as_root "mkdir -p ${loc_dir}" >/dev/null 2>&1 || true
+    "${ADB[@]}" push "${PROFILE}/location.conf" "${loc_dir}/location.conf" >/dev/null 2>&1 || true
+    loc_owner="$(as_root "stat -c '%u:%g' ${loc_dir}" 2>/dev/null | tr -d '\r' || true)"
+    if [[ -n "$loc_owner" ]]; then
+      as_root "chown ${loc_owner} ${loc_dir}/location.conf" >/dev/null 2>&1 || true
+    fi
+    as_root "chmod 600 ${loc_dir}/location.conf" >/dev/null 2>&1 || true
+    as_root "restorecon -RF ${loc_dir}" >/dev/null 2>&1 || true
+    as_root "am start-foreground-service -n com.zelodroid.mocklocation/.MockService" >/dev/null 2>&1 || true
+  else
+    log "warning: location.conf is missing; the mock provider has no coordinates"
+  fi
+fi
+
 VECTOR_ZIP="$(find "$CACHE" -maxdepth 1 -type f -name 'lsposed-*.zip' | head -n1 || true)"
 if [[ -n "$VECTOR_ZIP" ]]; then
   log "install Vector manager"

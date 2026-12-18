@@ -111,6 +111,11 @@ GAID="$(require '.advertising.gaid')"
 LANGUAGE="$(require '.locale.language')"
 REGION="$(require '.locale.region')"
 TIMEZONE="$(require '.locale.timezone')"
+LOCATION_LAT="$(get '.location.latitude')"
+LOCATION_LNG="$(get '.location.longitude')"
+LOCATION_ACC="$(get '.location.accuracy_m')"
+LOCATION_ALT="$(get '.location.altitude_m')"
+LOCATION_COUNTRY="$(get '.location.country_code')"
 SENSOR_SEED="$(require '.sensors.noise_seed')"
 
 flag() { if [[ "$1" == "true" ]]; then echo 1; else echo 0; fi; }
@@ -455,6 +460,18 @@ chmod 0755 "${MODULE_DIR}/service.sh"
 
 jq 'if .profile then .profile else . end | {android_version, sensors}' "$PROFILE" > "${STAGE}/sensors.json"
 jq 'if .profile then .profile else . end' "$PROFILE" > "${STAGE}/profile.json"
+
+# Layer 12: coordinates for the mock location provider. The app reads this file
+# from its own files dir, so the values never appear as a readable prop.
+if [[ -n "$LOCATION_LAT" && -n "$LOCATION_LNG" ]]; then
+  {
+    echo "lat=${LOCATION_LAT}"
+    echo "lng=${LOCATION_LNG}"
+    echo "accuracy=${LOCATION_ACC:-10}"
+    if [[ -n "$LOCATION_ALT" ]]; then echo "altitude=${LOCATION_ALT}"; fi
+    if [[ -n "$LOCATION_COUNTRY" ]]; then echo "country=${LOCATION_COUNTRY}"; fi
+  } > "${STAGE}/location.conf"
+fi
 
 keybox_args=()
 [[ -n "$KEYBOX" ]] && keybox_args+=(--keybox "$KEYBOX")
