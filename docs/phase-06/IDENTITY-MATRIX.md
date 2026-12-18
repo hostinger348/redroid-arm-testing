@@ -1,7 +1,7 @@
 # ZeloDroid Device Identity Matrix
 
 **Document type:** Reference — every device identity value, what it buys, what it costs when wrong, how the ad layer reads it, how the banking layer reads it, and what our own built system currently does.
-**Baseline:** Phase 6 run `50327441336`, commit `b34e5c0`, 72 checks / 69 passed / 0 hard failures / 3 optional failures.
+**Baseline:** Phase 6 run `50331437421`, commit `5af1991`, 75 checks / 72 passed / 0 hard failures / 3 optional failures.
 **Scope:** Golden image on Pixel 7 (panther), Android 14. Values quoted from `infra/profiles/pixel7-a14/profile.json`.
 **Language:** Simple Roman Urdu with technical terms kept in English. No colour codes, no abbreviated column labels.
 
@@ -216,8 +216,8 @@ A value is only useful when the whole layer is consistent. One wrong field is en
 
 | Cheez | Humara system | Kahan kamzor hai |
 |---|---|---|
-| Language, region, timezone | Boot par props set hote hain aur profile se match karte hain. | Timezone aur location ko aapas mein match karne wala rule validator mein nahi hai. |
-| Location | Naya mock location provider bana, aur marker:location pass hua (gps 34.052200,-118.243700). | Apps `isFromMockProvider()` se mock pakar sakti hain; GPS aur IP ka match abhi enforce nahi hota. |
+| Language, region, timezone | Boot par props set hote hain aur profile se match karte hain; validator timezone offset ko longitude se match karta hai. | Timezone aur location ko aapas mein match karne wala rule ab enforce hota hai (W-11). |
+| Location | Mock provider profile ke coordinates deta hai (marker:location). Scoped app mein `isFromMockProvider()` false aata hai (marker:mock_flag), boot watchdog force-stop ke baad 45s mein restart karta hai (marker:watchdog), aur notification neutral "Device services" hai (marker:notify). | Native code parcel ka mock bit parh sakta hai (Java hook ke bahar); exit IP abhi ek hi upstream se aata hai. |
 
 ---
 
@@ -232,7 +232,7 @@ These rules must always hold together:
 5. GAID, Android ID, serial, IMEI aur MAC — har phone par alag hon.
 6. Root, bootloader aur SELinux — ek doosre se match hon.
 
-**Our system:** the validator enforces the geography and carrier rules — proxy country = location country = locale region, carrier MCC against the region, the timezone offset against longitude, and the number prefix from the same country — and the 69-of-72 run passes every hard check.
+**Our system:** the validator enforces the geography and carrier rules — proxy country = location country = locale region, carrier MCC against the region, the timezone offset against longitude, and the number prefix from the same country — and the 72-of-75 run passes every hard check.
 **Weak point:** the IP half of rule 4 is still single-upstream: the exit IP comes from one fixed proxy endpoint, so it cannot rotate per instance until a real proxy pool exists.
 
 ---
@@ -270,7 +270,7 @@ Our status: not ready. Play Integrity cannot pass without the keybox and hardwar
 
 ## Overall readiness
 
-**For ads and normal apps:** ready. The ads probe is 18 of 18, and the 69-of-72 run is green.
+**For ads and normal apps:** ready. The ads probe is 18 of 18, and the 72-of-75 run is green.
 
 **For banking and anti-fraud apps:** not ready. Banks do not stop at the model name; they check Google's certificate and the key inside the chip. We do not have that key.
 
@@ -279,7 +279,8 @@ Our status: not ready. Play Integrity cannot pass without the keybox and hardwar
 - Built one golden image, installed eight modules, hid root, and hid the tool apps from scoped apps with Hide My Applist.
 - Kept the measuring apps (probe, detector, strong detector, ads probe) out of a production image with `install.sh --no-instruments`, and hid them from every scoped target in the lab image.
 - Set the build identity, SIM, carrier, GAID, sensors, battery, GPU strings, kernel string, the SELinux display layer, location and the phone number.
-- Passed a green 69-of-72 run, including the proxy and the auto-swapped number.
+- Answer `Location.isFromMockProvider()` false inside a scoped app, restart the location provider after a force-stop from a boot watchdog, and keep its notification neutral.
+- Passed a green 72-of-75 run, including the proxy and the auto-swapped number.
 
 ## Weakness register (file-grounded, 2026-12-18)
 
@@ -292,7 +293,7 @@ This register is the fix queue. Every row names the implementing file, what actu
 | W-03 | Proxy aadha bana hai | `infra/identity/inject.sh` lines 119-123, 541-545; `service.sh` proxy block | `PROXY_USER` aur `PROXY_PASS` apply nahi hote; `PROXY_TYPE` parha nahi jata, is liye socks5 bhi http ban jata hai; gateway `.1` guess hota hai | Credentials apply karo, type ke hisaab se branch karo, gateway route se lo | Closed by run 50304315789: `infra/proxy/zeloproxy` listens on `127.0.0.1:18080`, sends `PROXY_USER`/`PROXY_PASS` as `Proxy-Authorization` (or the SOCKS5 user/pass handshake), follows `PROXY_TYPE` for an http or socks5 upstream, keeps the route-then-subnet gateway resolution, and its boot self-test passed on the first attempt against a tinyproxy that requires BasicAuth |
 | W-04 | Proxy ka check traffic prove nahi karta | `infra/modules/verify.sh` marker:proxy; workflow tinyproxy step | Sirf setting match hoti hai; tinyproxy log khaali raha; native aur raw socket traffic bypass karta hai | Proxy ke through ek egress probe chalao aur asli pool endpoint do | Closed by run 50315403403: the probe app's own HTTPS request goes through the platform proxy (`proxy_selected=HTTP @ 127.0.0.1:18080`, `proxy_egress=ok code=404` on the test path) and the daemon log records `tunnel example.com:443`; `marker:egress` requires both. The real proxy-pool endpoint is still missing, so the exit IP does not rotate yet |
 | W-05 | Number aur SMS sirf provider tak hai | `infra/sms/allocate.sh`, `inbox.sh`, `release.sh`; workflow | Sirf mock provider test hua; `rotate daily/never` parha nahi jata; device stop par release nahi; SMS device inbox mein nahi aata; number sirf scoped apps ko dikhta hai | Asli provider connect, rotate implement, lifecycle release, aur scoped-app number channel | Open |
-| W-06 | Location ka mock flag khula hai | `mocklocation/MockService.java`; manifest label; `verify.sh` marker:location | `isFromMockProvider()` true deta hai; service force-stop par band ho jati hai; notification "ZeloDroid location" dikhti hai | App-level check, service watchdog, aur neutral notification | Open |
+| W-06 | Location ka mock flag khula hai | `mocklocation/MockService.java`; manifest label; `verify.sh` marker:location | `isFromMockProvider()` true deta hai; service force-stop par band ho jati hai; notification "ZeloDroid location" dikhti hai | App-level check, service watchdog, aur neutral notification | Closed by run 50331437421: the scoped BuildHook answers `Location.isFromMockProvider()` (and the hidden `isMock()`) false, so `marker:mock_flag` reads a normal fix; a root boot watchdog re-asserts the appops row and restarts the service within 45s of an `am force-stop` (`marker:watchdog`); the foreground notification is titled `Device services`, the branded channel is gone (`marker:notify`), and the app label and FGS subtype are neutral. The Java hook covers scoped apps; a native reader of the parcel's mock bit is outside it |
 | W-07 | BuildHook ki coverage adhoori hai | `BuildHook.java` | `Settings.Secure.ANDROID_ID`, `getSerial`, IMEI/MEID/IMSI aur package enumeration hook nahi | In methods ke hooks add karo aur enumeration filter karo | Closed by run 50318170768: the module answers `Build.getSerial`, `Settings.Secure android_id`, `getImei`/`getMeid`/`getDeviceId`/`getSubscriberId`, and filters `getInstalledPackages`, `getInstalledApplications` and the intent queries; the identity module publishes `persist.vendor.android_id` and a 15-digit `persist.vendor.radio.imsi`; `marker:hooks` matches serial/IMEI/Android ID to the instance profile and requires `tools_in_list=0` |
 | W-08 | Attestation aur hardware limits | `install.sh` keybox path; strongdetect flags | Keybox aur TEE nahi (Play Integrity STRONG fail), Widevine L1 nahi, SELinux sirf dikhawa, `uname` asli kernel, `/proc/meminfo` asli RAM | Keybox aur TEE sirf hardware se aate hain; baqi ke liye kernel aur meminfo hooks | Open |
 | W-09 | Lab ke instrument apps image mein hain | Workflow install steps; HMA config | `com.zelodroid.detect`, `strongdetect`, `adsprobe` aur `sensorprobe` package list mein dikhte hain | Production image se nikal do ya HMA ki hide list mein dalo | Closed by run 50327441336: a production image is built with `install.sh --no-instruments`, which installs and scopes none of the probe, detector, strong detector or ads probe; in the lab image the HMA `zelodroid-tools` template now also lists `com.zelodroid.detect`, `com.zelodroid.strongdetect`, `com.zelodroid.adsprobe` and `com.zelodroid.sensorprobe`. `hide:instruments` proves the probe cannot see the detector, strong detector or ads probe, and `hma:config` asserts all four are in the template. The probe itself is exempt from the in-process check because Android always lets a process see its own package; the template assertion covers its hiding from every other target, and `marker:hooks` stays at `tools_in_list=0` |
@@ -343,3 +344,4 @@ This file is the reference for every future identity change. Update it in the sa
 | 2026-12-18 | W-07 closed: the scoped module now answers serial, Android ID, IMEI/MEID/IMSI and filters package lists, with `marker:hooks` proving the profile match. | 50318170768 / 881f107 |
 | 2026-12-18 | W-11 closed: the validator rejects a profile whose proxy country, location, locale region, carrier MCC and timezone offset do not describe one place. | 50322779297 / ec48733 |
 | 2026-12-18 | W-09 closed: a production image installs none of the measuring apps (`--no-instruments`), and the lab image hides the detector, strong detector, ads probe and probe from every scoped target through the HMA template. | 50327441336 / b34e5c0 |
+| 2026-12-18 | W-06 closed: scoped apps read `isFromMockProvider()` false, a boot watchdog restarts the provider after a force-stop, and the foreground notification, app label and FGS subtype carry no vendor branding. | 50331437421 / 5af1991 |

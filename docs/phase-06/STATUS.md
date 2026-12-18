@@ -1,12 +1,13 @@
 # Phase 6 � completion status (2026-12-17)
 
-Snapshot: last green run `50327441336`, commit `b34e5c0`, verification
-`72 checks / 69 passed / 0 hard failures / 3 optional`. GPU renderer, six native
+Snapshot: last green run `50331437421`, commit `5af1991`, verification
+`75 checks / 72 passed / 0 hard failures / 3 optional`. GPU renderer, six native
 sensors, the SELinux status layer, **package hiding**, the **emulator/VM marker
 audit**, the **per-app build identity**, the **scoped identifier hooks**
 (serial, Android ID, IMEI/MEID/IMSI, package lists), the **profile geography
 rule**, the **camera/telephony surface**, the
-**kernel identity**, the **location layer** (profile-driven mock GPS provider),
+**kernel identity**, the **location layer** (profile-driven mock GPS provider
+with a hidden mock flag, a restart watchdog and a neutral notification),
 the **per-instance egress proxy with credentials**, the **app-level egress
 proof**, the **allocated phone number**, the
 **per-instance identity allocator**, the
@@ -38,8 +39,8 @@ without a HAL; owner-accepted as a documented gap on 2026-12-16).
 This is the handover snapshot. Everything below was measured on the ARM64
 runner; no number here is hand-written from memory.
 
-- **Golden image:** run `50327441336` (commit `b34e5c0`) is green with 72 checks,
-  69 passed, 0 hard failures and 3 optional.
+- **Golden image:** run `50331437421` (commit `5af1991`) is green with 75 checks,
+  72 passed, 0 hard failures and 3 optional.
 - **Phone number / SMS:** `telephony.sms` selects the automatic policy
   (`mode: auto`, `rotate: session`). `infra/sms/allocate.sh` derives the country
   from `network.proxy.country_code` then `location.country_code` (never a
@@ -95,8 +96,12 @@ runner; no number here is hand-written from memory.
   `com.zelodroid.mocklocation` files dir and published through the framework
   `gps`/`network` test providers. `marker:location` passes with
   `gps 34.052200,-118.243700`; the appops row is set at boot because a reboot
-  resets it. Apps can still see `Location.isFromMockProvider()` — the same
-  limit a Developer-Options mock app has.
+  resets it. Inside a scoped app the BuildHook answers
+  `Location.isFromMockProvider()` false (`marker:mock_flag`), the root boot
+  watchdog restarts the provider within 45s of an `am force-stop`
+  (`marker:watchdog`), and the foreground notification reads `Device services`
+  with the old branded channel gone (`marker:notify`). A native reader of the
+  parcel's mock bit is outside the Java hook.
 - **Native proc filter:** the detector's in-process `Os` path reports
   `os_mountinfo_overlay=false` and `os_maps_lspd=false`; a separate child
   process still sees the raw file (`child_*=true`).
@@ -310,7 +315,8 @@ reported and the `fopen` hook covers both.
 
 ## Verification evidence
 
-- Latest green: `50327441336` (b34e5c0) - 72 checks, 69 passed, 0 hard, 3 optional; a production image installs none of the measuring apps (`install.sh --no-instruments`), the HMA template hides the detector, strong detector, ads probe and probe from every scoped target, and `hide:instruments` / `hma:config` / `marker:hooks` all pass.
+- Latest green: `50331437421` (5af1991) - 75 checks, 72 passed, 0 hard, 3 optional; the scoped app reads `isFromMockProvider=false`, the boot watchdog restarts the location provider after a force-stop, and the notification reads `Device services` with no branded title.
+- Previous green: `50327441336` (b34e5c0) - 72 checks, 69 passed, 0 hard, 3 optional; a production image installs none of the measuring apps (`install.sh --no-instruments`), and the HMA template hides the detector, strong detector, ads probe and probe from every scoped target.
 - Previous green: `50322779297` (ec48733) - 71 checks, 68 passed, 0 hard, 3 optional; the validator now rejects mismatched proxy country, location, locale region, carrier MCC and timezone offset, and its step passes on both profiles.
 - Previous green: `50318170768` (881f107) - 71 checks, 68 passed, 0 hard, 3 optional; `marker:hooks` proves serial, IMEI, Android ID and an empty tool list inside the scoped app.
 - Previous green: `50315403403` (108901b) - 70 checks, 67 passed, 0 hard, 3 optional; app-level egress proof (`proxy_egress=ok code=404`, daemon `tunnel example.com:443`).
