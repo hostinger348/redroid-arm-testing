@@ -2,7 +2,7 @@
 # Phase 6 — install the pinned module stack inside a running Redroid container.
 #
 # Usage:
-#   install.sh --serial 127.0.0.1:5555 --android 14 [--profile DIR] [--cache DIR]
+#   install.sh --serial 127.0.0.1:5555 --android 14 [--profile DIR] [--cache DIR] [--no-instruments]
 #
 # The caller must already be running the Magisk-enabled Phase 6 image
 # (infra/images/redroid-patched). This script installs LiteGapps, the Zygisk
@@ -18,6 +18,10 @@ DO_REBOOT=1
 SKIP_GAPPS=0
 SKIP_IDENTITY=0
 SKIP_CHECKS="${SKIP_CHECKS:-0}"
+# Measuring instruments (the probe, detector, strong detector and ads probe) are
+# lab tooling, not part of a customer image. A production build passes
+# --no-instruments so none of them is installed or scoped.
+INSTALL_INSTRUMENTS="${INSTALL_INSTRUMENTS:-1}"
 CONTAINER=""
 
 usage() {
@@ -34,6 +38,7 @@ while [[ $# -gt 0 ]]; do
     --no-reboot) DO_REBOOT=0; shift ;;
     --skip-gapps) SKIP_GAPPS=1; shift ;;
     --skip-identity) SKIP_IDENTITY=1; shift ;;
+    --no-instruments) INSTALL_INSTRUMENTS=0; shift ;;
     -h|--help) usage; exit 0 ;;
     *) echo "unknown argument: $1" >&2; usage >&2; exit 2 ;;
   esac
@@ -47,6 +52,10 @@ ADB=(adb -s "$SERIAL")
 
 log() { printf '== %s\n' "$*"; }
 die() { printf 'error: %s\n' "$*" >&2; exit 1; }
+
+if [[ "$INSTALL_INSTRUMENTS" == "0" ]]; then
+  log "production image: probe, detector, strong detector and ads probe are left out"
+fi
 
 shell() { timeout 15 "${ADB[@]}" shell "$@"; }
 
@@ -654,20 +663,27 @@ if [[ -n "$PROFILE" && -f "${PROFILE}/hma-scope.txt" ]]; then
   apply_hma_policy "${PROFILE}/hma-config.json" "${PROFILE}/hma-scope.txt"
 fi
 
-# ZeloSensor is our in-house LSPosed sensor module and its probe app.
+# ZeloSensor is our in-house LSPosed sensor module and its probe app. The module
+# stays in a production image; the probe is a measuring instrument and does not.
 while IFS= read -r SENSOR; do
   [[ -n "$SENSOR" ]] || continue
+  if [[ "$INSTALL_INSTRUMENTS" == "0" && "$(basename "$SENSOR")" == *probe* ]]; then
+    log "production image: leaving out $(basename "$SENSOR")"
+    continue
+  fi
   log "install $(basename "$SENSOR")"
   "${ADB[@]}" install -r -g "$SENSOR" >/dev/null
 done < <(find "$CACHE" -maxdepth 1 -type f -name 'zelosensor-*.apk' | sort)
 if ! find "$CACHE" -maxdepth 1 -type f -name 'zelosensor-*.apk' | grep -q .; then
   log "zelosensor APKs not built yet; sensor layer will be reported as pending"
 else
-  VECTOR_PAIRS+=("com.zelodroid.zelosensor:com.zelodroid.sensorprobe")
-  # The probe writes its report here first; root can always read this path, while
-  # the app's own files dir has gone missing mid-run before.
-  as_root "mkdir -p /data/local/tmp/zelodroid-probe && chmod 0777 /data/local/tmp/zelodroid-probe" >/dev/null 2>&1 || true
-  as_root "mkdir -p /data/local/tmp/zelodroid-detect && chmod 0777 /data/local/tmp/zelodroid-detect" >/dev/null 2>&1 || true
+  if [[ "$INSTALL_INSTRUMENTS" == "1" ]]; then
+    VECTOR_PAIRS+=("com.zelodroid.zelosensor:com.zelodroid.sensorprobe")
+    # The probe writes its report here first; root can always read this path, while
+    # the app's own files dir has gone missing mid-run before.
+    as_root "mkdir -p /data/local/tmp/zelodroid-probe && chmod 0777 /data/local/tmp/zelodroid-probe" >/dev/null 2>&1 || true
+    as_root "mkdir -p /data/local/tmp/zelodroid-detect && chmod 0777 /data/local/tmp/zelodroid-detect" >/dev/null 2>&1 || true
+  fi
 fi
 
 # ZeloDroid BuildHook is injected only into the scoped probe. ro.hardware cannot
@@ -677,14 +693,16 @@ BUILDHOOK_APK="$(find "$CACHE" -maxdepth 1 -type f -name 'buildhook-*.apk' | hea
 if [[ -n "$BUILDHOOK_APK" ]]; then
   log "install $(basename "$BUILDHOOK_APK")"
   "${ADB[@]}" install -r -g "$BUILDHOOK_APK" >/dev/null
-  VECTOR_PAIRS+=("com.zelodroid.buildhook:com.zelodroid.sensorprobe")
+  if [[ "$INSTALL_INSTRUMENTS" == "1" ]]; then
+    VECTOR_PAIRS+=("com.zelodroid.buildhook:com.zelodroid.sensorprobe")
+  fi
 fi
 
 # The detector plays the role of an ad/anti-fraud SDK. It runs scoped like a
 # target app, so what it reports is what such an SDK would see in this profile.
 # Scope is added before the Vector seed, so the BuildHook applies on first boot.
 DETECT_APK="$(find "$CACHE" -maxdepth 1 -type f -name 'detect-*.apk' | head -n1 || true)"
-if [[ -n "$DETECT_APK" ]]; then
+if [[ "$INSTALL_INSTRUMENTS" == "1" && -n "$DETECT_APK" ]]; then
   log "install $(basename "$DETECT_APK")"
   # -i records the installer at install time; pm set-installer is a no-op on
   # Android 14, and getInstallSourceInfo reads this session's installer.
@@ -701,7 +719,7 @@ fi
 # The strong detector runs the same scoped contract with harder probes: JNI
 # libc/syscall reads, keystore attestation, Widevine, TracerPid and VPN.
 STRONG_APK="$(find "$CACHE" -maxdepth 1 -type f -name 'strongdetect-*.apk' | head -n1 || true)"
-if [[ -n "$STRONG_APK" ]]; then
+if [[ "$INSTALL_INSTRUMENTS" == "1" && -n "$STRONG_APK" ]]; then
   log "install $(basename "$STRONG_APK")"
   "${ADB[@]}" install -r -g -i com.android.vending "$STRONG_APK" >/dev/null
   VECTOR_PAIRS+=("com.zelodroid.buildhook:com.zelodroid.strongdetect")
@@ -710,7 +728,7 @@ fi
 # The ads probe plays the part of a third-party ad SDK (GAID, limit tracking,
 # Play services, installer, fingerprint) and is scoped the same way.
 ADS_APK="$(find "$CACHE" -maxdepth 1 -type f -name 'adsprobe-*.apk' | head -n1 || true)"
-if [[ -n "$ADS_APK" ]]; then
+if [[ "$INSTALL_INSTRUMENTS" == "1" && -n "$ADS_APK" ]]; then
   log "install $(basename "$ADS_APK")"
   "${ADB[@]}" install -r -g -i com.android.vending "$ADS_APK" >/dev/null
   VECTOR_PAIRS+=("com.zelodroid.buildhook:com.zelodroid.adsprobe")

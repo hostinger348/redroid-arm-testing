@@ -35,11 +35,19 @@ get() { jq -r "if .profile then .profile else . end | $1 // empty" "$PROFILE"; }
 # Detection targets: the GMS surface that apps use for device attestation and
 # for enumerating installed packages. These are hidden from each other's view.
 DEFAULT_TARGETS=(com.google.android.gms com.android.vending com.google.android.gsf)
+# Instruments are named like product apps (com.zelodroid.*), so an app that
+# enumerates packages sees them unless they are hidden too. A production image
+# does not install them at all (`install.sh --no-instruments`); the lab image
+# hides them from every scoped target here.
 DEFAULT_TOOLS=(
   com.topjohnwu.magisk
   org.lsposed.manager
   com.tsng.hidemyapplist
   com.zelodroid.zelosensor
+  com.zelodroid.sensorprobe
+  com.zelodroid.detect
+  com.zelodroid.strongdetect
+  com.zelodroid.adsprobe
 )
 
 read_list() {

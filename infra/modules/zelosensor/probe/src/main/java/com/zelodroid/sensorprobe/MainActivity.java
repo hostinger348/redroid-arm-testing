@@ -55,6 +55,10 @@ public final class MainActivity extends Activity implements SensorEventListener 
             "org.lsposed.manager",
             "com.tsng.hidemyapplist",
             "com.zelodroid.zelosensor",
+            "com.zelodroid.sensorprobe",
+            "com.zelodroid.detect",
+            "com.zelodroid.strongdetect",
+            "com.zelodroid.adsprobe",
     };
 
     /** Tool packages the scoped package manager must not list. */
@@ -62,6 +66,11 @@ public final class MainActivity extends Activity implements SensorEventListener 
             "com.topjohnwu.magisk",
             "org.lsposed.manager",
             "com.tsng.hidemyapplist",
+            "com.zelodroid.zelosensor",
+            "com.zelodroid.sensorprobe",
+            "com.zelodroid.detect",
+            "com.zelodroid.strongdetect",
+            "com.zelodroid.adsprobe",
     };
 
     private static final String[] SU_PATHS = {

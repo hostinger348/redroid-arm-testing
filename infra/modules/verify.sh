@@ -413,6 +413,21 @@ if [[ -n "$POLICY_DIR" && -f "${POLICY_DIR}/policy-probe.txt" ]]; then
         record "hide:${label}" false "hidden" "visible=${visible} (${target})"
       fi
     done
+    # W-09: the lab instruments carry the product namespace, so a target app
+    # that lists packages sees them unless HMA hides them as well. A production
+    # image leaves them out entirely (install.sh --no-instruments).
+    instruments_visible=""
+    for instrument in com.zelodroid.sensorprobe com.zelodroid.detect com.zelodroid.strongdetect com.zelodroid.adsprobe; do
+      visible="$(printf '%s' "$report" | jq -r --arg p "$instrument" \
+        'if (.data.packages | type) == "object" and (.data.packages | has($p)) then (.data.packages[$p] | tostring) else "unknown" end' \
+        2>/dev/null || echo unknown)"
+      [[ "$visible" == "false" ]] || instruments_visible+="${instrument}=${visible} "
+    done
+    if [[ -z "$instruments_visible" ]]; then
+      record "hide:instruments" true "instruments hidden" "probe cannot see probe, detector, strong detector or ads probe"
+    else
+      record "hide:instruments" false "instruments hidden" "visible: ${instruments_visible}" 0 "the measuring apps show up in the package list a target app sees"
+    fi
     su_state="$(printf '%s' "$report" | jq -r \
       'if (.data.root | type) == "object" and (.data.root | has("su")) then (.data.root.su | tostring) else "unknown" end' \
       2>/dev/null || echo unknown)"
