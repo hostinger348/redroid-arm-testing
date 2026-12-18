@@ -516,10 +516,11 @@ if [[ -n "$POLICY_DIR" && -f "${POLICY_DIR}/policy-probe.txt" ]]; then
         want_lat="$(printf '%.6f' "$loc_lat" 2>/dev/null || echo "$loc_lat")"
         want_lng="$(printf '%.6f' "$loc_lng" 2>/dev/null || echo "$loc_lng")"
         loc_dump="$(shell dumpsys location 2>/dev/null || true)"
+        loc_pid="$(shell pidof com.zelodroid.mocklocation 2>/dev/null || true)"
         if printf '%s' "$loc_dump" | grep -q "${want_lat},${want_lng}"; then
           record "marker:location" true "gps ${want_lat},${want_lng}" "mock provider delivered the profile coordinates"
         else
-          record "marker:location" false "gps ${want_lat},${want_lng}" "no profile coordinates in dumpsys location" 1 "com.zelodroid.mocklocation did not publish a test provider"
+          record "marker:location" false "gps ${want_lat},${want_lng}" "no profile coordinates in dumpsys location; pid=${loc_pid:-none}" 1 "com.zelodroid.mocklocation did not publish a test provider"
         fi
       fi
 

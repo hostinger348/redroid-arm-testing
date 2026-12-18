@@ -358,6 +358,17 @@ cat > "${MODULE_DIR}/service.sh" <<EOF
   # when it is 0 ("adb: device offline"), which breaks the CI harness. The
   # debug.adb tell stays a documented harness constraint instead.
 
+  # Mock location provider: start it from root. A freshly installed app sits in
+  # the stopped state, so BOOT_COMPLETED may never reach its receiver.
+  if [ -d /data/user/0/com.zelodroid.mocklocation ]; then
+    {
+      echo "== \$(date -u +%FT%TZ)"
+      am start-foreground-service -n com.zelodroid.mocklocation/.MockService 2>&1 \
+        || am startservice -n com.zelodroid.mocklocation/.MockService 2>&1 \
+        || true
+    } >> /data/adb/zelodroid/mocklocation.log 2>&1
+  fi
+
   # The image ships NfcNci but never starts it, so INfcAdapter is missing and
   # NfcAdapter stays null. Poke the app's boot receiver with the stopped-package
   # flag (the app has never been launched, so a plain broadcast is dropped);
