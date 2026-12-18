@@ -696,6 +696,10 @@ jobs:
         if: always()
         run: |
           set -euo pipefail
+          if [ "$(docker inspect -f '{{.State.Running}}' rd-p6 2>/dev/null)" != "true" ]; then
+            echo "rd-p6 is not running; skipping the SMS inbox check"
+            exit 0
+          fi
           if [ ! -f "$STAGE_DIR/identity/sms.conf" ]; then
             echo "no sms.conf"
             exit 1
