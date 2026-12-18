@@ -113,6 +113,33 @@ func TestLoadsYAMLAndProfileWrapper(t *testing.T) {
 	}
 }
 
+func TestRejectsProxyCountryMismatch(t *testing.T) {
+	document := loadTestProfile(t)
+	document["network"].(map[string]any)["proxy"].(map[string]any)["country_code"] = "GB"
+	failures := validateTestProfile(t, document)
+	if !hasField(failures, "network.proxy.country_code") {
+		t.Fatalf("expected proxy country failure, got %s", failures.Error())
+	}
+}
+
+func TestRejectsTimezoneLongitudeMismatch(t *testing.T) {
+	document := loadTestProfile(t)
+	document["locale"].(map[string]any)["timezone"] = "Asia/Karachi"
+	failures := validateTestProfile(t, document)
+	if !hasField(failures, "locale.timezone") {
+		t.Fatalf("expected timezone failure, got %s", failures.Error())
+	}
+}
+
+func TestRejectsCarrierCountryMismatch(t *testing.T) {
+	document := loadTestProfile(t)
+	document["locale"].(map[string]any)["region"] = "GB"
+	failures := validateTestProfile(t, document)
+	if !hasField(failures, "telephony.carrier_mcc") {
+		t.Fatalf("expected carrier MCC failure, got %s", failures.Error())
+	}
+}
+
 func hasField(failures IdentityErrors, field string) bool {
 	for _, failure := range failures {
 		if strings.EqualFold(failure.Field, field) {

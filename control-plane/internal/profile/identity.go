@@ -9,10 +9,24 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
 	"go.yaml.in/yaml/v3"
 )
+
+// mccCountry maps the MCCs used by the current profiles; an unknown MCC is
+// skipped rather than guessed, so MVNO and territory codes never fail open.
+var mccCountry = map[string]string{
+	"234": "GB", "235": "GB",
+	"262": "DE",
+	"302": "CA",
+	"310": "US", "311": "US", "312": "US", "313": "US", "314": "US", "315": "US", "316": "US",
+	"404": "IN", "405": "IN", "406": "IN",
+	"410": "PK",
+	"440": "JP", "441": "JP",
+	"505": "AU",
+}
 
 // identitySchemaID is the in-repo identity schema. The file is the contract from
 // ZeloDroid_Fleet_Engineering_Addendum.md Part 4.2; cross-field rules that JSON
@@ -270,6 +284,48 @@ func validateIdentityRules(document map[string]any) IdentityErrors {
 	}
 	if timezone := stringAt(locale, "timezone"); timezone != "" && !strings.Contains(timezone, "/") {
 		add("locale.timezone", "must be an IANA timezone such as America/Los_Angeles")
+	}
+
+	// Cross-field geography: the profile must describe one place. The proxy
+	// country, the reported location, the locale region and the carrier MCC are
+	// what an SDK compares against the egress IP, so a mismatch here is the
+	// cheapest way to get flagged even when every other layer is correct.
+	location := objectAt(document, "location")
+	proxy := objectAt(network, "proxy")
+	region := stringAt(locale, "region")
+	locationCountry := stringAt(location, "country_code")
+	proxyCountry := stringAt(proxy, "country_code")
+	if locationCountry != "" && region != "" && locationCountry != region {
+		add("location.country_code", "must match locale.region")
+	}
+	if proxyCountry != "" && region != "" && proxyCountry != region {
+		add("network.proxy.country_code", "must match locale.region")
+	}
+	if proxyCountry != "" && locationCountry != "" && proxyCountry != locationCountry {
+		add("network.proxy.country_code", "must match location.country_code")
+	}
+	if mcc := stringAt(telephony, "carrier_mcc"); mcc != "" {
+		if country, known := mccCountry[mcc]; known && region != "" && country != region {
+			add("telephony.carrier_mcc", "carrier MCC belongs to "+country+", not "+region)
+		}
+	}
+	timezone := stringAt(locale, "timezone")
+	if timezone != "" {
+		zone, err := time.LoadLocation(timezone)
+		if err != nil {
+			add("locale.timezone", "is not a loadable IANA timezone")
+		} else {
+			longitude := floatAt(location, "longitude")
+			if longitude != 0 {
+				_, offset := time.Now().In(zone).Zone()
+				actual := float64(offset) / 3600
+				expected := longitude / 15
+				if math.Abs(actual-expected) > 4 {
+					add("locale.timezone", fmt.Sprintf(
+						"offset %.1fh is inconsistent with longitude %.2f", actual, longitude))
+				}
+			}
+		}
 	}
 
 	return failures
