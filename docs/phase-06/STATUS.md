@@ -1,11 +1,12 @@
 # Phase 6 � completion status (2026-12-17)
 
-Snapshot: last green run `50254596067`, commit `79db05b`, verification
-`68 checks / 65 passed / 0 hard failures / 3 optional`. GPU renderer, six native
+Snapshot: last green run `50291532621`, commit `351b4d4`, verification
+`69 checks / 66 passed / 0 hard failures / 3 optional`. GPU renderer, six native
 sensors, the SELinux status layer, **package hiding**, the **emulator/VM marker
 audit**, the **per-app build identity**, the **camera/telephony surface**, the
 **kernel identity**, the **location layer** (profile-driven mock GPS provider),
 the **per-instance egress proxy**, the **allocated phone number**, the
+**vendor-name-free property space**, the
 **anti-fraud detector view** and the
 **native proc filter** are verified: the
 in-process probe can no longer see `com.topjohnwu.magisk`, `org.lsposed.manager`
@@ -28,13 +29,13 @@ without a HAL; owner-accepted as a documented gap on 2026-12-16).
 This is the handover snapshot. Everything below was measured on the ARM64
 runner; no number here is hand-written from memory.
 
-- **Golden image:** run `50254596067` (commit `79db05b`) is green with 68 checks,
-  65 passed, 0 hard failures and 3 optional.
+- **Golden image:** run `50291532621` (commit `351b4d4`) is green with 69 checks,
+  66 passed, 0 hard failures and 3 optional.
 - **Phone number / SMS:** `telephony.sms` selects the automatic policy
   (`mode: auto`, `rotate: session`). `infra/sms/allocate.sh` derives the country
   from `network.proxy.country_code` then `location.country_code` (never a
   manual choice), leases a number, and writes `sms.conf`; the boot service sets
-  `persist.zelodroid.line1` and the scoped BuildHook answers
+  `persist.vendor.radio.msisdn` and the scoped BuildHook answers
   `TelephonyManager.getLine1Number()`. Run 50254596067 allocated two US numbers,
   proved they differ (auto-swap), released the first, and `marker:number` passed
   with the second; `infra/sms/inbox.sh` returned the six-digit code and
@@ -282,9 +283,9 @@ reported and the `fopen` hook covers both.
 
 ## Verification evidence
 
-- Latest green: `50254596067` (79db05b) - 68 checks, 65 passed, 0 hard, 3 optional; number `+12069610339` (auto-swapped from `+12063795437`), SMS code `764349`, proxy and location pass; detector 2/27 flagged, ads probe 0/18, strong 10/36.
+- Latest green: `50291532621` (351b4d4) - 69 checks, 66 passed, 0 hard, 3 optional; vendor-name props removed (`ro.build.host/user`, `persist.vendor.*`), old prefixes masked, vendor-name check pass; number `+12064831899`; proxy and location pass.
+- Previous green: `50254596067` (79db05b) - 68 checks, 65 passed, 0 hard, 3 optional; number `+12069610339` (auto-swapped from `+12063795437`), SMS code `764349`, proxy and location pass; detector 2/27 flagged, ads probe 0/18, strong 10/36.
 - Previous green: `50249655339` (9ae828e) - 67 checks, 64 passed, 0 hard, 3 optional; proxy `172.17.0.1:8888` and location mock provider pass.
-- Previous green: `50246909562` (54e497f) - 66 checks, 63 passed, 0 hard, 3 optional; location mock provider pass; detector 2/27 flagged, ads probe 0/18, strong 10/36.
 - Live screen/touch: Phase 5 run `50043120574` (830a9c1) - Start booted Redroid, frame returned, POWER changed the screen, Stop removed the container.
 - Earlier greens: `50043120544` (830a9c1), `50042328900` (a5ef9c9), `50032873938` (23b2def, ads 18/0), `50011400377` (44d9391), `50000382137` (7c4aa7f, native-view measured true), `49995887693` (b474fca, detector 2/27), `49993714876` (2937c0b, detector 2/27), `49992316972` (948fdff, detector 3/27), `49990733231` (842836c, detector 4/27), `49985161705` (1074dac), `49982317076` (2be0ddc), `49876680727` (6a2a030, detector 4/27), `49872695569` (c464875, detector 5/27), `49866538584` (62af5f5), `49864678664` (b09221b), `49847786999` (7eb53f6), `49817247990` (8edaf4e), `49803393369` (9330bd0), `49799303184` (f3d2df2), `49796881792` (fbcb6cf), `49793939486` (bedf9b8), `49537006651` (49b9aae), `49519723016` (a2256fe), `49500281517` (5ee9fba),
   `49498660501` (ac661bd), `49495451925` (36fb7f9),

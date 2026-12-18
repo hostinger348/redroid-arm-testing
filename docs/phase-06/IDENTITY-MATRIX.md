@@ -1,7 +1,7 @@
 # ZeloDroid Device Identity Matrix
 
 **Document type:** Reference — every device identity value, what it buys, what it costs when wrong, how the ad layer reads it, how the banking layer reads it, and what our own built system currently does.
-**Baseline:** Phase 6 run `50254596067`, commit `79db05b`, 68 checks / 65 passed / 0 hard failures / 3 optional failures.
+**Baseline:** Phase 6 run `50291532621`, commit `351b4d4`, 69 checks / 66 passed / 0 hard failures / 3 optional failures.
 **Scope:** Golden image on Pixel 7 (panther), Android 14. Values quoted from `infra/profiles/pixel7-a14/profile.json`.
 **Language:** Simple Roman Urdu with technical terms kept in English. No colour codes, no abbreviated column labels.
 
@@ -286,7 +286,7 @@ This register is the fix queue. Every row names the implementing file, what actu
 
 | ID | Weakness | File evidence | What breaks | Fix route | Status |
 |---|---|---|---|---|---|
-| W-01 | System apna naam properties mein likhta hai | `infra/identity/inject.sh` lines 219-220, 252, 402-404; `BuildHook.java` 105-126 | Koi bhi app `ro.zelodroid.build.host=abfarm-release`, `persist.zelodroid.sensors` aur `persist.zelodroid.line1` parh sakti hai; hook sirf `ro.hardware` chhupata hai | Props ko neutral names ya file config par le jao, aur in keys ko property hook mein mask karo | Open |
+| W-01 | System apna naam properties mein likhta hai | `infra/identity/inject.sh` lines 219-220, 252, 402-404; `BuildHook.java` 105-126 | Koi bhi app `ro.zelodroid.build.host=abfarm-release`, `persist.zelodroid.sensors` aur `persist.zelodroid.line1` parh sakti hai; hook sirf `ro.hardware` chhupata hai | Props ko neutral names ya file config par le jao, aur in keys ko property hook mein mask karo | Closed by run 50291532621: props renamed to `ro.build.host`, `ro.build.user`, `persist.vendor.sensors.calibration` and `persist.vendor.radio.msisdn`, the property hook masks the old prefixes, and the vendor-name check passed (recorded as marker:props, renamed marker:vendor_props) |
 | W-02 | Identity static hai, per-instance nahi | `infra/profiles/pixel7-a14/profile.json`; `control-plane/internal/profile` validator | Ek profile se do instance bane to GAID, serial, IMEI, Android ID aur MACs same honge | Allocator jo har instance ko unique ID de; validator duplicate reject kare | Open |
 | W-03 | Proxy aadha bana hai | `infra/identity/inject.sh` lines 119-123, 541-545; `service.sh` proxy block | `PROXY_USER` aur `PROXY_PASS` apply nahi hote; `PROXY_TYPE` parha nahi jata, is liye socks5 bhi http ban jata hai; gateway `.1` guess hota hai | Credentials apply karo, type ke hisaab se branch karo, gateway route se lo | Open |
 | W-04 | Proxy ka check traffic prove nahi karta | `infra/modules/verify.sh` marker:proxy; workflow tinyproxy step | Sirf setting match hoti hai; tinyproxy log khaali raha; native aur raw socket traffic bypass karta hai | Proxy ke through ek egress probe chalao aur asli pool endpoint do | Open |
@@ -335,3 +335,4 @@ This file is the reference for every future identity change. Update it in the sa
 |---|---|---|
 | 2026-12-18 | Document created with all eight identity layers, the per-layer system status, the consistency rules, the two checking layers and the open weaknesses. | 50254596067 / 79db05b |
 | 2026-12-18 | Added the twelve-item file-grounded weakness register (W-01 to W-12) with file evidence and fix routes, plus the accepted-limits list. | Audit only, no run |
+| 2026-12-18 | W-01 closed: the vendor name was removed from the property space, old prefixes are masked in the property hook, and a vendor-name check was added. | 50291532621 / 351b4d4 |
