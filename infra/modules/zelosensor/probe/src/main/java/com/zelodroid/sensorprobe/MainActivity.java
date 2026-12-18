@@ -61,13 +61,14 @@ public final class MainActivity extends Activity implements SensorEventListener 
             "com.zelodroid.adsprobe",
     };
 
-    /** Tool packages the scoped package manager must not list. */
+    /** Tool packages the scoped package manager must not list. The probe never
+     *  counts its own package: Android always lets a process see itself, so a
+     *  self entry would say nothing about the hiding policy. */
     private static final String[] TOOL_PACKAGES = {
             "com.topjohnwu.magisk",
             "org.lsposed.manager",
             "com.tsng.hidemyapplist",
             "com.zelodroid.zelosensor",
-            "com.zelodroid.sensorprobe",
             "com.zelodroid.detect",
             "com.zelodroid.strongdetect",
             "com.zelodroid.adsprobe",

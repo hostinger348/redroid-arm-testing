@@ -283,7 +283,19 @@ fi
 
 if shell "[ -f /data/user/0/com.tsng.hidemyapplist/files/config.json ] && echo yes" | grep -q yes; then
   if shell "grep -q zelodroid-tools /data/user/0/com.tsng.hidemyapplist/files/config.json && echo yes" | grep -q yes; then
-    record "hma:config" true "zelodroid-tools template" "present"
+    # The template is what HMA applies to every scoped target. Because an app
+    # always sees its own package, the probe's self entry cannot be measured,
+    # so its hiding from other targets is asserted on the template instead.
+    missing_instruments=""
+    for instrument in com.zelodroid.sensorprobe com.zelodroid.detect com.zelodroid.strongdetect com.zelodroid.adsprobe; do
+      shell "grep -q ${instrument} /data/user/0/com.tsng.hidemyapplist/files/config.json && echo yes" | grep -q yes \
+        || missing_instruments+="${instrument} "
+    done
+    if [[ -z "$missing_instruments" ]]; then
+      record "hma:config" true "zelodroid-tools template with the instruments" "present"
+    else
+      record "hma:config" false "zelodroid-tools template with the instruments" "template is missing: ${missing_instruments}"
+    fi
   else
     record "hma:config" false "zelodroid-tools template" "config present without the template"
   fi
@@ -415,18 +427,27 @@ if [[ -n "$POLICY_DIR" && -f "${POLICY_DIR}/policy-probe.txt" ]]; then
     done
     # W-09: the lab instruments carry the product namespace, so a target app
     # that lists packages sees them unless HMA hides them as well. A production
-    # image leaves them out entirely (install.sh --no-instruments).
+    # image leaves them out entirely (install.sh --no-instruments). The probe
+    # itself is exempt: Android always lets a process see its own package, so
+    # only the three other instruments are required to be absent here; the
+    # probe's own package is covered by the hma:config template assertion.
     instruments_visible=""
+    instrument_self=""
     for instrument in com.zelodroid.sensorprobe com.zelodroid.detect com.zelodroid.strongdetect com.zelodroid.adsprobe; do
       visible="$(printf '%s' "$report" | jq -r --arg p "$instrument" \
         'if (.data.packages | type) == "object" and (.data.packages | has($p)) then (.data.packages[$p] | tostring) else "unknown" end' \
         2>/dev/null || echo unknown)"
-      [[ "$visible" == "false" ]] || instruments_visible+="${instrument}=${visible} "
+      if [[ "$instrument" == "com.zelodroid.sensorprobe" ]]; then
+        # true = the probe sees itself (normal Android self-visibility).
+        [[ "$visible" == "true" || "$visible" == "false" ]] || instrument_self+="${instrument}=${visible} "
+      elif [[ "$visible" != "false" ]]; then
+        instruments_visible+="${instrument}=${visible} "
+      fi
     done
-    if [[ -z "$instruments_visible" ]]; then
-      record "hide:instruments" true "instruments hidden" "probe cannot see probe, detector, strong detector or ads probe"
+    if [[ -z "$instruments_visible" && -z "$instrument_self" ]]; then
+      record "hide:instruments" true "instruments hidden" "probe cannot see detector, strong detector or ads probe (self-visibility exempt)"
     else
-      record "hide:instruments" false "instruments hidden" "visible: ${instruments_visible}" 0 "the measuring apps show up in the package list a target app sees"
+      record "hide:instruments" false "instruments hidden" "visible: ${instruments_visible}${instrument_self}" 0 "the measuring apps show up in the package list a target app sees"
     fi
     su_state="$(printf '%s' "$report" | jq -r \
       'if (.data.root | type) == "object" and (.data.root | has("su")) then (.data.root.su | tostring) else "unknown" end' \
