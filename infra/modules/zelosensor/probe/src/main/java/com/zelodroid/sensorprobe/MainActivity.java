@@ -57,6 +57,13 @@ public final class MainActivity extends Activity implements SensorEventListener 
             "com.zelodroid.zelosensor",
     };
 
+    /** Tool packages the scoped package manager must not list. */
+    private static final String[] TOOL_PACKAGES = {
+            "com.topjohnwu.magisk",
+            "org.lsposed.manager",
+            "com.tsng.hidemyapplist",
+    };
+
     private static final String[] SU_PATHS = {
             "/system/bin/su",
             "/system/xbin/su",
@@ -382,6 +389,40 @@ public final class MainActivity extends Activity implements SensorEventListener 
             features.put("proxy_egress", "ok code=" + code);
         } catch (Throwable error) {
             safePut(features, "proxy_egress", "fail " + error.getClass().getSimpleName());
+        }
+        try {
+            features.put("serial_hook", nullToEmpty(android.os.Build.getSerial()));
+        } catch (Throwable error) {
+            safePut(features, "serial_hook", "error");
+        }
+        try {
+            TelephonyManager telephony = (TelephonyManager) getSystemService(TELEPHONY_SERVICE);
+            if (telephony != null) {
+                features.put("imei_hook", nullToEmpty(telephony.getImei()));
+                features.put("meid_hook", nullToEmpty(telephony.getMeid()));
+                features.put("imsi_hook", nullToEmpty(telephony.getSubscriberId()));
+            }
+        } catch (Throwable error) {
+            safePut(features, "imei_hook", "error");
+        }
+        try {
+            features.put("android_id_hook", nullToEmpty(android.provider.Settings.Secure.getString(
+                    getContentResolver(), android.provider.Settings.Secure.ANDROID_ID)));
+        } catch (Throwable error) {
+            safePut(features, "android_id_hook", "error");
+        }
+        try {
+            int toolCount = 0;
+            for (android.content.pm.PackageInfo info : getPackageManager().getInstalledPackages(0)) {
+                for (String tool : TOOL_PACKAGES) {
+                    if (tool.equals(info.packageName)) {
+                        toolCount++;
+                    }
+                }
+            }
+            features.put("tools_in_list", toolCount);
+        } catch (Throwable error) {
+            safePut(features, "tools_in_list", -1);
         }
         return features;
     }

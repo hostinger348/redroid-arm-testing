@@ -1,7 +1,10 @@
 package com.zelodroid.buildhook;
 
 import android.content.Context;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
 import android.os.Build;
 import android.system.Os;
 import android.system.OsConstants;
@@ -13,8 +16,10 @@ import java.io.FileDescriptor;
 import java.io.FileOutputStream;
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 
@@ -87,6 +92,7 @@ public final class BuildHook implements IXposedHookLoadPackage {
         hookFeatures(lpparam);
         hookCamera(lpparam);
         hookTelephony(lpparam);
+        hookIdentityMethods(lpparam);
         hookPackageVisibility(lpparam);
         hookFileReads(lpparam);
         Log.i(TAG, "build fields replaced pkg=" + lpparam.packageName
@@ -259,6 +265,67 @@ public final class BuildHook implements IXposedHookLoadPackage {
     }
 
     /**
+     * Identifiers the framework derives from the missing modem or from Settings.
+     * The identity module publishes the same values as properties, so the scoped
+     * app reads one profile even where the real getter would throw or return null.
+     */
+    private void hookIdentityMethods(LoadPackageParam lpparam) {
+        String serial = prop("ro.serialno");
+        String androidId = prop("persist.vendor.android_id");
+        String imei = prop("ro.telephony.imei");
+        String meid = prop("ro.telephony.meid");
+        String imsi = prop("persist.vendor.radio.imsi");
+        try {
+            Class<?> build = XposedHelpers.findClass("android.os.Build", lpparam.classLoader);
+            XposedBridge.hookAllMethods(build, "getSerial", new XC_MethodHook() {
+                @Override
+                protected void beforeHookedMethod(MethodHookParam param) {
+                    if (!serial.isEmpty()) {
+                        param.setResult(serial);
+                    }
+                }
+            });
+        } catch (Throwable error) {
+            Log.e(TAG, "serial hook failed", error);
+        }
+        try {
+            Class<?> secure = XposedHelpers.findClass(
+                    "android.provider.Settings$Secure", lpparam.classLoader);
+            XposedBridge.hookAllMethods(secure, "getString", new XC_MethodHook() {
+                @Override
+                protected void beforeHookedMethod(MethodHookParam param) {
+                    if (androidId.isEmpty() || param.args.length < 2) {
+                        return;
+                    }
+                    if ("android_id".equals(param.args[1])) {
+                        param.setResult(androidId);
+                    }
+                }
+            });
+        } catch (Throwable error) {
+            Log.e(TAG, "android id hook failed", error);
+        }
+        try {
+            Class<?> telephony = XposedHelpers.findClass(
+                    "android.telephony.TelephonyManager", lpparam.classLoader);
+            setStringIfPresent(telephony, "getImei", imei);
+            setStringIfPresent(telephony, "getDeviceId", imei);
+            setStringIfPresent(telephony, "getMeid", meid);
+            setStringIfPresent(telephony, "getSubscriberId", imsi);
+            Log.i(TAG, "identity hooked serial=" + serial + " imei=" + imei + " imsi=" + imsi);
+        } catch (Throwable error) {
+            Log.e(TAG, "telephony identity hook failed", error);
+        }
+    }
+
+    private void setStringIfPresent(Class<?> target, String method, String value) {
+        if (value == null || value.isEmpty()) {
+            return;
+        }
+        setString(target, method, value);
+    }
+
+    /**
      * HMA hides the tools from list queries, but a by-name getPackageInfo still
      * finds them. A real SDK uses the by-name call, so the scoped process sees
      * the same NameNotFoundException the package manager would throw.
@@ -279,10 +346,53 @@ public final class BuildHook implements IXposedHookLoadPackage {
             };
             XposedBridge.hookAllMethods(manager, "getPackageInfo", hook);
             XposedBridge.hookAllMethods(manager, "getApplicationInfo", hook);
+            XC_MethodHook listHook = new XC_MethodHook() {
+                @Override
+                protected void afterHookedMethod(MethodHookParam param) {
+                    Object result = param.getResult();
+                    if (!(result instanceof List)) {
+                        return;
+                    }
+                    List<Object> filtered = new ArrayList<>();
+                    for (Object item : (List<?>) result) {
+                        String pkg = packageNameOf(item);
+                        if (pkg == null || !HIDDEN_PACKAGES.contains(pkg)) {
+                            filtered.add(item);
+                        }
+                    }
+                    param.setResult(filtered);
+                }
+            };
+            XposedBridge.hookAllMethods(manager, "getInstalledPackages", listHook);
+            XposedBridge.hookAllMethods(manager, "getInstalledApplications", listHook);
+            XposedBridge.hookAllMethods(manager, "queryIntentActivities", listHook);
+            XposedBridge.hookAllMethods(manager, "queryIntentServices", listHook);
             Log.i(TAG, "package visibility hooked");
         } catch (Throwable error) {
             Log.e(TAG, "package visibility hook failed", error);
         }
+    }
+
+    private static String packageNameOf(Object item) {
+        if (item instanceof PackageInfo) {
+            return ((PackageInfo) item).packageName;
+        }
+        if (item instanceof ApplicationInfo) {
+            return ((ApplicationInfo) item).packageName;
+        }
+        if (item instanceof ResolveInfo) {
+            ResolveInfo info = (ResolveInfo) item;
+            if (info.activityInfo != null) {
+                return info.activityInfo.packageName;
+            }
+            if (info.serviceInfo != null) {
+                return info.serviceInfo.packageName;
+            }
+            if (info.providerInfo != null) {
+                return info.providerInfo.packageName;
+            }
+        }
+        return null;
     }
 
     /**

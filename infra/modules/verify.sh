@@ -542,6 +542,19 @@ if [[ -n "$POLICY_DIR" && -f "${POLICY_DIR}/policy-probe.txt" ]]; then
         fi
       fi
 
+      expected_serial="$(profile_get '.device.serialno')"
+      expected_imei="$(profile_get '.telephony.imei')"
+      expected_android="$(profile_get '.secure.android_id')"
+      serial_hook="$(printf '%s' "$features" | jq -r '.serial_hook // ""' 2>/dev/null || echo "")"
+      imei_hook="$(printf '%s' "$features" | jq -r '.imei_hook // ""' 2>/dev/null || echo "")"
+      android_hook="$(printf '%s' "$features" | jq -r '.android_id_hook // ""' 2>/dev/null || echo "")"
+      tools_list="$(printf '%s' "$features" | jq -r '.tools_in_list // -1' 2>/dev/null || echo -1)"
+      if [[ -n "$expected_serial" && "$serial_hook" == "$expected_serial" && "$imei_hook" == "$expected_imei" && "$android_hook" == "$expected_android" && "$tools_list" == "0" ]]; then
+        record "marker:hooks" true "serial/imei/android_id + hidden tools" "all match"
+      else
+        record "marker:hooks" false "serial/imei/android_id + hidden tools" "serial=${serial_hook:-none} imei=${imei_hook:-none} android=${android_hook:-none} tools=${tools_list}" 0 "the scoped BuildHook did not answer the identity getters"
+      fi
+
       if [[ -n "$STAGE" && -f "${STAGE}/sms.conf" ]]; then
         sms_number="$(sed -n 's/^SMS_NUMBER=//p' "${STAGE}/sms.conf" | head -n1)"
         line1="$(printf '%s' "$features" | jq -r '.line1 // ""' 2>/dev/null || echo "")"

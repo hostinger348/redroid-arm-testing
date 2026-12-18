@@ -236,8 +236,12 @@ emit_resetprop() {
   emit_resetprop gsm.sim.operator.alpha "$CARRIER"
   emit_resetprop gsm.operator.numeric "${MCC}${MNC}"
   emit_resetprop gsm.sim.operator.numeric "${MCC}${MNC}"
-  emit_resetprop gsm.operator.iso-country "$REGION"
   emit_resetprop gsm.sim.operator.iso-country "$REGION"
+  emit_resetprop gsm.operator.iso-country "$REGION"
+  emit_resetprop persist.vendor.android_id "$ANDROID_ID"
+  IMSI_LEN=$((15 - ${#MCC} - ${#MNC}))
+  IMSI="${MCC}${MNC}$(echo "$ANDROID_ID" | tr 'a-f' '012345' | cut -c1-${IMSI_LEN})"
+  emit_resetprop persist.vendor.radio.imsi "$IMSI"
   emit_resetprop ro.telephony.imei "$IMEI"
   [[ -n "$MEID" ]] && emit_resetprop ro.telephony.meid "$MEID"
 
