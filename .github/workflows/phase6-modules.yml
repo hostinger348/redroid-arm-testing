@@ -316,16 +316,7 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get install -y -qq tinyproxy
-          sudo sh -c 'cat > /etc/tinyproxy/tinyproxy.conf <<EOF
-User tinyproxy
-Group tinyproxy
-Port 8888
-Timeout 600
-Listen 0.0.0.0
-Allow 0.0.0.0/0
-LogLevel Info
-LogFile /tmp/tinyproxy.log
-EOF'
+          sudo sh -c 'printf "%s\n" "User tinyproxy" "Group tinyproxy" "Port 8888" "Timeout 600" "Listen 0.0.0.0" "Allow 0.0.0.0/0" "LogLevel Info" "LogFile /tmp/tinyproxy.log" > /etc/tinyproxy/tinyproxy.conf'
           sudo systemctl restart tinyproxy 2>/dev/null || sudo tinyproxy -c /etc/tinyproxy/tinyproxy.conf
           sleep 1
           ss -ltn | grep ':8888' || sudo systemctl status tinyproxy --no-pager || true
