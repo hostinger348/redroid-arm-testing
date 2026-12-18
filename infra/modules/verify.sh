@@ -576,6 +576,16 @@ if [[ -n "$POLICY_DIR" && -f "${POLICY_DIR}/policy-probe.txt" ]]; then
             record "marker:watchdog" false "restart after force-stop" "not running after 45s" 0 "the boot watchdog did not restart the location provider"
           fi
         fi
+        # The foreground service must not advertise the vendor. The package id
+        # still carries it; only the human-visible title and channel are checked.
+        notif_dump="$(shell dumpsys notification --noredact 2>/dev/null | tr -d '\r' || true)"
+        if printf '%s' "$notif_dump" | grep -q 'Device services'; then
+          record "marker:notify" true "neutral title" "the foreground notification reads Device services"
+        elif printf '%s' "$notif_dump" | grep -qE 'ZeloDroid location|zelodroid_location'; then
+          record "marker:notify" false "neutral title" "a branded title or channel is still present" 0 "the location service still advertises the vendor"
+        else
+          record "marker:notify" false "neutral title" "notification dump has no location service" 1 "the foreground notification was not found to inspect"
+        fi
       fi
 
       proxy_port="$(profile_get '.network.proxy.port')"
