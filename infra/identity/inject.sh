@@ -216,8 +216,8 @@ emit_resetprop() {
   emit_resetprop ro.build.flavor "${DEVICE}-user"
   # Consumed by the ZeloDroid BuildHook module: the app-facing Build.HOST/USER
   # cannot be rewritten globally, so the hook reads these per profile.
-  emit_resetprop ro.zelodroid.build.host "abfarm-release"
-  emit_resetprop ro.zelodroid.build.user "android-build"
+  emit_resetprop ro.build.host "abfarm-release"
+  emit_resetprop ro.build.user "android-build"
   emit_resetprop ro.product.build.fingerprint "$FINGERPRINT"
   emit_resetprop ro.system.build.fingerprint "$FINGERPRINT"
   emit_resetprop ro.system_ext.build.fingerprint "$FINGERPRINT"
@@ -249,7 +249,7 @@ emit_resetprop() {
 
   emit_resetprop persist.bluetooth.bdaddr "$BT_MAC"
   emit_resetprop bluetooth.bdaddr "$BT_MAC"
-  emit_resetprop persist.zelodroid.sensors "$SENSOR_CONFIG"
+  emit_resetprop persist.vendor.sensors.calibration "$SENSOR_CONFIG"
 
   emit_resetprop ro.boot.verifiedbootstate "$( [[ "$(get '.security.bootloader_locked')" == "true" ]] && echo green || echo orange )"
   emit_resetprop ro.boot.flash.locked "$( [[ "$(get '.security.bootloader_locked')" == "true" ]] && echo 1 || echo 0 )"
@@ -399,9 +399,9 @@ cat > "${MODULE_DIR}/service.sh" <<EOF
       RP=/data/adb/magisk/resetprop
       [ -x "\$RP" ] || RP=/system/etc/init/magisk/resetprop
       if [ -x "\$RP" ]; then
-        "\$RP" -n persist.zelodroid.line1 "\$SMS_NUMBER" 2>/dev/null || true
+        "\$RP" -n persist.vendor.radio.msisdn "\$SMS_NUMBER" 2>/dev/null || true
       else
-        setprop persist.zelodroid.line1 "\$SMS_NUMBER" 2>/dev/null || true
+        setprop persist.vendor.radio.msisdn "\$SMS_NUMBER" 2>/dev/null || true
       fi
       log -t "\$LOG_TAG" "line1 set \${SMS_NUMBER}"
     fi

@@ -554,6 +554,14 @@ if [[ -n "$POLICY_DIR" && -f "${POLICY_DIR}/policy-probe.txt" ]]; then
         fi
       fi
 
+      props_dump="$(shell getprop 2>/dev/null | tr -d '\r' || true)"
+      if printf '%s' "$props_dump" | grep -qi 'zelodroid'; then
+        props_leak="$(printf '%s' "$props_dump" | grep -i 'zelodroid' | head -n 3 | tr '\n' ' ')"
+        record "marker:props" false "no vendor name in props" "leaked: ${props_leak}" 0 "the property space still names the vendor"
+      else
+        record "marker:props" true "no vendor name in props" "getprop is clean"
+      fi
+
       nfc_ok="$(printf '%s' "$features" | jq -r '(.nfc_feature == true) and (.nfc_adapter == true)' 2>/dev/null || echo false)"
       if [[ "$nfc_ok" == "true" ]]; then
         record "marker:nfc" true "feature + adapter" "NFC reported present"

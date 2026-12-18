@@ -35,7 +35,7 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage.LoadPackageParam;
  *
  * Values come from the property space, so a profile change needs no module
  * rebuild: ro.product.hardware carries the hardware name, and the identity
- * module publishes ro.zelodroid.build.host/user.
+ * module publishes ro.build.host/user.
  */
 public final class BuildHook implements IXposedHookLoadPackage {
     private static final String TAG = "ZeloBuild";
@@ -71,11 +71,11 @@ public final class BuildHook implements IXposedHookLoadPackage {
         if (hardware.isEmpty()) {
             hardware = DEFAULT_HARDWARE;
         }
-        String host = prop("ro.zelodroid.build.host");
+        String host = prop("ro.build.host");
         if (host.isEmpty()) {
             host = DEFAULT_HOST;
         }
-        String user = prop("ro.zelodroid.build.user");
+        String user = prop("ro.build.user");
         if (user.isEmpty()) {
             user = DEFAULT_USER;
         }
@@ -115,6 +115,10 @@ public final class BuildHook implements IXposedHookLoadPackage {
                     String key = (String) param.args[0];
                     if ("ro.hardware".equals(key) || "ro.boot.hardware".equals(key)) {
                         param.setResult(hardware);
+                        return;
+                    }
+                    if (key.startsWith("ro.zelodroid.") || key.startsWith("persist.zelodroid.")) {
+                        param.setResult("");
                     }
                 }
             });
@@ -243,7 +247,7 @@ public final class BuildHook implements IXposedHookLoadPackage {
                 setString(telephony, "getSimCountryIso", iso);
                 setString(telephony, "getNetworkCountryIso", iso);
             }
-            String line1 = prop("persist.zelodroid.line1");
+            String line1 = prop("persist.vendor.radio.msisdn");
             if (!line1.isEmpty()) {
                 setString(telephony, "getLine1Number", line1);
             }

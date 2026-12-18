@@ -46,7 +46,7 @@ public final class SensorEngine {
             return;
         }
         configured = true;
-        String config = systemProperty("persist.zelodroid.sensors", "");
+        String config = systemProperty("persist.vendor.sensors.calibration", "");
         if (config.isEmpty()) {
         } else {
             for (String item : config.split(",")) {
