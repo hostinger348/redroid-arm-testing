@@ -1,6 +1,6 @@
 # Phase 6 � completion status (2026-12-17)
 
-Snapshot: last green run `50334317210`, commit `072bc7d`, verification
+Snapshot: last green run `50339350148`, commit `0809a9a`, verification
 `78 checks / 75 passed / 0 hard failures / 3 optional`. GPU renderer, six native
 sensors, the SELinux status layer, **package hiding**, the **emulator/VM marker
 audit**, the **per-app build identity**, the **scoped identifier hooks**
@@ -41,20 +41,27 @@ without a HAL; owner-accepted as a documented gap on 2026-12-16).
 This is the handover snapshot. Everything below was measured on the ARM64
 runner; no number here is hand-written from memory.
 
-- **Golden image:** run `50334317210` (commit `072bc7d`) is green with 78 checks,
+- **Golden image:** run `50339350148` (commit `0809a9a`) is green with 78 checks,
   75 passed, 0 hard failures and 3 optional.
 - **Phone number / SMS:** `telephony.sms` selects the automatic policy
-  (`mode: auto`, `rotate: session`). `infra/sms/allocate.sh` derives the country
+  (`mode: auto`, `rotate: session` by default; `daily` and `never` are
+  implemented). `infra/sms/allocate.sh` derives the country
   from `network.proxy.country_code` then `location.country_code` (never a
-  manual choice), leases a number, and writes `sms.conf`; the boot service sets
+  manual choice), leases a number, and writes `sms.conf`; with `--state` it
+  keeps a durable lease and, for `daily`/`never`, reuses it until the date,
+  country or provider changes, releasing the old number on rotation
+  (`release.sh --state` clears the lease). The boot service sets
   `persist.vendor.radio.msisdn` and the scoped BuildHook answers
   `TelephonyManager.getLine1Number()`. Run 50254596067 allocated two US numbers,
   proved they differ (auto-swap), released the first, and `marker:number` passed
-  with the second; `infra/sms/inbox.sh` returned the six-digit code and
-  `release.sh` freed the number. CI uses `infra/sms/mock_server.py`; a real
-  deployment sets `SMS_PROVIDER=sms-activate` with `SMS_API_KEY` and
-  `SMS_COUNTRY_ID`, and the SMS itself always arrives outside the device — the
-  device only reports the number, exactly like the vendors.
+  with the second; run 50339350148 runs `test_rotate.sh` and its six checks pass
+  (daily reuse, daily rollover with release, never reuse, a country change to a
+  `+44` lease, session rotation with release, manual rejection). `infra/sms/inbox.sh`
+  returned the six-digit code and `release.sh` freed the number. CI uses
+  `infra/sms/mock_server.py`; a real deployment sets `SMS_PROVIDER=sms-activate`
+  with `SMS_API_KEY` and `SMS_COUNTRY_ID`, and the SMS itself always arrives
+  outside the device — the device only reports the number, exactly like the
+  vendors.
 - **Per-instance identity:** `control-plane/cmd/profile-template` derives every
   per-device value from a seed (run id plus attempt): serial, IMEI with a fixed
   Pixel TAC and Luhn check digit, MEID, Android ID, GAID, the WiFi and Bluetooth
@@ -323,7 +330,8 @@ reported and the `fopen` hook covers both.
 
 ## Verification evidence
 
-- Latest green: `50334317210` (072bc7d) - 78 checks, 75 passed, 0 hard, 3 optional; the scoped app reads the profile coordinates (`marker:location_app`), the ads probe reads the profile GAID (`marker:gaid`), `marker:hooks` also matches MEID, and `marker:number_country` proves the allocated number's calling code.
+- Latest green: `50339350148` (0809a9a) - 78 checks, 75 passed, 0 hard, 3 optional; the number rotation policies `session`, `daily` and `never` run against a durable lease state, and all six rotation tests pass (`sms-rotate.txt`).
+- Previous green: `50334317210` (072bc7d) - 78 checks, 75 passed, 0 hard, 3 optional; the scoped app reads the profile coordinates (`marker:location_app`), the ads probe reads the profile GAID (`marker:gaid`), `marker:hooks` also matches MEID, and `marker:number_country` proves the allocated number's calling code.
 - Previous green: `50331437421` (5af1991) - 75 checks, 72 passed, 0 hard, 3 optional; the scoped app reads `isFromMockProvider=false`, the boot watchdog restarts the location provider after a force-stop, and the notification reads `Device services` with no branded title.
 - Previous green: `50327441336` (b34e5c0) - 72 checks, 69 passed, 0 hard, 3 optional; a production image installs none of the measuring apps (`install.sh --no-instruments`), and the HMA template hides the detector, strong detector, ads probe and probe from every scoped target.
 - Previous green: `50322779297` (ec48733) - 71 checks, 68 passed, 0 hard, 3 optional; the validator now rejects mismatched proxy country, location, locale region, carrier MCC and timezone offset, and its step passes on both profiles.
