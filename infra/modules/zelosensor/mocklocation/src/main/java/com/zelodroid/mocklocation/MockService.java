@@ -31,6 +31,7 @@ public final class MockService extends Service {
     private static final long PUSH_MS = 2000L;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
+    private final java.util.Set<String> reportedFailures = new java.util.HashSet<>();
     private LocationManager manager;
     private double latitude;
     private double longitude;
@@ -62,6 +63,7 @@ public final class MockService extends Service {
         manager = (LocationManager) getSystemService(LOCATION_SERVICE);
         register(LocationManager.GPS_PROVIDER, true);
         register(LocationManager.NETWORK_PROVIDER, false);
+        Log.i(TAG, "config lat=" + latitude + " lng=" + longitude + " accuracy=" + accuracy);
         handler.post(push);
         return START_STICKY;
     }
@@ -130,8 +132,9 @@ public final class MockService extends Service {
         }
         try {
             manager.setTestProviderEnabled(provider, true);
-        } catch (Exception ignored) {
-            // The provider could not be enabled; publish() will skip it.
+            Log.i(TAG, "provider " + provider + " enabled");
+        } catch (Exception error) {
+            Log.w(TAG, "cannot enable provider " + provider, error);
         }
     }
 
@@ -155,8 +158,10 @@ public final class MockService extends Service {
         location.setElapsedRealtimeNanos(SystemClock.elapsedRealtimeNanos());
         try {
             manager.setTestProviderLocation(provider, location);
-        } catch (Exception ignored) {
-            // Provider disabled or not permitted; keep the loop alive.
+        } catch (Exception error) {
+            if (reportedFailures.add(provider)) {
+                Log.w(TAG, "publish failed for " + provider, error);
+            }
         }
     }
 

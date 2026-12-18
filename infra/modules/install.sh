@@ -716,11 +716,14 @@ if [[ -n "$MOCK_APK" ]]; then
   as_root "settings put secure mock_location 1" >/dev/null 2>&1 || true
   if [[ -f "${PROFILE}/location.conf" ]]; then
     loc_dir="/data/user/0/com.zelodroid.mocklocation/files"
+    app_owner="$(as_root "stat -c '%u:%g' /data/data/com.zelodroid.mocklocation" 2>/dev/null | tr -d '\r' || true)"
     as_root "mkdir -p ${loc_dir}" >/dev/null 2>&1 || true
+    if [[ -n "$app_owner" ]]; then
+      as_root "chown ${app_owner} ${loc_dir}" >/dev/null 2>&1 || true
+    fi
     "${ADB[@]}" push "${PROFILE}/location.conf" "${loc_dir}/location.conf" >/dev/null 2>&1 || true
-    loc_owner="$(as_root "stat -c '%u:%g' ${loc_dir}" 2>/dev/null | tr -d '\r' || true)"
-    if [[ -n "$loc_owner" ]]; then
-      as_root "chown ${loc_owner} ${loc_dir}/location.conf" >/dev/null 2>&1 || true
+    if [[ -n "$app_owner" ]]; then
+      as_root "chown ${app_owner} ${loc_dir}/location.conf" >/dev/null 2>&1 || true
     fi
     as_root "chmod 600 ${loc_dir}/location.conf" >/dev/null 2>&1 || true
     as_root "restorecon -RF ${loc_dir}" >/dev/null 2>&1 || true

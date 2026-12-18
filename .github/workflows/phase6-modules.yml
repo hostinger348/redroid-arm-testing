@@ -606,6 +606,24 @@ jobs:
           timeout 15 docker logs --tail 240 rd-p6 > evidence/docker.log 2>&1
           timeout 15 docker ps -a > evidence/docker-ps.txt 2>&1
 
+      - name: Diagnose mock location
+        if: always()
+        run: |
+          {
+            echo "== appops"
+            adb -s "$ADB_SERIAL" shell appops get com.zelodroid.mocklocation android:mock_location || true
+            echo "== files"
+            adb -s "$ADB_SERIAL" shell su -c 'ls -lZ /data/user/0/com.zelodroid.mocklocation/files' || true
+            echo "== config"
+            adb -s "$ADB_SERIAL" shell su -c 'cat /data/user/0/com.zelodroid.mocklocation/files/location.conf' || true
+            echo "== start log"
+            adb -s "$ADB_SERIAL" shell cat /data/adb/zelodroid/mocklocation.log || true
+            echo "== logcat"
+            adb -s "$ADB_SERIAL" logcat -d -s ZeloMockLocation:V MockService:V || true
+            echo "== dumpsys"
+            adb -s "$ADB_SERIAL" shell dumpsys location | head -100 || true
+          } > evidence/location-diag.txt 2>&1
+
       - name: Upload Phase 6 evidence
         if: always()
         uses: actions/upload-artifact@v4
