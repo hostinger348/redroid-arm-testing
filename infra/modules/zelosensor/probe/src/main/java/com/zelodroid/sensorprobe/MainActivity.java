@@ -23,7 +23,12 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStreamReader;
+import java.net.HttpURLConnection;
 import java.net.NetworkInterface;
+import java.net.Proxy;
+import java.net.ProxySelector;
+import java.net.URI;
+import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.Enumeration;
 import java.util.HashMap;
@@ -352,6 +357,31 @@ public final class MainActivity extends Activity implements SensorEventListener 
         } catch (Throwable error) {
             safePut(features, "adb_enabled", -1);
             safePut(features, "development_settings_enabled", -1);
+        }
+        // Egress proof: the request below uses the platform proxy, so an "ok"
+        // means the app's own traffic reached the internet through it.
+        try {
+            ProxySelector selector = ProxySelector.getDefault();
+            List<Proxy> proxies = selector == null
+                    ? null
+                    : selector.select(new URI("http://example.com/"));
+            features.put("proxy_selected", proxies == null || proxies.isEmpty()
+                    ? "none"
+                    : proxies.get(0).toString());
+        } catch (Throwable error) {
+            safePut(features, "proxy_selected", "error");
+        }
+        try {
+            HttpURLConnection connection = (HttpURLConnection)
+                    new URL("http://example.com/zelodroid-egress").openConnection();
+            connection.setConnectTimeout(5000);
+            connection.setReadTimeout(5000);
+            connection.setRequestMethod("GET");
+            int code = connection.getResponseCode();
+            connection.disconnect();
+            features.put("proxy_egress", "ok code=" + code);
+        } catch (Throwable error) {
+            safePut(features, "proxy_egress", "fail " + error.getClass().getSimpleName());
         }
         return features;
     }

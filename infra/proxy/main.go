@@ -134,6 +134,7 @@ func handle(cfg config, client net.Conn) {
 	}
 
 	if method == "CONNECT" {
+		log.Printf("tunnel %s", uri)
 		upstream, err := dialUpstream(cfg, uri)
 		if err != nil {
 			log.Printf("connect %s: %v", uri, err)
@@ -170,6 +171,7 @@ func handle(cfg config, client net.Conn) {
 	if !strings.Contains(targetHost, ":") {
 		targetHost += ":80"
 	}
+	log.Printf("forward %s %s", targetHost, targetPath)
 
 	upstream, err := dialUpstream(cfg, targetHost)
 	if err != nil {
