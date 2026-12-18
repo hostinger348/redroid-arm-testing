@@ -40,6 +40,8 @@
       "type": "http",
       "host": "gateway",
       "port": 8888,
+      "username": "zelo",
+      "password": "zelopass",
       "country_code": "US"
     }
   },

@@ -149,6 +149,8 @@ jobs:
           go test ./internal/profile/... ./cmd/profile-template/... -count=1
           go build -o /tmp/profile-validate ./cmd/profile-validate
           go build -o /tmp/profile-template ./cmd/profile-template
+          mkdir -p ../infra/modules/cache
+          ( cd ../infra/proxy && go test ./... -count=1 && CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -o ../modules/cache/zeloproxy . )
           /tmp/profile-validate -schema ../config/profile-schema.json \
             -profile ../infra/profiles/pixel7-a14/profile.json
 
@@ -341,7 +343,7 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get install -y -qq tinyproxy
-          sudo sh -c 'printf "%s\n" "User tinyproxy" "Group tinyproxy" "Port 8888" "Timeout 600" "Listen 0.0.0.0" "Allow 0.0.0.0/0" "LogLevel Info" "LogFile /tmp/tinyproxy.log" > /etc/tinyproxy/tinyproxy.conf'
+          sudo sh -c 'printf "%s\n" "User tinyproxy" "Group tinyproxy" "Port 8888" "Timeout 600" "Listen 0.0.0.0" "Allow 0.0.0.0/0" "BasicAuth zelo zelopass" "LogLevel Info" "LogFile /tmp/tinyproxy.log" > /etc/tinyproxy/tinyproxy.conf'
           sudo systemctl restart tinyproxy 2>/dev/null || sudo tinyproxy -c /etc/tinyproxy/tinyproxy.conf
           sleep 1
           ss -ltn | grep ':8888' || sudo systemctl status tinyproxy --no-pager || true

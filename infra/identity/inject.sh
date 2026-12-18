@@ -366,8 +366,9 @@ cat > "${MODULE_DIR}/service.sh" <<EOF
 
   # Per-instance egress: point the framework proxy at the profile endpoint.
   # host=gateway resolves to the container default gateway (lab); production
-  # profiles carry the proxy-pool address. Only HTTP proxies are applied here;
-  # a socks5 endpoint needs a tun2socks layer instead.
+  # profiles carry the proxy-pool address. The local daemon adds the upstream
+  # credentials (the framework proxy cannot carry them) and speaks http or
+  # socks5 upstream.
   PROXY_CONF=/data/adb/modules/zelodroid_identity/proxy.conf
   if [ -f "\$PROXY_CONF" ]; then
     . "\$PROXY_CONF"
@@ -383,11 +384,29 @@ cat > "${MODULE_DIR}/service.sh" <<EOF
         ;;
     esac
     if [ -n "\$PROXY_HOST" ] && [ -n "\${PROXY_PORT:-}" ]; then
-      settings put global http_proxy "\${PROXY_HOST}:\${PROXY_PORT}" 2>/dev/null || true
-      settings put global global_http_proxy_host "\$PROXY_HOST" 2>/dev/null || true
-      settings put global global_http_proxy_port "\$PROXY_PORT" 2>/dev/null || true
-      settings put global global_http_proxy_exclusion_list "localhost,127.0.0.1,::1" 2>/dev/null || true
-      log -t "\$LOG_TAG" "proxy applied \${PROXY_HOST}:\${PROXY_PORT}"
+      if [ -x /data/adb/zelodroid/zeloproxy ]; then
+        pkill -f '/data/adb/zelodroid/zeloproxy' 2>/dev/null || true
+        ZELOPROXY_ARGS="-listen 127.0.0.1:18080 -type \${PROXY_TYPE:-http} -host \$PROXY_HOST -port \$PROXY_PORT -log /data/adb/zelodroid/proxy.log"
+        if [ -n "\${PROXY_USER:-}" ]; then
+          ZELOPROXY_ARGS="\$ZELOPROXY_ARGS -user \$PROXY_USER"
+        fi
+        if [ -n "\${PROXY_PASS:-}" ]; then
+          ZELOPROXY_ARGS="\$ZELOPROXY_ARGS -pass \$PROXY_PASS"
+        fi
+        nohup /data/adb/zelodroid/zeloproxy \$ZELOPROXY_ARGS >> /data/adb/zelodroid/proxy.log 2>&1 &
+        sleep 2
+        settings put global http_proxy "127.0.0.1:18080" 2>/dev/null || true
+        settings put global global_http_proxy_host "127.0.0.1" 2>/dev/null || true
+        settings put global global_http_proxy_port "18080" 2>/dev/null || true
+        settings put global global_http_proxy_exclusion_list "localhost,127.0.0.1,::1" 2>/dev/null || true
+        log -t "\$LOG_TAG" "proxy daemon \${PROXY_TYPE:-http} \${PROXY_HOST}:\${PROXY_PORT}"
+      else
+        settings put global http_proxy "\${PROXY_HOST}:\${PROXY_PORT}" 2>/dev/null || true
+        settings put global global_http_proxy_host "\$PROXY_HOST" 2>/dev/null || true
+        settings put global global_http_proxy_port "\$PROXY_PORT" 2>/dev/null || true
+        settings put global global_http_proxy_exclusion_list "localhost,127.0.0.1,::1" 2>/dev/null || true
+        log -t "\$LOG_TAG" "proxy applied without daemon \${PROXY_HOST}:\${PROXY_PORT}"
+      fi
     fi
   fi
 

@@ -526,21 +526,13 @@ if [[ -n "$POLICY_DIR" && -f "${POLICY_DIR}/policy-probe.txt" ]]; then
 
       proxy_port="$(profile_get '.network.proxy.port')"
       if [[ -n "$proxy_port" ]]; then
-        proxy_host="$(profile_get '.network.proxy.host')"
-        if [[ "$proxy_host" == "gateway" || "$proxy_host" == "auto" ]]; then
-          proxy_host="$(shell "ip route 2>/dev/null | awk '/default/ {print \$3; exit}'" | tr -d '\r')"
-          if [[ -z "$proxy_host" ]]; then
-            proxy_ip="$(shell "ip -4 -o addr show eth0 2>/dev/null | awk '{print \$4}' | cut -d/ -f1" | tr -d '\r')"
-            if [[ -n "$proxy_ip" ]]; then
-              proxy_host="$(printf '%s' "$proxy_ip" | awk -F. '{printf "%s.%s.%s.1", $1, $2, $3}')"
-            fi
-          fi
-        fi
         proxy_now="$(shell settings get global http_proxy | tr -d '\r' || true)"
-        if [[ -n "$proxy_host" && "$proxy_now" == "${proxy_host}:${proxy_port}" ]]; then
-          record "marker:proxy" true "${proxy_host}:${proxy_port}" "http_proxy=${proxy_now}"
+        proxy_log="$(shell cat /data/adb/zelodroid/proxy.log 2>/dev/null | tail -n 20 || true)"
+        if [[ "$proxy_now" == "127.0.0.1:18080" ]] && printf '%s' "$proxy_log" | grep -q 'self_test=ok'; then
+          record "marker:proxy" true "127.0.0.1:18080 + self_test=ok" "http_proxy=${proxy_now}"
         else
-          record "marker:proxy" false "${proxy_host}:${proxy_port}" "http_proxy=${proxy_now:-unset}" 0 "the boot service did not apply the profile proxy"
+          proxy_state="$(printf '%s' "$proxy_log" | grep 'self_test' | tail -n 1)"
+          record "marker:proxy" false "127.0.0.1:18080 + self_test=ok" "http_proxy=${proxy_now:-unset}; ${proxy_state:-no self-test}" 0 "the local proxy daemon did not reach the upstream with the profile credentials"
         fi
       fi
 
