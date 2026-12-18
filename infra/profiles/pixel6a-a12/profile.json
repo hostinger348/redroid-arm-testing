@@ -31,7 +31,13 @@
   "network": {
     "wifi_mac_persistent": "06:11:22:33:44:55",
     "wifi_mac_randomization": "persistent",
-    "bluetooth_mac": "06:11:22:33:44:56"
+    "bluetooth_mac": "06:11:22:33:44:56",
+    "proxy": {
+      "type": "http",
+      "host": "gateway",
+      "port": 8888,
+      "country_code": "US"
+    }
   },
   "hardware": {
     "ram_mb": 6144,

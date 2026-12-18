@@ -312,6 +312,24 @@ jobs:
           adb -s "$ADB_SERIAL" shell 'ls -l /sbin/magisk 2>/dev/null' | tee evidence/magisk-sbin.txt
           adb -s "$ADB_SERIAL" shell 'getprop ro.product.model' | tee evidence/model-before.txt
 
+      - name: Start the test egress proxy
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y -qq tinyproxy
+          sudo sh -c 'cat > /etc/tinyproxy/tinyproxy.conf <<EOF
+User tinyproxy
+Group tinyproxy
+Port 8888
+Timeout 600
+Listen 0.0.0.0
+Allow 0.0.0.0/0
+LogLevel Info
+LogFile /tmp/tinyproxy.log
+EOF'
+          sudo systemctl restart tinyproxy 2>/dev/null || sudo tinyproxy -c /etc/tinyproxy/tinyproxy.conf
+          sleep 1
+          ss -ltn | grep ':8888' || sudo systemctl status tinyproxy --no-pager || true
+
       - name: Fetch pinned modules
         run: |
           infra/modules/fetch.sh --android 14
@@ -614,6 +632,11 @@ jobs:
             adb -s "$ADB_SERIAL" shell appops get --user 0 com.zelodroid.mocklocation android:mock_location || true
             echo "== mock setting"
             adb -s "$ADB_SERIAL" shell settings get secure mock_location || true
+            echo "== proxy setting"
+            adb -s "$ADB_SERIAL" shell settings get global http_proxy || true
+            adb -s "$ADB_SERIAL" shell ip route || true
+            echo "== proxy log"
+            tail -n 20 /tmp/tinyproxy.log 2>/dev/null || true
             echo "== files"
             docker exec rd-p6 /system/bin/sh -c 'ls -lZ /data/user/0/com.zelodroid.mocklocation/files' || true
             echo "== config"

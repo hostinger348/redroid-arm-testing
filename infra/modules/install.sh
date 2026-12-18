@@ -531,6 +531,9 @@ if [[ "$SKIP_IDENTITY" == "0" && -n "$PROFILE" && -d "${PROFILE}/module" ]]; the
       "${ADB[@]}" push "${PROFILE}/module/${file}" "/data/adb/modules/zelodroid_identity/${file}" >/dev/null
     fi
   done
+  if [[ -f "${PROFILE}/proxy.conf" ]]; then
+    "${ADB[@]}" push "${PROFILE}/proxy.conf" "/data/adb/modules/zelodroid_identity/proxy.conf" >/dev/null
+  fi
   as_root "chmod 0755 /data/adb/modules/zelodroid_identity/*.sh" >/dev/null 2>&1 || true
   as_root "chmod 0644 /data/adb/modules/zelodroid_identity/module.prop /data/adb/modules/zelodroid_identity/system.prop /data/adb/modules/zelodroid_identity/kernel-version /data/adb/modules/zelodroid_identity/kernel-release" >/dev/null 2>&1 || true
 fi

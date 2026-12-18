@@ -116,6 +116,12 @@ LOCATION_LNG="$(get '.location.longitude')"
 LOCATION_ACC="$(get '.location.accuracy_m')"
 LOCATION_ALT="$(get '.location.altitude_m')"
 LOCATION_COUNTRY="$(get '.location.country_code')"
+PROXY_TYPE="$(get '.network.proxy.type')"
+PROXY_HOST="$(get '.network.proxy.host')"
+PROXY_PORT="$(get '.network.proxy.port')"
+PROXY_USER="$(get '.network.proxy.username')"
+PROXY_PASS="$(get '.network.proxy.password')"
+PROXY_COUNTRY="$(get '.network.proxy.country_code')"
 SENSOR_SEED="$(require '.sensors.noise_seed')"
 
 flag() { if [[ "$1" == "true" ]]; then echo 1; else echo 0; fi; }
@@ -358,6 +364,25 @@ cat > "${MODULE_DIR}/service.sh" <<EOF
   # when it is 0 ("adb: device offline"), which breaks the CI harness. The
   # debug.adb tell stays a documented harness constraint instead.
 
+  # Per-instance egress: point the framework proxy at the profile endpoint.
+  # host=gateway resolves to the container default gateway (lab); production
+  # profiles carry the proxy-pool address. Only HTTP proxies are applied here;
+  # a socks5 endpoint needs a tun2socks layer instead.
+  PROXY_CONF=/data/adb/modules/zelodroid_identity/proxy.conf
+  if [ -f "\$PROXY_CONF" ]; then
+    . "\$PROXY_CONF"
+    case "\$PROXY_HOST" in
+      gateway|auto) PROXY_HOST="\$(ip route 2>/dev/null | awk '/default/ {print \$3; exit}')" ;;
+    esac
+    if [ -n "\$PROXY_HOST" ] && [ -n "\${PROXY_PORT:-}" ]; then
+      settings put global http_proxy "\${PROXY_HOST}:\${PROXY_PORT}" 2>/dev/null || true
+      settings put global global_http_proxy_host "\$PROXY_HOST" 2>/dev/null || true
+      settings put global global_http_proxy_port "\$PROXY_PORT" 2>/dev/null || true
+      settings put global global_http_proxy_exclusion_list "localhost,127.0.0.1,::1" 2>/dev/null || true
+      log -t "\$LOG_TAG" "proxy applied \${PROXY_HOST}:\${PROXY_PORT}"
+    fi
+  fi
+
   # Mock location provider: start it from root. A freshly installed app sits in
   # the stopped state, so BOOT_COMPLETED may never reach its receiver.
   if [ -d /data/user/0/com.zelodroid.mocklocation ]; then
@@ -484,6 +509,18 @@ if [[ -n "$LOCATION_LAT" && -n "$LOCATION_LNG" ]]; then
     if [[ -n "$LOCATION_ALT" ]]; then echo "altitude=${LOCATION_ALT}"; fi
     if [[ -n "$LOCATION_COUNTRY" ]]; then echo "country=${LOCATION_COUNTRY}"; fi
   } > "${STAGE}/location.conf"
+fi
+
+# Per-instance egress: sourced by the identity module's service.sh at boot.
+if [[ -n "$PROXY_HOST" && -n "$PROXY_PORT" ]]; then
+  {
+    echo "PROXY_TYPE=${PROXY_TYPE:-http}"
+    echo "PROXY_HOST=${PROXY_HOST}"
+    echo "PROXY_PORT=${PROXY_PORT}"
+    if [[ -n "$PROXY_USER" ]]; then echo "PROXY_USER=${PROXY_USER}"; fi
+    if [[ -n "$PROXY_PASS" ]]; then echo "PROXY_PASS=${PROXY_PASS}"; fi
+    if [[ -n "$PROXY_COUNTRY" ]]; then echo "PROXY_COUNTRY=${PROXY_COUNTRY}"; fi
+  } > "${STAGE}/proxy.conf"
 fi
 
 keybox_args=()

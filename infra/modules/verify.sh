@@ -524,6 +524,20 @@ if [[ -n "$POLICY_DIR" && -f "${POLICY_DIR}/policy-probe.txt" ]]; then
         fi
       fi
 
+      proxy_port="$(profile_get '.network.proxy.port')"
+      if [[ -n "$proxy_port" ]]; then
+        proxy_host="$(profile_get '.network.proxy.host')"
+        if [[ "$proxy_host" == "gateway" || "$proxy_host" == "auto" ]]; then
+          proxy_host="$(shell "ip route 2>/dev/null | awk '/default/ {print \$3; exit}'" | tr -d '\r')"
+        fi
+        proxy_now="$(shell settings get global http_proxy | tr -d '\r' || true)"
+        if [[ -n "$proxy_host" && "$proxy_now" == "${proxy_host}:${proxy_port}" ]]; then
+          record "marker:proxy" true "${proxy_host}:${proxy_port}" "http_proxy=${proxy_now}"
+        else
+          record "marker:proxy" false "${proxy_host}:${proxy_port}" "http_proxy=${proxy_now:-unset}" 0 "the boot service did not apply the profile proxy"
+        fi
+      fi
+
       nfc_ok="$(printf '%s' "$features" | jq -r '(.nfc_feature == true) and (.nfc_adapter == true)' 2>/dev/null || echo false)"
       if [[ "$nfc_ok" == "true" ]]; then
         record "marker:nfc" true "feature + adapter" "NFC reported present"
