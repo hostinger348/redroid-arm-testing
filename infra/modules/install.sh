@@ -712,8 +712,11 @@ MOCK_APK="$(find "$CACHE" -maxdepth 1 -type f -name 'mocklocation-*.apk' | head 
 if [[ -n "$MOCK_APK" ]]; then
   log "install $(basename "$MOCK_APK")"
   "${ADB[@]}" install -r -g "$MOCK_APK" >/dev/null
-  as_root "appops set com.zelodroid.mocklocation android:mock_location allow" >/dev/null 2>&1 || true
-  as_root "settings put secure mock_location 1" >/dev/null 2>&1 || true
+  appops_out="$("${ADB[@]}" shell "appops set --user 0 com.zelodroid.mocklocation android:mock_location allow" 2>&1 | tr -d '\r' || true)"
+  log "mock location appops: ${appops_out:-ok}"
+  "${ADB[@]}" shell "settings put secure mock_location com.zelodroid.mocklocation" >/dev/null 2>&1 || true
+  appops_state="$("${ADB[@]}" shell "appops get --user 0 com.zelodroid.mocklocation android:mock_location" 2>&1 | tr -d '\r' || true)"
+  log "mock location appops now: ${appops_state:-unknown}"
   if [[ -f "${PROFILE}/location.conf" ]]; then
     loc_dir="/data/user/0/com.zelodroid.mocklocation/files"
     app_owner="$(as_root "stat -c '%u:%g' /data/data/com.zelodroid.mocklocation" 2>/dev/null | tr -d '\r' || true)"

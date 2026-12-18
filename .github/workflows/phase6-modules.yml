@@ -611,13 +611,15 @@ jobs:
         run: |
           {
             echo "== appops"
-            adb -s "$ADB_SERIAL" shell appops get com.zelodroid.mocklocation android:mock_location || true
+            adb -s "$ADB_SERIAL" shell appops get --user 0 com.zelodroid.mocklocation android:mock_location || true
+            echo "== mock setting"
+            adb -s "$ADB_SERIAL" shell settings get secure mock_location || true
             echo "== files"
-            adb -s "$ADB_SERIAL" shell su -c 'ls -lZ /data/user/0/com.zelodroid.mocklocation/files' || true
+            docker exec rd-p6 /system/bin/sh -c 'ls -lZ /data/user/0/com.zelodroid.mocklocation/files' || true
             echo "== config"
-            adb -s "$ADB_SERIAL" shell su -c 'cat /data/user/0/com.zelodroid.mocklocation/files/location.conf' || true
+            docker exec rd-p6 /system/bin/sh -c 'cat /data/user/0/com.zelodroid.mocklocation/files/location.conf' || true
             echo "== start log"
-            adb -s "$ADB_SERIAL" shell cat /data/adb/zelodroid/mocklocation.log || true
+            docker exec rd-p6 /system/bin/sh -c 'cat /data/adb/zelodroid/mocklocation.log' || true
             echo "== logcat"
             adb -s "$ADB_SERIAL" logcat -d -s ZeloMockLocation:V MockService:V || true
             echo "== dumpsys"
