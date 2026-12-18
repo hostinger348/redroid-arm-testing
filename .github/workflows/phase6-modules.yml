@@ -639,6 +639,10 @@ jobs:
       - name: Diagnose mock location
         if: always()
         run: |
+          if [ "$(docker inspect -f '{{.State.Running}}' rd-p6 2>/dev/null)" != "true" ]; then
+            echo "rd-p6 is not running; skipping the mock-location diagnostics" > evidence/location-diag.txt
+            exit 0
+          fi
           {
             echo "== appops"
             adb -s "$ADB_SERIAL" shell appops get --user 0 com.zelodroid.mocklocation android:mock_location || true
