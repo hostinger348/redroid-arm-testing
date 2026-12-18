@@ -363,6 +363,8 @@ cat > "${MODULE_DIR}/service.sh" <<EOF
   if [ -d /data/user/0/com.zelodroid.mocklocation ]; then
     {
       echo "== \$(date -u +%FT%TZ)"
+      appops set --user 0 com.zelodroid.mocklocation android:mock_location allow 2>&1 || true
+      appops get --user 0 com.zelodroid.mocklocation android:mock_location 2>&1 || true
       am start-foreground-service -n com.zelodroid.mocklocation/.MockService 2>&1 \
         || am startservice -n com.zelodroid.mocklocation/.MockService 2>&1 \
         || true

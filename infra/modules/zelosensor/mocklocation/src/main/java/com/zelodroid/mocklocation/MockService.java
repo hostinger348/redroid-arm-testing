@@ -162,6 +162,9 @@ public final class MockService extends Service {
             if (reportedFailures.add(provider)) {
                 Log.w(TAG, "publish failed for " + provider, error);
             }
+            // The appops row can be reset by the boot; retry registration until
+            // the provider accepts a location.
+            register(provider, LocationManager.GPS_PROVIDER.equals(provider));
         }
     }
 
