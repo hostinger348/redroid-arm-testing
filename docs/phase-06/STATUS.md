@@ -1,11 +1,12 @@
 # Phase 6 � completion status (2026-12-17)
 
-Snapshot: last green run `50246909562`, commit `54e497f`, verification
-`66 checks / 63 passed / 0 hard failures / 3 optional`. GPU renderer, six native
+Snapshot: last green run `50249655339`, commit `9ae828e`, verification
+`67 checks / 64 passed / 0 hard failures / 3 optional`. GPU renderer, six native
 sensors, the SELinux status layer, **package hiding**, the **emulator/VM marker
 audit**, the **per-app build identity**, the **camera/telephony surface**, the
 **kernel identity**, the **location layer** (profile-driven mock GPS provider),
-the **anti-fraud detector view** and the **native proc filter** are verified: the
+the **per-instance egress proxy**, the **anti-fraud detector view** and the
+**native proc filter** are verified: the
 in-process probe can no longer see `com.topjohnwu.magisk`, `org.lsposed.manager`
 or `com.tsng.hidemyapplist`, no qemu/native-bridge property, emulator file or
 CPUinfo token is left, the probe reads `Build.HARDWARE=tensor`,
@@ -26,8 +27,17 @@ without a HAL; owner-accepted as a documented gap on 2026-12-16).
 This is the handover snapshot. Everything below was measured on the ARM64
 runner; no number here is hand-written from memory.
 
-- **Golden image:** run `50246909562` (commit `54e497f`) is green with 66 checks,
-  63 passed, 0 hard failures and 3 optional.
+- **Golden image:** run `50249655339` (commit `9ae828e`) is green with 67 checks,
+  64 passed, 0 hard failures and 3 optional.
+- **Egress proxy:** the profile's `network.proxy` block (`type`, `host`, `port`,
+  optional credentials/country) is written to the identity module as
+  `proxy.conf` and applied at boot to `Settings.Global.HTTP_PROXY` and the
+  `global_http_proxy_*` keys. `host: gateway` resolves from the default route,
+  or from the eth0 subnet when Redroid has no default route (docker bridge:
+  `172.17.0.1`). `marker:proxy` passes with `172.17.0.1:8888`. Apps that read
+  the platform proxy (WebView, OkHttp, GMS) follow it; raw-socket/native
+  traffic needs a tun2socks or network-namespace layer, and the exit IP only
+  changes when the profile points at a real proxy pool endpoint.
 - **Scoped detector (`com.zelodroid.detect`):** 27 checks, **2 flagged** —
   `emu.nfc` and `debug.adb`, both owner-accepted.
 - **Ads probe (`com.zelodroid.adsprobe`):** 18 checks, **0 flagged** — GAID,
@@ -259,8 +269,8 @@ reported and the `fopen` hook covers both.
 
 ## Verification evidence
 
-- Latest green: `50246909562` (54e497f) - 66 checks, 63 passed, 0 hard, 3 optional; location mock provider pass; detector 2/27 flagged, ads probe 0/18, strong 10/36.
-- Previous green: `50044560518` (e2a2811) - 65 checks, 62 passed, 0 hard, 3 optional; detector 2/27 flagged, ads probe 0/18, strong 10/36; native filter os paths false; live-debug inputs added.
+- Latest green: `50249655339` (9ae828e) - 67 checks, 64 passed, 0 hard, 3 optional; proxy `172.17.0.1:8888` and location mock provider pass; detector 2/27 flagged, ads probe 0/18, strong 10/36.
+- Previous green: `50246909562` (54e497f) - 66 checks, 63 passed, 0 hard, 3 optional; location mock provider pass; detector 2/27 flagged, ads probe 0/18, strong 10/36.
 - Live screen/touch: Phase 5 run `50043120574` (830a9c1) - Start booted Redroid, frame returned, POWER changed the screen, Stop removed the container.
 - Earlier greens: `50043120544` (830a9c1), `50042328900` (a5ef9c9), `50032873938` (23b2def, ads 18/0), `50011400377` (44d9391), `50000382137` (7c4aa7f, native-view measured true), `49995887693` (b474fca, detector 2/27), `49993714876` (2937c0b, detector 2/27), `49992316972` (948fdff, detector 3/27), `49990733231` (842836c, detector 4/27), `49985161705` (1074dac), `49982317076` (2be0ddc), `49876680727` (6a2a030, detector 4/27), `49872695569` (c464875, detector 5/27), `49866538584` (62af5f5), `49864678664` (b09221b), `49847786999` (7eb53f6), `49817247990` (8edaf4e), `49803393369` (9330bd0), `49799303184` (f3d2df2), `49796881792` (fbcb6cf), `49793939486` (bedf9b8), `49537006651` (49b9aae), `49519723016` (a2256fe), `49500281517` (5ee9fba),
   `49498660501` (ac661bd), `49495451925` (36fb7f9),
