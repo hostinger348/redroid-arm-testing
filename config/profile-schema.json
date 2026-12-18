@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://zelodroid.local/schemas/device-profile.json",
   "title": "ZeloDroid device identity profile",
-  "description": "The eleven-layer identity contract from ZeloDroid_Fleet_Engineering_Addendum.md Part 4.2. Cross-field rules (Luhn, fingerprint consistency, timezone/geo) are enforced by the Go validator in control-plane/internal/profile.",
+  "description": "The twelve-layer identity contract from ZeloDroid_Fleet_Engineering_Addendum.md Part 4.2 plus the location layer. Cross-field rules (Luhn, fingerprint consistency, timezone/geo) are enforced by the Go validator in control-plane/internal/profile.",
   "type": "object",
   "additionalProperties": false,
   "required": [
