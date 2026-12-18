@@ -373,7 +373,7 @@ public final class MainActivity extends Activity implements SensorEventListener 
         }
         try {
             HttpURLConnection connection = (HttpURLConnection)
-                    new URL("http://example.com/zelodroid-egress").openConnection();
+                    new URL("https://example.com/zelodroid-egress").openConnection();
             connection.setConnectTimeout(5000);
             connection.setReadTimeout(5000);
             connection.setRequestMethod("GET");

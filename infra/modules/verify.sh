@@ -527,7 +527,7 @@ if [[ -n "$POLICY_DIR" && -f "${POLICY_DIR}/policy-probe.txt" ]]; then
       proxy_port="$(profile_get '.network.proxy.port')"
       if [[ -n "$proxy_port" ]]; then
         proxy_now="$(shell settings get global http_proxy | tr -d '\r' || true)"
-        proxy_log="$(shell cat /data/adb/zelodroid/proxy.log 2>/dev/null | tail -n 50 || true)"
+        proxy_log="$(shell cat /data/adb/zelodroid/proxy.log 2>/dev/null | tail -n 200 || true)"
         if [[ "$proxy_now" == "127.0.0.1:18080" ]] && printf '%s' "$proxy_log" | grep -q 'self_test=ok'; then
           record "marker:proxy" true "127.0.0.1:18080 + self_test=ok" "http_proxy=${proxy_now}"
         else
@@ -535,7 +535,7 @@ if [[ -n "$POLICY_DIR" && -f "${POLICY_DIR}/policy-probe.txt" ]]; then
           record "marker:proxy" false "127.0.0.1:18080 + self_test=ok" "http_proxy=${proxy_now:-unset}; ${proxy_state:-no self-test}" 0 "the local proxy daemon did not reach the upstream with the profile credentials"
         fi
         egress="$(printf '%s' "$features" | jq -r '.proxy_egress // ""' 2>/dev/null || echo "")"
-        if [[ "$egress" == ok* ]] && printf '%s' "$proxy_log" | grep -q 'forward example.com:80'; then
+        if [[ "$egress" == ok* ]] && printf '%s' "$proxy_log" | grep -q 'tunnel example.com:443'; then
           record "marker:egress" true "app request via proxy" "$egress"
         else
           record "marker:egress" false "app request via proxy" "proxy_egress=${egress:-none}" 0 "the probe's own HTTP request did not pass through the local proxy daemon"
