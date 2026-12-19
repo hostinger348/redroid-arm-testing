@@ -297,6 +297,42 @@
           "409": { "$ref": "#/components/responses/Error" }
         } }
     },
+    "/v1/fleets/selectors": {
+      "get": { "summary": "List fleet workflow selectors", "operationId": "listFleetSelectors", "security": [{ "bearerAuth": [] }], "responses": { "200": { "description": "Supported selectors" } } }
+    },
+    "/v1/fleets/run": {
+      "post": { "summary": "Queue fleet workflow assignments", "operationId": "startFleetWorkflow", "security": [{ "bearerAuth": [] }], "responses": { "202": { "description": "Parent run and child sessions" } } }
+    },
+    "/v1/devices/{id}/snapshots": {
+      "get": { "summary": "List portable profile checkpoints", "operationId": "listSnapshots", "security": [{ "bearerAuth": [] }], "parameters": [{ "$ref": "#/components/parameters/IdPath" }], "responses": { "200": { "description": "Checkpoint list" } } },
+      "post": { "summary": "Queue a portable profile checkpoint", "operationId": "createSnapshot", "security": [{ "bearerAuth": [] }], "parameters": [{ "$ref": "#/components/parameters/IdPath" }], "responses": { "201": { "description": "Checkpoint request" } } }
+    },
+    "/v1/devices/{id}/snapshots/{backup_id}/restore": {
+      "post": { "summary": "Queue restore from checkpoint", "operationId": "restoreSnapshot", "security": [{ "bearerAuth": [] }], "parameters": [{ "$ref": "#/components/parameters/IdPath" }, { "name": "backup_id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }], "responses": { "201": { "description": "Restore request" } } }
+    },
+    "/v1/tests/run": {
+      "post": { "summary": "Queue YAML workflow assignments", "operationId": "startWorkflow", "security": [{ "bearerAuth": [] }], "responses": { "202": { "description": "Parent run and child sessions" } } }
+    },
+    "/v1/tests/runs/{id}": {
+      "get": { "summary": "Get workflow run status", "operationId": "getWorkflowRun", "security": [{ "bearerAuth": [] }], "parameters": [{ "$ref": "#/components/parameters/IdPath" }], "responses": { "200": { "description": "Run and sessions" } } },
+      "delete": { "summary": "Request workflow cancellation", "operationId": "cancelWorkflow", "security": [{ "bearerAuth": [] }], "parameters": [{ "$ref": "#/components/parameters/IdPath" }], "responses": { "202": { "description": "Cancellation requested" } } }
+    },
+    "/v1/tests/runs/{id}/results": {
+      "get": { "summary": "Get workflow run results", "operationId": "getWorkflowResults", "security": [{ "bearerAuth": [] }], "parameters": [{ "$ref": "#/components/parameters/IdPath" }], "responses": { "200": { "description": "Run results" } } }
+    },
+    "/v1/sessions": {
+      "get": { "summary": "List workflow sessions", "operationId": "listWorkflowSessions", "security": [{ "bearerAuth": [] }], "responses": { "200": { "description": "Sessions" } } },
+      "post": { "summary": "Create a single-profile workflow session", "operationId": "startWorkflowSession", "security": [{ "bearerAuth": [] }], "responses": { "202": { "description": "Session queued" } } }
+    },
+    "/v1/sessions/{id}": {
+      "delete": { "summary": "Cancel a workflow session", "operationId": "cancelWorkflowSession", "security": [{ "bearerAuth": [] }], "parameters": [{ "$ref": "#/components/parameters/IdPath" }], "responses": { "202": { "description": "Cancellation requested" } } }
+    },
+    "/v1/runs/{id}/artifacts": {
+      "get": { "summary": "List workflow artifacts", "operationId": "listRunArtifacts", "security": [{ "bearerAuth": [] }], "parameters": [{ "$ref": "#/components/parameters/IdPath" }], "responses": { "200": { "description": "Artifacts" } } }
+    },
+    "/v1/runs/{id}/artifacts/{artifact_id}": {
+      "get": { "summary": "Download workflow artifact", "operationId": "downloadRunArtifact", "security": [{ "bearerAuth": [] }], "parameters": [{ "$ref": "#/components/parameters/IdPath" }, { "name": "artifact_id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }], "responses": { "200": { "description": "Artifact contents" } } }
+    },
     "/v1/accounts": {
       "get": { "summary": "List tenant account bindings", "operationId": "listAccounts", "security": [{ "bearerAuth": [] }], "responses": { "200": { "description": "Account bindings" } } }
     },
@@ -553,12 +589,12 @@
       "TransferInput": { "allOf": [ { "$ref": "#/components/schemas/StatusInput" }, { "type": "object", "required": ["machine_public_key"], "properties": { "machine_public_key": { "type": "string" } }, "additionalProperties": false } ] },
       "Device": { "type": "object", "required": ["id", "tenant_id", "name", "state", "execution_backend", "identity", "created_at", "updated_at"], "properties": {
         "id": { "type": "string", "format": "uuid" }, "tenant_id": { "type": "string", "format": "uuid" }, "name": { "type": "string" }, "state": { "type": "string", "enum": ["provisioning", "stopped", "starting", "running", "stopping", "failed", "destroyed"] },
-        "android_version": { "type": "integer" }, "execution_backend": { "type": "string", "enum": ["redroid-arm", "docker-android"] }, "identity": { "type": "object", "additionalProperties": true },
+        "android_version": { "type": "integer" }, "execution_backend": { "type": "string", "enum": ["redroid-arm", "docker-android"] }, "identity": { "type": "object", "additionalProperties": true }, "purpose": { "type": "string" }, "capabilities": { "type": "array", "items": { "type": "string" } },
         "created_at": { "type": "string", "format": "date-time" }, "updated_at": { "type": "string", "format": "date-time" }, "destroyed_at": { "type": "string", "format": "date-time" }
       }, "additionalProperties": false },
       "CreateDeviceInput": { "type": "object", "required": ["name"], "properties": {
         "name": { "type": "string", "minLength": 1, "maxLength": 120 }, "android_version": { "type": "integer", "minimum": 8, "maximum": 16 },
-        "execution_backend": { "type": "string", "enum": ["redroid-arm", "docker-android"] }, "identity": { "type": "object", "additionalProperties": true }
+        "execution_backend": { "type": "string", "enum": ["redroid-arm", "docker-android"] }, "identity": { "type": "object", "additionalProperties": true }, "purpose": { "type": "string" }, "capabilities": { "type": "array", "items": { "type": "string" } }
       }, "additionalProperties": false },
       "Lease": { "type": "object", "required": ["id", "state", "starts_at", "expires_at"], "properties": {
         "id": { "type": "string", "format": "uuid" }, "worker_id": { "type": "string", "format": "uuid" }, "state": { "type": "string" },

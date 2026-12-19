@@ -22,6 +22,8 @@ type createDeviceRequest struct {
 	AndroidVersion   *int            `json:"android_version"`
 	ExecutionBackend string          `json:"execution_backend"`
 	Identity         json.RawMessage `json:"identity"`
+	Purpose          string          `json:"purpose"`
+	Capabilities     []string        `json:"capabilities"`
 }
 
 func (a *API) createDevice(w http.ResponseWriter, r *http.Request) {
@@ -48,6 +50,16 @@ func (a *API) createDevice(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, r, http.StatusBadRequest, "invalid_request", "execution_backend must be redroid-arm or docker-android.")
 		return
 	}
+	if request.Purpose != "" && request.Purpose != "general" && request.Purpose != "app_testing" && request.Purpose != "account_management" {
+		httpx.Fail(w, r, http.StatusBadRequest, "invalid_request", "Invalid profile purpose.")
+		return
+	}
+	for _, capability := range request.Capabilities {
+		if capability != "general" && capability != "app_testing" && capability != "account_management" {
+			httpx.Fail(w, r, http.StatusBadRequest, "invalid_request", "Invalid profile capability.")
+			return
+		}
+	}
 	identity := request.Identity
 	if len(identity) == 0 {
 		identity = json.RawMessage(`{}`)
@@ -63,6 +75,8 @@ func (a *API) createDevice(w http.ResponseWriter, r *http.Request) {
 		AndroidVersion:   request.AndroidVersion,
 		ExecutionBackend: request.ExecutionBackend,
 		Identity:         identity,
+		Purpose:          request.Purpose,
+		Capabilities:     request.Capabilities,
 	})
 	if err != nil {
 		a.mapError(w, r, err)

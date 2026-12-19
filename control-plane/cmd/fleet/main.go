@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -75,7 +76,7 @@ func rootCommand() *cobra.Command {
 		}
 		return nil
 	}
-	root.AddCommand(c.authCommands(), c.deviceCommands(), c.appCommands(), c.serviceCommands(), c.accountCommands())
+	root.AddCommand(c.authCommands(), c.deviceCommands(), c.appCommands(), c.serviceCommands(), c.accountCommands(), c.testCommands(), c.snapshotCommands(), c.logCommand())
 	return root
 }
 
@@ -288,12 +289,16 @@ func (c *client) deviceCommands() *cobra.Command {
 	group.AddCommand(c.endpoint("destroy <profile-id>", "DELETE", devicePath, cobra.ExactArgs(1)))
 	var name string
 	var android int
+	var purpose string
+	var capabilities []string
 	create := &cobra.Command{Use: "create", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
-		return c.call(cmd, "POST", "/devices", map[string]any{"name": name, "android_version": android, "execution_backend": "redroid-arm"})
+		return c.call(cmd, "POST", "/devices", map[string]any{"name": name, "android_version": android, "execution_backend": "redroid-arm", "purpose": purpose, "capabilities": capabilities})
 	}}
 	create.Flags().StringVar(&name, "name", "", "Profile name")
 	_ = create.MarkFlagRequired("name")
 	create.Flags().IntVar(&android, "android", 14, "Android version")
+	create.Flags().StringVar(&purpose, "purpose", "general", "Profile purpose")
+	create.Flags().StringSliceVar(&capabilities, "capability", nil, "Declared profile capabilities")
 	group.AddCommand(create)
 	return group
 }
@@ -343,6 +348,7 @@ func (c *client) appCommands() *cobra.Command {
 		}
 		return c.appOperation(cmd, devicePath(args), "POST", "/install", map[string]string{"app_id": appID})
 	}}
+	install.Aliases = []string{"update"}
 	install.Flags().StringVar(&appID, "app", "", "Catalog or custom app ID")
 	install.Flags().StringVar(&customFile, "custom-file", "", "Upload and install a signed APK")
 	uninstall := &cobra.Command{Use: "uninstall <profile-id>", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
@@ -410,4 +416,157 @@ func (c *client) accountCommands() *cobra.Command {
 	bind.Flags().BoolVar(&confirm, "confirm-shared", false, "Confirm an existing account binding may be shared")
 	group.AddCommand(bind)
 	return group
+}
+
+func (c *client) snapshotCommands() *cobra.Command {
+	group := &cobra.Command{Use: "snapshot"}
+	path := func(args []string) string { return devicePath(args) + "/snapshots" }
+	group.AddCommand(c.endpoint("list <profile-id>", "GET", path, cobra.ExactArgs(1)), c.endpoint("create <profile-id>", "POST", path, cobra.ExactArgs(1)))
+	var snapshot string
+	restore := &cobra.Command{Use: "restore <profile-id>", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
+		return c.call(cmd, "POST", path(args)+"/"+url.PathEscape(snapshot)+"/restore", nil)
+	}}
+	restore.Flags().StringVar(&snapshot, "snapshot", "", "Checkpoint ID")
+	_ = restore.MarkFlagRequired("snapshot")
+	group.AddCommand(restore)
+	return group
+}
+
+func (c *client) testCommands() *cobra.Command {
+	group := &cobra.Command{Use: "test"}
+	runPath := func(args []string) string { return "/tests/runs/" + url.PathEscape(args[0]) }
+	group.AddCommand(c.endpoint("status <run-id>", "GET", runPath, cobra.ExactArgs(1)), c.endpoint("results <run-id>", "GET", func(args []string) string { return runPath(args) + "/results" }, cobra.ExactArgs(1)), c.endpoint("cancel <run-id>", "DELETE", runPath, cobra.ExactArgs(1)))
+	var profiles []string
+	var selector, mode, capture, report string
+	var parallel int
+	var wait bool
+	run := &cobra.Command{Use: "run <workflow.yaml>", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
+		raw, err := os.ReadFile(args[0])
+		if err != nil {
+			return err
+		}
+		var queued struct {
+			RunID      string   `json:"run_id"`
+			SessionIDs []string `json:"session_ids"`
+			State      string   `json:"state"`
+		}
+		body := map[string]any{"workflow_yaml": string(raw), "profiles": profiles, "selector": selector, "parallel": parallel, "evidence_mode": mode, "capture": capture}
+		if err := c.request(cmd.Context(), "POST", "/tests/run", body, true, &queued); err != nil {
+			return err
+		}
+		if !wait && report == "" {
+			return c.emit(queued)
+		}
+		deadline := time.Now().Add(11 * time.Minute)
+		for time.Now().Before(deadline) {
+			var result map[string]any
+			if err := c.request(cmd.Context(), "GET", "/tests/runs/"+url.PathEscape(queued.RunID)+"/results", nil, true, &result); err != nil {
+				return err
+			}
+			state := result["state"]
+			if state == "passed" || state == "failed" || state == "cancelled" {
+				if report != "" {
+					raw, err := json.MarshalIndent(result, "", "  ")
+					if err != nil {
+						return err
+					}
+					if err := os.WriteFile(report, raw, 0600); err != nil {
+						return err
+					}
+				}
+				if err := c.emit(result); err != nil {
+					return err
+				}
+				if state != "passed" {
+					return fmt.Errorf("workflow %s %v", queued.RunID, state)
+				}
+				return nil
+			}
+			select {
+			case <-cmd.Context().Done():
+				return cmd.Context().Err()
+			case <-time.After(time.Second):
+			}
+		}
+		return fmt.Errorf("workflow %s still running", queued.RunID)
+	}}
+	run.Flags().StringSliceVar(&profiles, "profile", nil, "Target profile IDs")
+	run.Flags().StringSliceVar(&profiles, "profiles", nil, "Target profile IDs")
+	run.Flags().StringVar(&selector, "selector", "", "Fleet selector")
+	run.Flags().IntVar(&parallel, "parallel", 1, "Maximum selector matches")
+	run.Flags().StringVar(&mode, "evidence-mode", "logs-only", "Evidence mode")
+	run.Flags().StringVar(&capture, "capture", "", "screenshots, video, or screenshots+video")
+	run.Flags().BoolVar(&wait, "wait", true, "Wait for workflow completion")
+	run.Flags().StringVar(&report, "report", "", "Write structured result JSON to a file")
+	group.AddCommand(run)
+	return group
+}
+
+func (c *client) logCommand() *cobra.Command {
+	var kind, exportDir string
+	command := &cobra.Command{Use: "logs <run-id>", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
+		base := "/runs/" + url.PathEscape(args[0]) + "/artifacts"
+		var list struct {
+			Artifacts []struct {
+				ID          string `json:"id"`
+				Name        string `json:"name"`
+				SessionID   string `json:"session_id"`
+				ContentType string `json:"content_type"`
+			} `json:"artifacts"`
+		}
+		if err := c.request(cmd.Context(), "GET", base, nil, true, &list); err != nil {
+			return err
+		}
+		if exportDir != "" {
+			if err := os.MkdirAll(exportDir, 0700); err != nil {
+				return err
+			}
+		}
+		for _, artifact := range list.Artifacts {
+			if artifact.ContentType != "text/plain" || kind != "" && artifact.Name != kind+".log" {
+				continue
+			}
+			data, err := c.download(cmd.Context(), base+"/"+url.PathEscape(artifact.ID))
+			if err != nil {
+				return err
+			}
+			if exportDir != "" {
+				name := filepath.Base(artifact.SessionID + "-" + artifact.Name)
+				if err := os.WriteFile(filepath.Join(exportDir, name), data, 0600); err != nil {
+					return err
+				}
+			} else if !c.quiet {
+				fmt.Fprintln(os.Stdout, artifact.Name)
+				_, _ = os.Stdout.Write(data)
+			}
+		}
+		return nil
+	}}
+	command.Flags().StringVar(&kind, "type", "", "appium or logcat")
+	command.Flags().StringVar(&exportDir, "export", "", "Directory for log files")
+	return command
+}
+
+func (c *client) download(ctx context.Context, path string) ([]byte, error) {
+	token, err := c.token(ctx)
+	if err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, "GET", strings.TrimRight(c.base, "/")+"/v1"+path, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	if cert := os.Getenv("FLEET_ACTIVATION"); cert != "" {
+		req.Header.Set("X-ZeloDroid-Activation", cert)
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, responseError{resp.StatusCode, "Artifact download failed"}
+	}
+	return io.ReadAll(io.LimitReader(resp.Body, 100<<20))
 }

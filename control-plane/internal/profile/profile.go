@@ -37,6 +37,8 @@ type Profile struct {
 	AndroidVersion   *int            `json:"android_version,omitempty"`
 	ExecutionBackend string          `json:"execution_backend"`
 	Identity         json.RawMessage `json:"identity"`
+	Purpose          string          `json:"purpose"`
+	Capabilities     []string        `json:"capabilities"`
 	CreatedAt        time.Time       `json:"created_at"`
 	UpdatedAt        time.Time       `json:"updated_at"`
 	DestroyedAt      *time.Time      `json:"destroyed_at,omitempty"`
@@ -57,6 +59,8 @@ type CreateInput struct {
 	AndroidVersion   *int
 	ExecutionBackend string
 	Identity         json.RawMessage
+	Purpose          string
+	Capabilities     []string
 }
 
 // Service owns profile persistence and lease acquisition.
@@ -71,7 +75,7 @@ func NewService(pool *pgxpool.Pool, leaseTTL time.Duration) *Service {
 }
 
 const profileColumns = `id, tenant_id, name, state, android_version, execution_backend,
-	identity, created_at, updated_at, destroyed_at`
+	identity, created_at, updated_at, destroyed_at,purpose,capabilities`
 
 type scanner interface {
 	Scan(dest ...any) error
@@ -81,10 +85,13 @@ func scanProfile(row scanner) (Profile, error) {
 	var item Profile
 	var identity []byte
 	if err := row.Scan(&item.ID, &item.TenantID, &item.Name, &item.State, &item.AndroidVersion,
-		&item.ExecutionBackend, &identity, &item.CreatedAt, &item.UpdatedAt, &item.DestroyedAt); err != nil {
+		&item.ExecutionBackend, &identity, &item.CreatedAt, &item.UpdatedAt, &item.DestroyedAt, &item.Purpose, &item.Capabilities); err != nil {
 		return Profile{}, err
 	}
 	item.Identity = json.RawMessage(identity)
+	if item.Capabilities == nil {
+		item.Capabilities = []string{}
+	}
 	return item, nil
 }
 
@@ -186,6 +193,20 @@ func (s *Service) Create(ctx context.Context, tenantID uuid.UUID, input CreateIn
 	if name == "" || len([]rune(name)) > 120 {
 		return Profile{}, errors.New("name must be 1-120 characters")
 	}
+	if input.Purpose == "" {
+		input.Purpose = "general"
+	}
+	if input.Purpose != "general" && input.Purpose != "app_testing" && input.Purpose != "account_management" {
+		return Profile{}, errors.New("invalid profile purpose")
+	}
+	if input.Capabilities == nil {
+		input.Capabilities = []string{}
+	}
+	for _, capability := range input.Capabilities {
+		if capability != "app_testing" && capability != "account_management" && capability != "general" {
+			return Profile{}, errors.New("invalid profile capability")
+		}
+	}
 	if input.AndroidVersion != nil && (*input.AndroidVersion < 8 || *input.AndroidVersion > 16) {
 		return Profile{}, errors.New("android_version must be between 8 and 16")
 	}
@@ -212,10 +233,10 @@ func (s *Service) Create(ctx context.Context, tenantID uuid.UUID, input CreateIn
 	defer func() { _ = tx.Rollback(ctx) }()
 
 	item, err := scanProfile(tx.QueryRow(ctx, `
-		INSERT INTO profiles (tenant_id, name, android_version, execution_backend, identity)
-		VALUES ($1, $2, $3, $4, $5)
+		INSERT INTO profiles (tenant_id, name, android_version, execution_backend, identity,purpose,capabilities)
+		VALUES ($1, $2, $3, $4, $5,$6,$7)
 		RETURNING `+profileColumns,
-		tenantID, name, input.AndroidVersion, backend, string(identity)))
+		tenantID, name, input.AndroidVersion, backend, string(identity), input.Purpose, input.Capabilities))
 	if err != nil {
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == "23505" {

@@ -1,0 +1,368 @@
+package httpapi
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/zelodroid/control-plane/internal/auth"
+	"github.com/zelodroid/control-plane/internal/db"
+	"github.com/zelodroid/control-plane/internal/httpx"
+)
+
+type workflowAssignment struct {
+	ProfileID    uuid.UUID `json:"profile_id"`
+	WorkflowYAML string    `json:"workflow_yaml"`
+	EvidenceMode string    `json:"evidence_mode,omitempty"`
+	Capture      string    `json:"capture,omitempty"`
+}
+
+type startWorkflowRequest struct {
+	WorkflowYAML string               `json:"workflow_yaml"`
+	Profiles     []uuid.UUID          `json:"profiles"`
+	Assignments  []workflowAssignment `json:"assignments"`
+	EvidenceMode string               `json:"evidence_mode"`
+	Capture      string               `json:"capture"`
+	Selector     string               `json:"selector"`
+	Parallel     int                  `json:"parallel"`
+}
+
+type sessionSummary struct {
+	ID           uuid.UUID       `json:"id"`
+	RunID        uuid.UUID       `json:"run_id"`
+	ProfileID    uuid.UUID       `json:"profile_id"`
+	State        string          `json:"state"`
+	EvidenceMode string          `json:"evidence_mode"`
+	CreatedAt    time.Time       `json:"created_at"`
+	CompletedAt  *time.Time      `json:"completed_at,omitempty"`
+	Result       json.RawMessage `json:"result,omitempty"`
+}
+
+func scanSession(row pgx.Row) (sessionSummary, error) {
+	var session sessionSummary
+	err := row.Scan(&session.ID, &session.RunID, &session.ProfileID, &session.State, &session.EvidenceMode, &session.CreatedAt, &session.CompletedAt, &session.Result)
+	return session, err
+}
+
+const sessionColumns = `s.id,s.run_id,s.profile_id,s.state,s.evidence_mode,s.created_at,s.completed_at,s.result`
+
+func (a *API) listFleetSelectors(w http.ResponseWriter, r *http.Request) {
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"capability": []string{"app_testing", "account_management", "general"}, "purpose": []string{"app_testing", "account_management", "general"}, "status": []string{"ready", "running"}})
+}
+
+func (a *API) selectWorkflowProfiles(r *http.Request, tenant uuid.UUID, selector string, parallel int) ([]uuid.UUID, error) {
+	if parallel == 0 {
+		parallel = 1
+	}
+	if parallel < 1 || parallel > 10 {
+		return nil, fmt.Errorf("parallel must be 1-10")
+	}
+	var capability, purpose string
+	seen := map[string]bool{}
+	for _, part := range strings.Split(selector, ",") {
+		key, value, ok := strings.Cut(strings.TrimSpace(part), "=")
+		if !ok || seen[key] {
+			return nil, fmt.Errorf("invalid selector")
+		}
+		seen[key] = true
+		switch key {
+		case "capability", "purpose":
+			if value != "app_testing" && value != "account_management" && value != "general" {
+				return nil, fmt.Errorf("invalid selector value")
+			}
+			if key == "capability" {
+				capability = value
+			} else {
+				purpose = value
+			}
+		case "status":
+			if value != "ready" && value != "running" {
+				return nil, fmt.Errorf("workflow selector requires ready or running profiles")
+			}
+		default:
+			return nil, fmt.Errorf("unsupported selector field %q", key)
+		}
+	}
+	rows, err := a.pool.Query(r.Context(), `SELECT id FROM (SELECT DISTINCT ON(l.worker_id) p.id,p.created_at FROM profiles p JOIN leases l ON l.profile_id=p.id AND l.tenant_id=p.tenant_id WHERE p.tenant_id=$1 AND p.state='running' AND l.state='active' AND l.expires_at>now() AND l.worker_id IS NOT NULL AND ($2='' OR $2=ANY(p.capabilities)) AND ($3='' OR p.purpose=$3) AND NOT EXISTS(SELECT 1 FROM workflow_sessions s WHERE s.worker_id=l.worker_id AND s.state IN ('queued','running','cancel_requested')) ORDER BY l.worker_id,p.created_at,p.id) choices ORDER BY created_at,id LIMIT $4`, tenant, capability, purpose, parallel)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	ids := make([]uuid.UUID, 0)
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if len(ids) == 0 {
+		return nil, fmt.Errorf("no ready profiles match selector")
+	}
+	return ids, nil
+}
+
+func (a *API) startWorkflow(w http.ResponseWriter, r *http.Request) {
+	principal, _ := auth.PrincipalFrom(r.Context())
+	var request startWorkflowRequest
+	if err := httpx.DecodeJSON(w, r, &request); err != nil {
+		httpx.Fail(w, r, http.StatusBadRequest, "invalid_request", err.Error())
+		return
+	}
+	if request.Selector != "" {
+		if len(request.Assignments) > 0 || len(request.Profiles) > 0 {
+			httpx.Fail(w, r, http.StatusBadRequest, "invalid_request", "Selector and explicit profiles are mutually exclusive.")
+			return
+		}
+		profiles, err := a.selectWorkflowProfiles(r, principal.TenantID, request.Selector, request.Parallel)
+		if err != nil {
+			httpx.Fail(w, r, http.StatusBadRequest, "invalid_selector", err.Error())
+			return
+		}
+		request.Profiles = profiles
+	}
+	if len(request.Assignments) == 0 {
+		for _, id := range request.Profiles {
+			request.Assignments = append(request.Assignments, workflowAssignment{ProfileID: id, WorkflowYAML: request.WorkflowYAML, EvidenceMode: request.EvidenceMode, Capture: request.Capture})
+		}
+	}
+	if len(request.Assignments) == 0 || len(request.Assignments) > 10 {
+		httpx.Fail(w, r, http.StatusBadRequest, "invalid_request", "Provide 1-10 workflow assignments.")
+		return
+	}
+	if strings.HasSuffix(r.URL.Path, "/sessions") && len(request.Assignments) != 1 {
+		httpx.Fail(w, r, http.StatusBadRequest, "invalid_request", "A session requires exactly one profile.")
+		return
+	}
+	type assignment struct {
+		workflowAssignment
+		Definition workflowDefinition
+		SessionID  uuid.UUID
+		WorkerID   uuid.UUID
+	}
+	assignments := make([]assignment, 0, len(request.Assignments))
+	seen := make(map[uuid.UUID]bool)
+	for _, item := range request.Assignments {
+		if item.ProfileID == uuid.Nil || seen[item.ProfileID] {
+			httpx.Fail(w, r, http.StatusBadRequest, "invalid_request", "Each assignment requires a distinct profile.")
+			return
+		}
+		seen[item.ProfileID] = true
+		definition, err := parseWorkflow(item.WorkflowYAML)
+		if err != nil {
+			httpx.Fail(w, r, http.StatusBadRequest, "invalid_workflow", err.Error())
+			return
+		}
+		if item.EvidenceMode == "" {
+			item.EvidenceMode = "logs-only"
+		}
+		if item.EvidenceMode != "logs-only" && item.EvidenceMode != "assigned-capture" && item.EvidenceMode != "failure-capture" {
+			httpx.Fail(w, r, http.StatusBadRequest, "invalid_request", "Invalid evidence mode.")
+			return
+		}
+		if item.EvidenceMode == "assigned-capture" && item.Capture != "screenshots" && item.Capture != "video" && item.Capture != "screenshots+video" {
+			httpx.Fail(w, r, http.StatusBadRequest, "invalid_request", "Assigned capture requires screenshots, video, or both.")
+			return
+		}
+		assignments = append(assignments, assignment{workflowAssignment: item, Definition: definition, SessionID: uuid.New()})
+	}
+	tx, err := db.Begin(r.Context(), a.pool)
+	if err != nil {
+		a.mapError(w, r, err)
+		return
+	}
+	defer tx.Rollback(r.Context())
+	ctx := db.WithTransaction(r.Context(), tx)
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`, "workflow:"+principal.TenantID.String()); err != nil {
+		a.mapError(w, r, err)
+		return
+	}
+	var active int
+	err = tx.QueryRow(ctx, `SELECT count(*) FROM workflow_sessions s JOIN workflow_runs r ON r.id=s.run_id WHERE r.tenant_id=$1 AND s.state IN ('queued','running','cancel_requested')`, principal.TenantID).Scan(&active)
+	if err != nil {
+		a.mapError(w, r, err)
+		return
+	}
+	if active+len(assignments) > 10 {
+		httpx.Fail(w, r, http.StatusConflict, "concurrency_limit", "Tenant workflow concurrency is exhausted.")
+		return
+	}
+	workers := make(map[uuid.UUID]bool)
+	for i := range assignments {
+		item := &assignments[i]
+		err = tx.QueryRow(ctx, `SELECT l.worker_id FROM profiles p JOIN leases l ON l.profile_id=p.id AND l.tenant_id=p.tenant_id WHERE p.id=$1 AND p.tenant_id=$2 AND p.state='running' AND l.state='active' AND l.expires_at>now() AND l.worker_id IS NOT NULL FOR UPDATE OF p`, item.ProfileID, principal.TenantID).Scan(&item.WorkerID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			httpx.Fail(w, r, http.StatusConflict, "state_conflict", "Each profile must have an active worker lease.")
+			return
+		}
+		if err != nil {
+			a.mapError(w, r, err)
+			return
+		}
+		if item.Definition.RequiresUnbound {
+			var bound bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM profile_account_bindings WHERE profile_id=$1)`, item.ProfileID).Scan(&bound); err != nil {
+				a.mapError(w, r, err)
+				return
+			}
+			if bound {
+				httpx.Fail(w, r, http.StatusConflict, "account_bound", "Workflow requires an unbound profile.")
+				return
+			}
+		}
+		if workers[item.WorkerID] {
+			httpx.Fail(w, r, http.StatusConflict, "worker_capacity", "Current worker runtime supports one active workflow per worker.")
+			return
+		}
+		workers[item.WorkerID] = true
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`, "workflow-worker:"+item.WorkerID.String()); err != nil {
+			a.mapError(w, r, err)
+			return
+		}
+		var busy bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM workflow_sessions WHERE worker_id=$1 AND state IN ('queued','running','cancel_requested'))`, item.WorkerID).Scan(&busy); err != nil {
+			a.mapError(w, r, err)
+			return
+		}
+		if busy {
+			httpx.Fail(w, r, http.StatusConflict, "worker_capacity", "Worker is already executing a workflow.")
+			return
+		}
+	}
+	runID := uuid.New()
+	name := assignments[0].Definition.Name
+	if len(assignments) > 1 {
+		name = "Parallel workflow run"
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO workflow_runs(id,tenant_id,created_by,name) VALUES($1,$2,$3,$4)`, runID, principal.TenantID, principal.SubjectID, name); err != nil {
+		a.mapError(w, r, err)
+		return
+	}
+	for _, item := range assignments {
+		workflowJSON, _ := json.Marshal(item.Definition)
+		command, err := a.workers.EnqueueCommand(ctx, item.WorkerID, "workflow.run", map[string]any{"device_id": item.ProfileID, "run_id": runID, "session_id": item.SessionID, "workflow": item.Definition, "evidence_mode": item.EvidenceMode, "capture": item.Capture})
+		if err != nil {
+			a.mapError(w, r, err)
+			return
+		}
+		_, err = tx.Exec(ctx, `INSERT INTO workflow_sessions(id,run_id,profile_id,worker_id,command_id,workflow,evidence_mode) VALUES($1,$2,$3,$4,$5,$6,$7)`, item.SessionID, runID, item.ProfileID, item.WorkerID, command.ID, workflowJSON, item.EvidenceMode)
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+			httpx.Fail(w, r, http.StatusConflict, "profile_busy", "A profile already has a workflow.")
+			return
+		}
+		if err != nil {
+			a.mapError(w, r, err)
+			return
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		a.mapError(w, r, err)
+		return
+	}
+	ids := make([]uuid.UUID, 0, len(assignments))
+	for _, item := range assignments {
+		ids = append(ids, item.SessionID)
+	}
+	a.recordPrincipalAudit(r, principal, "workflow.started", "run", runID.String(), http.StatusAccepted, map[string]any{"session_ids": ids})
+	httpx.WriteJSON(w, http.StatusAccepted, map[string]any{"run_id": runID, "session_ids": ids, "state": "queued"})
+}
+
+func (a *API) listWorkflowSessions(w http.ResponseWriter, r *http.Request) {
+	principal, _ := auth.PrincipalFrom(r.Context())
+	rows, err := a.pool.Query(r.Context(), `SELECT `+sessionColumns+` FROM workflow_sessions s JOIN workflow_runs r ON r.id=s.run_id WHERE r.tenant_id=$1 ORDER BY s.created_at DESC LIMIT 200`, principal.TenantID)
+	if err != nil {
+		a.mapError(w, r, err)
+		return
+	}
+	defer rows.Close()
+	sessions := make([]sessionSummary, 0)
+	for rows.Next() {
+		item, err := scanSession(rows)
+		if err != nil {
+			a.mapError(w, r, err)
+			return
+		}
+		sessions = append(sessions, item)
+	}
+	if err := rows.Err(); err != nil {
+		a.mapError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"sessions": sessions})
+}
+
+func (a *API) getWorkflowRun(w http.ResponseWriter, r *http.Request) {
+	principal, _ := auth.PrincipalFrom(r.Context())
+	id, err := routeID(r, "id")
+	if err != nil {
+		httpx.Fail(w, r, http.StatusBadRequest, "invalid_request", err.Error())
+		return
+	}
+	var name, state string
+	var created time.Time
+	var completed *time.Time
+	err = a.pool.QueryRow(r.Context(), `SELECT name,state,created_at,completed_at FROM workflow_runs WHERE id=$1 AND tenant_id=$2`, id, principal.TenantID).Scan(&name, &state, &created, &completed)
+	if errors.Is(err, pgx.ErrNoRows) {
+		httpx.Fail(w, r, http.StatusNotFound, "not_found", "Workflow run not found.")
+		return
+	}
+	if err != nil {
+		a.mapError(w, r, err)
+		return
+	}
+	rows, err := a.pool.Query(r.Context(), `SELECT `+sessionColumns+` FROM workflow_sessions s WHERE s.run_id=$1 ORDER BY s.created_at,s.id`, id)
+	if err != nil {
+		a.mapError(w, r, err)
+		return
+	}
+	defer rows.Close()
+	sessions := make([]sessionSummary, 0)
+	for rows.Next() {
+		item, err := scanSession(rows)
+		if err != nil {
+			a.mapError(w, r, err)
+			return
+		}
+		sessions = append(sessions, item)
+	}
+	if err := rows.Err(); err != nil {
+		a.mapError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"run_id": id, "name": name, "state": state, "created_at": created, "completed_at": completed, "sessions": sessions})
+}
+
+func (a *API) cancelWorkflow(w http.ResponseWriter, r *http.Request) {
+	principal, _ := auth.PrincipalFrom(r.Context())
+	id, err := routeID(r, "id")
+	if err != nil {
+		httpx.Fail(w, r, http.StatusBadRequest, "invalid_request", err.Error())
+		return
+	}
+	bySession := strings.HasPrefix(r.URL.Path, "/v1/sessions/")
+	conn := db.Conn(r.Context(), a.pool)
+	filter := "r.id=$1"
+	if bySession {
+		filter = "s.id=$1"
+	}
+	tag, err := conn.Exec(r.Context(), `UPDATE workflow_sessions s SET state='cancel_requested' FROM workflow_runs r WHERE r.id=s.run_id AND r.tenant_id=$2 AND `+filter+` AND s.state IN ('queued','running','cancel_requested')`, id, principal.TenantID)
+	if err != nil {
+		a.mapError(w, r, err)
+		return
+	}
+	if tag.RowsAffected() == 0 {
+		httpx.Fail(w, r, http.StatusConflict, "state_conflict", "No active workflow matched.")
+		return
+	}
+	httpx.WriteJSON(w, http.StatusAccepted, map[string]string{"state": "cancel_requested"})
+}

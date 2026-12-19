@@ -33,11 +33,7 @@ func registerAppExecutors(a *Agent, cfg RuntimeConfig, adb func(context.Context,
 		}
 		// Confirm that the single configured ADB endpoint still belongs to the
 		// requested profile before reading or modifying its packages.
-		port, err := runCommand(ctx, cfg.DockerBinary, "port", containerName(payload.DeviceID), "5555/tcp")
-		if err != nil || strings.TrimSpace(string(port)) != cfg.ADBSerial {
-			return payload, fmt.Errorf("requested profile is not mapped to the configured ADB endpoint")
-		}
-		return payload, nil
+		return payload, checkRuntimeTarget(ctx, cfg, payload.DeviceID)
 	}
 
 	a.RegisterExecutor("apps.list", func(ctx context.Context, command Command) (map[string]any, error) {
@@ -134,4 +130,15 @@ func registerAppExecutors(a *Agent, cfg RuntimeConfig, adb func(context.Context,
 		}
 		return map[string]any{"package_name": payload.PackageName, "installed": true}, nil
 	})
+}
+
+func checkRuntimeTarget(ctx context.Context, cfg RuntimeConfig, deviceID string) error {
+	if deviceID == "" {
+		return fmt.Errorf("device_id is required")
+	}
+	port, err := runCommand(ctx, cfg.DockerBinary, "port", containerName(deviceID), "5555/tcp")
+	if err != nil || strings.TrimSpace(string(port)) != cfg.ADBSerial {
+		return fmt.Errorf("requested profile is not mapped to the configured ADB endpoint")
+	}
+	return nil
 }

@@ -64,6 +64,7 @@ func RegisterRuntime(a *Agent, cfg RuntimeConfig) {
 		return runCommand(ctx, cfg.ADBBinary, full...)
 	}
 	registerAppExecutors(a, cfg, adb)
+	registerWorkflowExecutor(a, cfg, adb)
 
 	a.RegisterExecutor("device.start", func(ctx context.Context, command Command) (map[string]any, error) {
 		var payload struct {

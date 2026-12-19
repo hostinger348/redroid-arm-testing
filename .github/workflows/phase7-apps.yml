@@ -27,10 +27,41 @@ jobs:
           cat > AndroidManifest.xml <<'EOF'
           <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.zelodroid.phase7fixture" android:versionCode="1" android:versionName="1.0">
             <uses-sdk android:minSdkVersion="23" android:targetSdkVersion="35" />
-            <application android:label="Phase 7 APK fixture" android:hasCode="false" />
+            <application android:label="Phase 7 APK fixture">
+              <activity android:name=".MainActivity" android:exported="true">
+                <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+              </activity>
+            </application>
           </manifest>
           EOF
           aapt package -f -M AndroidManifest.xml -I "$ANDROID_HOME/platforms/android-35/android.jar" -F unsigned.apk
+          mkdir -p classes dex
+          cat > MainActivity.java <<'EOF'
+          package com.zelodroid.phase7fixture;
+          import android.app.Activity;
+          import android.os.Bundle;
+          import android.widget.LinearLayout;
+          import android.widget.TextView;
+          import android.widget.EditText;
+          public class MainActivity extends Activity {
+            @Override public void onCreate(Bundle state) {
+              super.onCreate(state);
+              LinearLayout view = new LinearLayout(this);
+              view.setOrientation(LinearLayout.VERTICAL);
+              TextView label = new TextView(this);
+              label.setText("ZeloDroid Phase 7");
+              label.setContentDescription("phase7-label");
+              view.addView(label);
+              EditText input = new EditText(this);
+              input.setContentDescription("phase7-input");
+              view.addView(input);
+              setContentView(view);
+            }
+          }
+          EOF
+          javac --release 8 -classpath "$ANDROID_HOME/platforms/android-35/android.jar" -d classes MainActivity.java
+          d8 --min-api 23 --lib "$ANDROID_HOME/platforms/android-35/android.jar" --output dex classes/com/zelodroid/phase7fixture/MainActivity.class
+          (cd dex && aapt add ../unsigned.apk classes.dex)
           keytool -genkeypair -keystore fixture.jks -storepass fixture -keypass fixture -alias fixture -keyalg RSA -keysize 2048 -validity 7 -dname 'CN=ZeloDroid lab fixture'
           zipalign -f 4 unsigned.apk aligned.apk
           apksigner sign --ks fixture.jks --ks-pass pass:fixture --key-pass pass:fixture --out fixture.apk aligned.apk
@@ -61,11 +92,22 @@ jobs:
     env:
       ZELODROID_TEST_DATABASE_URL: postgres://zelo:zelo@127.0.0.1:5432/zelodroid_control_plane_test?sslmode=disable
       ZELODROID_ADB_SERIAL: 127.0.0.1:5555
+      ZELODROID_ARTIFACT_S3_ENDPOINT: http://127.0.0.1:9000
+      ZELODROID_ARTIFACT_S3_BUCKET: phase7-evidence
+      ZELODROID_ARTIFACT_S3_ACCESS_KEY: phase7lab
+      ZELODROID_ARTIFACT_S3_SECRET_KEY: phase7lab-fixture-only
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
           go-version: '1.27.5'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
       - uses: actions/download-artifact@v4
         with:
           name: phase7-fixture
@@ -73,11 +115,26 @@ jobs:
       - name: Install runtime tools and binderfs
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y adb aapt apksigner
+          sudo apt-get install -y adb aapt apksigner android-sdk
           sudo modprobe binder_linux devices=binder,hwbinder,vndbinder
           sudo mkdir -p /dev/binderfs
           if ! mountpoint -q /dev/binderfs; then sudo mount -t binder binder /dev/binderfs; fi
           sudo chmod 0666 /dev/binderfs/binder /dev/binderfs/hwbinder /dev/binderfs/vndbinder || true
+      - name: Start pinned Appium and object storage
+        run: |
+          set -euo pipefail
+          echo 'ANDROID_HOME=/usr/lib/android-sdk' >> "$GITHUB_ENV"
+          echo 'ANDROID_SDK_ROOT=/usr/lib/android-sdk' >> "$GITHUB_ENV"
+          export ANDROID_HOME=/usr/lib/android-sdk ANDROID_SDK_ROOT=/usr/lib/android-sdk
+          npm install -g appium@2.19.0
+          appium driver install uiautomator2@4.2.1
+          nohup appium --address 127.0.0.1 --port 4723 --log-level warn > "$RUNNER_TEMP/appium.log" 2>&1 &
+          docker run -d --name phase7-minio -p 127.0.0.1:9000:9000 -e MINIO_ROOT_USER="$ZELODROID_ARTIFACT_S3_ACCESS_KEY" -e MINIO_ROOT_PASSWORD="$ZELODROID_ARTIFACT_S3_SECRET_KEY" quay.io/minio/minio:RELEASE.2025-04-22T22-12-26Z server /data
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:4723/status >/dev/null && curl -fsS http://127.0.0.1:9000/minio/health/ready >/dev/null; then exit 0; fi
+            sleep 2
+          done
+          exit 1
       - name: Build and verify worker
         run: |
           cd worker-agent
@@ -93,6 +150,8 @@ jobs:
           export ZELODROID_E2E_APK="$GITHUB_WORKSPACE/fixture/fixture.apk"
           export ZELODROID_E2E_WORKER_BINARY="$RUNNER_TEMP/phase7-worker"
           export ZELODROID_E2E_FLEET_BINARY="$RUNNER_TEMP/fleet"
+          export ZELODROID_E2E_WORKFLOW=1
+          export ZELODROID_E2E_EVIDENCE_DIR="$GITHUB_WORKSPACE/evidence"
           mkdir -p "$GITHUB_WORKSPACE/evidence"
           cd control-plane
           go test ./internal/httpapi -run 'TestOpenAPI|TestAppsE2E' -count=1 -json | tee "$GITHUB_WORKSPACE/evidence/phase7-apps.jsonl"
@@ -103,6 +162,8 @@ jobs:
             docker logs --tail 100 "$container" || true
             docker rm -f "$container" || true
           done
+          docker rm -f phase7-minio >/dev/null 2>&1 || true
+          if [ -f "$RUNNER_TEMP/appium.log" ]; then tail -100 "$RUNNER_TEMP/appium.log"; fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -226,6 +226,11 @@ func (a *API) workerCommandResult(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, r, http.StatusServiceUnavailable, "service_unavailable", "App result could not be recorded. Retry.")
 		return
 	}
+	if applyErr := a.applyWorkflowResult(ctx, command); applyErr != nil {
+		a.logger.Warn("workflow result rejected", "command_id", command.ID.String(), "error", applyErr)
+		httpx.Fail(w, r, http.StatusServiceUnavailable, "service_unavailable", "Workflow result could not be recorded. Retry.")
+		return
+	}
 	if err := tx.Commit(r.Context()); err != nil {
 		a.mapError(w, r, err)
 		return

@@ -12,6 +12,9 @@ import (
 	"slices"
 	"testing"
 	"time"
+
+	"github.com/minio/minio-go/v7"
+	"github.com/minio/minio-go/v7/pkg/credentials"
 )
 
 // TestAppsE2E uses the compiled worker and an actual Redroid container. All
@@ -92,7 +95,7 @@ func TestAppsE2E(t *testing.T) {
 		}
 		time.Sleep(time.Second)
 	}
-	device := we.env.request(t, http.MethodPost, "/v1/devices", admin.Token, map[string]any{"name": "phase7-apps-e2e"}, nil)
+	device := we.env.request(t, http.MethodPost, "/v1/devices", admin.Token, map[string]any{"name": "phase7-apps-e2e", "purpose": "app_testing", "capabilities": []string{"app_testing"}}, nil)
 	requireStatus(t, device, 201)
 	deviceID := nestedID(t, device.Body, "device", "id")
 	base := "/v1/devices/" + deviceID
@@ -170,6 +173,84 @@ func TestAppsE2E(t *testing.T) {
 		t.Log("CLI and REST installed app lists match")
 	}
 	t.Logf("installed APK confirmed in %.2fs", time.Since(installStart).Seconds())
+	if os.Getenv("ZELODROID_E2E_WORKFLOW") == "1" {
+		client, err := minio.New("127.0.0.1:9000", &minio.Options{Creds: credentials.NewStaticV4(os.Getenv("ZELODROID_ARTIFACT_S3_ACCESS_KEY"), os.Getenv("ZELODROID_ARTIFACT_S3_SECRET_KEY"), ""), Secure: false})
+		if err != nil {
+			t.Fatal(err)
+		}
+		bucket := os.Getenv("ZELODROID_ARTIFACT_S3_BUCKET")
+		if err := client.MakeBucket(context.Background(), bucket, minio.MakeBucketOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		yaml := `name: Android fixture workflow
+app_package: com.zelodroid.phase7fixture
+app_activity: .MainActivity
+requires_unbound: true
+steps:
+  - action: wait
+    duration_ms: 500
+  - action: assert
+    using: accessibility id
+    locator: phase7-label
+    text: ZeloDroid Phase 7
+  - action: type
+    using: accessibility id
+    locator: phase7-input
+    text: hello
+  - action: assert
+    using: accessibility id
+    locator: phase7-input
+    text: hello
+`
+		run := we.env.request(t, http.MethodPost, "/v1/fleets/run", admin.Token, map[string]any{"workflow_yaml": yaml, "selector": "capability=app_testing,status=ready", "parallel": 1, "evidence_mode": "assigned-capture", "capture": "screenshots"}, nil)
+		requireStatus(t, run, 202)
+		runID := nestedID(t, run.Body, "run_id")
+		for deadline := time.Now().Add(150 * time.Second); ; {
+			result := we.env.request(t, http.MethodGet, "/v1/tests/runs/"+runID+"/results", admin.Token, nil, nil)
+			requireStatus(t, result, 200)
+			state := decodeBody(t, result.Body)["state"]
+			if state == "passed" {
+				break
+			}
+			if state == "failed" || state == "cancelled" || time.Now().After(deadline) {
+				t.Fatalf("workflow did not pass: %s", result.Body)
+			}
+			time.Sleep(time.Second)
+		}
+		artifacts := we.env.request(t, http.MethodGet, "/v1/runs/"+runID+"/artifacts", admin.Token, nil, nil)
+		requireStatus(t, artifacts, 200)
+		entries := decodeBody(t, artifacts.Body)["artifacts"].([]any)
+		names := map[string]bool{}
+		for _, entry := range entries {
+			artifact := entry.(map[string]any)
+			name := artifact["name"].(string)
+			names[name] = true
+			download := we.env.request(t, http.MethodGet, "/v1/runs/"+runID+"/artifacts/"+artifact["id"].(string), admin.Token, nil, nil)
+			requireStatus(t, download, 200)
+			if len(download.Body) == 0 {
+				t.Fatalf("empty artifact %s", name)
+			}
+			if dir := os.Getenv("ZELODROID_E2E_EVIDENCE_DIR"); dir != "" {
+				if err := os.WriteFile(filepath.Join(dir, artifact["id"].(string)+"-"+name), download.Body, 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		if !names["report.json"] || !names["junit.xml"] || !names["step-001.png"] || !names["appium.log"] {
+			t.Fatalf("missing artifacts: %v", names)
+		}
+		var objects int
+		for item := range client.ListObjects(context.Background(), bucket, minio.ListObjectsOptions{Recursive: true, Prefix: admin.TenantID.String() + "/" + runID + "/"}) {
+			if item.Err != nil {
+				t.Fatal(item.Err)
+			}
+			objects++
+		}
+		if objects < len(entries) {
+			t.Fatalf("S3 expected %d stored artifacts; got %d", len(entries), objects)
+		}
+		t.Logf("Appium workflow passed: %d tenant-scoped S3 artifacts, JSON/JUnit and screenshots", objects)
+	}
 	unauthorized := we.env.request(t, http.MethodGet, base+"/apps", other.Token, nil, nil)
 	if unauthorized.Status == 200 {
 		t.Fatal("cross-tenant device exposure")
