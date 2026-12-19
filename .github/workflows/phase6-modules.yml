@@ -796,7 +796,7 @@ jobs:
         run: |
           set -euo pipefail
           n="${{ inputs.fleet_clones }}"
-          if [ "$n" -gt 4 ]; then n=4; fi
+          if [ "$n" -gt 5 ]; then n=5; fi
           if [ "$n" -lt 1 ]; then echo "no fleet clones requested"; exit 0; fi
 
           # The primary instance is stopped so the module-installed /data is
@@ -821,6 +821,10 @@ jobs:
           starts=()
           ports=()
           stages=()
+          profiles=()
+          serials=()
+          androids=()
+          boot_times=()
           failed=0
           for i in $(seq 1 "$n"); do
             profile="$STAGE_DIR/fleet$i.json"
@@ -857,6 +861,25 @@ jobs:
               chmod 0755 /data/adb/modules/zelodroid_identity/*.sh
             '
 
+            # Every clone gets its own binderfs superblock. Sharing the host
+            # binder device leaves the second Android stuck before
+            # sys.boot_completed even though adbd and the props are up.
+            bdir="/dev/binderfs-f$i"
+            sudo mkdir -p "$bdir"
+            sudo umount "$bdir" >/dev/null 2>&1 || true
+            if sudo mount -t binder binder "$bdir" 2>/dev/null; then
+              sudo chmod 0666 "$bdir/binder" "$bdir/hwbinder" "$bdir/vndbinder" "$bdir/binder-control" 2>/dev/null || true
+              binder_args=(
+                -v "$bdir:/dev/binderfs"
+                -v "$bdir/binder:/dev/binder"
+                -v "$bdir/hwbinder:/dev/hwbinder"
+                -v "$bdir/vndbinder:/dev/vndbinder"
+              )
+            else
+              echo "warning: binderfs mount failed for clone $i" >&2
+              binder_args=()
+            fi
+
             port=$((5555 + i))
             starts[$i]="$(date +%s)"
             docker run -d --privileged --name "rd-f$i" \
@@ -871,7 +894,12 @@ jobs:
               androidboot.redroid_dpi=420 >/dev/null
             ports[$i]="$port"
             stages[$i]="$stage"
+            profiles[$i]="$profile"
+          done
 
+          for i in $(seq 1 "$n"); do
+            port="${ports[$i]}"
+            profile="${profiles[$i]}"
             booted=0
             for attempt in $(seq 1 90); do
               timeout 5 adb connect "127.0.0.1:$port" >/dev/null 2>&1 || true
@@ -885,13 +913,25 @@ jobs:
             expected_serial="$(jq -r '.device.serialno' "$profile")"
             expected_android="$(jq -r '.secure.android_id' "$profile")"
             expected_model="$(jq -r '.device.model' "$profile")"
+            expected_imei="$(jq -r '.telephony.imei' "$profile")"
+            expected_gaid="$(jq -r '.advertising.gaid' "$profile")"
+            expected_tz="$(jq -r '.locale.timezone' "$profile")"
+            sms_number="$(sed -n 's/^SMS_NUMBER=//p' "${stages[$i]}/sms.conf" | head -n1 || true)"
             serial="$(timeout 10 adb -s "127.0.0.1:$port" shell getprop ro.serialno | tr -d '\r' || true)"
             android_prop="$(timeout 10 adb -s "127.0.0.1:$port" shell getprop persist.vendor.android_id | tr -d '\r' || true)"
             model="$(timeout 10 adb -s "127.0.0.1:$port" shell getprop ro.product.model | tr -d '\r' || true)"
+            imei_prop="$(timeout 10 adb -s "127.0.0.1:$port" shell getprop ro.telephony.imei | tr -d '\r' || true)"
+            gaid_prop="$(timeout 10 adb -s "127.0.0.1:$port" shell getprop persist.vendor.advertising.id | tr -d '\r' || true)"
+            msisdn_prop="$(timeout 10 adb -s "127.0.0.1:$port" shell getprop persist.vendor.radio.msisdn | tr -d '\r' || true)"
+            tz_prop="$(timeout 10 adb -s "127.0.0.1:$port" shell getprop persist.sys.timezone | tr -d '\r' || true)"
             host_prop="$(timeout 10 adb -s "127.0.0.1:$port" shell getprop ro.build.host | tr -d '\r' || true)"
             frame="evidence/fleet-frame-$i.png"
             timeout 20 adb -s "127.0.0.1:$port" exec-out screencap -p > "$frame" || true
             frame_bytes="$(stat -c %s "$frame" 2>/dev/null || echo 0)"
+
+            serials[$i]="$serial"
+            androids[$i]="$android_prop"
+            boot_times[$i]="$seconds"
 
             {
               echo "fleet_${i}_boot_seconds=${seconds}"
@@ -899,6 +939,10 @@ jobs:
               echo "fleet_${i}_serial_match=$([ "$serial" = "$expected_serial" ] && echo yes || echo no)"
               echo "fleet_${i}_android_id_match=$([ "$android_prop" = "$expected_android" ] && echo yes || echo no)"
               echo "fleet_${i}_model_match=$([ "$model" = "$expected_model" ] && echo yes || echo no)"
+              echo "fleet_${i}_imei_match=$([ "$imei_prop" = "$expected_imei" ] && echo yes || echo no)"
+              echo "fleet_${i}_gaid_match=$([ "$gaid_prop" = "$expected_gaid" ] && echo yes || echo no)"
+              echo "fleet_${i}_msisdn_match=$([ "$msisdn_prop" = "$sms_number" ] && echo yes || echo no)"
+              echo "fleet_${i}_timezone_match=$([ "$tz_prop" = "$expected_tz" ] && echo yes || echo no)"
               echo "fleet_${i}_host=${host_prop:-missing}"
               echo "fleet_${i}_frame_bytes=${frame_bytes}"
             } | tee -a evidence/fleet.txt
@@ -910,16 +954,44 @@ jobs:
             [ "$serial" = "$expected_serial" ] || failed=1
             [ "$android_prop" = "$expected_android" ] || failed=1
             [ "$model" = "$expected_model" ] || failed=1
+            [ "$imei_prop" = "$expected_imei" ] || failed=1
+            [ "$gaid_prop" = "$expected_gaid" ] || failed=1
+            [ "$msisdn_prop" = "$sms_number" ] || failed=1
+            [ "$tz_prop" = "$expected_tz" ] || failed=1
             [ "$frame_bytes" -gt 1000 ] || failed=1
             case "$host_prop" in
               *zelodroid*) echo "fleet $i host prop leaks the vendor name"; failed=1 ;;
             esac
           done
 
+          dup_serial="$(printf '%s\n' "${serials[@]}" | sort | uniq -d)"
+          dup_android="$(printf '%s\n' "${androids[@]}" | sort | uniq -d)"
+          if [ -n "$dup_serial" ]; then
+            echo "duplicate serials: $dup_serial" | tee -a evidence/fleet.txt
+            failed=1
+          fi
+          if [ -n "$dup_android" ]; then
+            echo "duplicate android ids: $dup_android" | tee -a evidence/fleet.txt
+            failed=1
+          fi
+
+          sorted=($(printf '%s\n' "${boot_times[@]}" | sort -n))
+          count="${#sorted[@]}"
+          idx=$(( (95 * count + 99) / 100 - 1 ))
+          p95="${sorted[$idx]}"
+          max="${sorted[$((count - 1))]}"
+          {
+            echo "fleet_count=${count}"
+            echo "fleet_p95_seconds=${p95}"
+            echo "fleet_max_seconds=${max}"
+          } | tee -a evidence/fleet.txt
+
           for i in $(seq 1 "$n"); do
             docker rm -f "rd-f$i" >/dev/null 2>&1 || true
             docker volume rm "rd-f${i}-data" >/dev/null 2>&1 || true
             SMS_BASE_URL=http://127.0.0.1:8899 infra/sms/release.sh --conf "${stages[$i]}/sms.conf" >/dev/null 2>&1 || true
+            sudo umount "/dev/binderfs-f$i" >/dev/null 2>&1 || true
+            sudo rmdir "/dev/binderfs-f$i" >/dev/null 2>&1 || true
           done
           rm -f "$template"
           [ "$failed" = 0 ]
