@@ -131,7 +131,11 @@ runner; no number here is hand-written from memory.
   actor's GitHub account).
 - **Ledger:** 17 done, 3 partial (T-051, T-057, T-058 — all keybox material),
   0 pending (~95%); banking-grade Play Integrity remains the only missing
-  capability.
+  capability. The owner accepted the keybox/TEE limit and the SMS provider/inbox
+  inputs on 2026-12-19; the partial tasks stay recorded, and the capability
+  verdict is unchanged until real material is supplied.
+- **Weakness register:** `docs/phase-06/IDENTITY-MATRIX.md` now has every row
+  closed or owner-accepted except W-12 (scale and operations).
 
 ## Executive summary
 
@@ -156,7 +160,7 @@ Task count: **19 T-046�T-064 tasks + the 10.3b identity workstream = 20 items*
 | Bucket | Count | Items |
 |---|---:|---|
 | Done / verified | 17 (85%) | T-046, T-047, **T-048**, **T-049**, T-050, T-052, T-053 (closed, not adopted), T-054, T-055, T-056, T-059, T-060, T-061, T-062, T-063, T-064, 10.3b |
-| Partially done | 3 (15%) | T-051, T-057, T-058 (all owner keybox material) |
+| Partially done | 3 (15%) | T-051, T-057, T-058 (all owner keybox material; owner-accepted 2026-12-19) |
 | Pending / blocked | 0 (0%) | none |
 
 Effective completion is roughly **95%**. **Core acceptance is green, package

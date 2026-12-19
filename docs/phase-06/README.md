@@ -124,11 +124,11 @@ actor's GitHub account. The path is wired but has not been exercised yet.
 
 Three scoped test apps measure the image from inside a target:
 
-- `com.zelodroid.detect` — 27 checks, 2 owner-accepted flags (`emu.nfc`, `debug.adb`)
+- `com.zelodroid.detect` — 27 checks, 3 flags (`emu.nfc`, `net.proxy`, `debug.adb`; NFC and adb owner-accepted, the loopback proxy is the visible side of the egress layer)
 - `com.zelodroid.adsprobe` — 18 checks, **0 flags** (GAID, limit tracking, Play services, installer, fingerprint, WebView UA)
-- `com.zelodroid.strongdetect` — 36 checks, 10 flags (2 libc procfilter scope, 2 direct syscall, 1 child process, 1 uname, 1 keystore `Software`, 1 Widevine, 2 accepted)
+- `com.zelodroid.strongdetect` — 36 checks, 11 flags (7 high, 4 medium: 2 libc procfilter scope, 2 direct syscall, 1 child process, 1 uname, 1 keystore `Software`, 1 Widevine, 1 loopback proxy, 2 accepted)
 
-Run `50044560518` is the handover baseline. The strong detector's two libc flags
+Run `50339350148` is the current baseline. The strong detector's two libc flags
 mean the procfilter is still not applied inside that app; this is recorded as an
 open item, not as a passing result.
 
