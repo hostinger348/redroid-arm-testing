@@ -185,7 +185,7 @@ jobs:
           # Bundletool 1.17.2 embeds an x86-64 aapt2 for Linux. Use the pinned
           # official AArch64 build from Google Maven on this ARM64 runner.
           curl -fsSL -o "$RUNNER_TEMP/aapt2-arm64.jar" https://dl.google.com/dl/android/maven2/com/android/tools/build/aapt2/9.5.0-alpha08-16409357/aapt2-9.5.0-alpha08-16409357-linux_arm64.jar
-          echo "235df12381c9038bc76ebcfded84f009834ba35298a35433c6fc2dac6a44fdb  $RUNNER_TEMP/aapt2-arm64.jar" | sha256sum -c -
+          echo "235df12381c9038bc76ebcfdced84f009834ba35298a35433c6fc2dac6a44fdb  $RUNNER_TEMP/aapt2-arm64.jar" | sha256sum -c -
           mkdir -p "$RUNNER_TEMP/aapt2-arm64"
           unzip -q "$RUNNER_TEMP/aapt2-arm64.jar" -d "$RUNNER_TEMP/aapt2-arm64"
           chmod +x "$RUNNER_TEMP/aapt2-arm64/aapt2"
