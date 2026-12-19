@@ -1,0 +1,6 @@
+<testsuite name="4bfb19c6-4628-4627-ba9e-f4a9e9c6b95f" tests="4" failures="0">
+  <testcase name="1 wait" time="0.500"></testcase>
+  <testcase name="2 assert" time="0.020"></testcase>
+  <testcase name="3 type" time="0.021"></testcase>
+  <testcase name="4 assert" time="0.346"></testcase>
+</testsuite>

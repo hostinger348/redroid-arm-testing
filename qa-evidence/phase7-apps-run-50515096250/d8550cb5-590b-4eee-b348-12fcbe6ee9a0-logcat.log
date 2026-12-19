@@ -1,0 +1,20 @@
+--------- beginning of main
+12-19 17:10:16.310  2049  2049 I Zygote  : seccomp disabled by setenforce 0
+12-19 17:10:16.314  2049  2049 D CompatibilityChangeReporter: Compat change id reported: 171979766; UID 10070; state: ENABLED
+12-19 17:10:16.318  2049  2049 V GraphicsEnvironment: ANGLE Developer option for 'com.zelodroid.phase7fixture' set to: 'default'
+12-19 17:10:16.318  2049  2049 V GraphicsEnvironment: Neither updatable production driver nor prerelease driver is supported.
+12-19 17:10:16.318  2049  2049 D NetworkSecurityConfig: No Network Security Config specified, using platform default
+12-19 17:10:16.318  2049  2049 D NetworkSecurityConfig: No Network Security Config specified, using platform default
+12-19 17:10:16.320  2049  2068 D libEGL  : dlopen (libGLESv2_angle.so) success at 0x2739875bf095f09f
+12-19 17:10:16.395  2049  2066 D libEGL  : dlopen (libGLESv2_angle.so) success at 0x2739875bf095f09f
+12-19 17:10:16.419  2049  2066 I ANGLE   : Version (2.1.1 git hash: e37c6dd2e0e8), Renderer (Vulkan 1.2.0 (SwiftShader Device (LLVM 10.0.0) (0x0000C0DE)))
+12-19 17:10:16.419  2049  2066 E OpenGLRenderer: Device claims wide gamut support, cannot find matching config, error = EGL_SUCCESS
+12-19 17:10:16.419  2049  2066 W OpenGLRenderer: Failed to initialize 101010-2 format, error = EGL_SUCCESS
+12-19 17:10:16.422  2049  2066 I Gralloc4: mapper 4.x is not supported
+12-19 17:10:16.422  2049  2066 W Gralloc3: mapper 3.x is not supported
+12-19 17:10:16.422  2049  2066 W Gralloc4: allocator 4.x is not supported
+12-19 17:10:16.422  2049  2066 W Gralloc3: allocator 3.x is not supported
+12-19 17:10:16.423  2049  2066 E GraphicBufferAllocator: Failed to allocate (4 x 4) layerCount 1 format 43 usage b00: 3
+12-19 17:10:16.423  2049  2066 E AHardwareBuffer: GraphicBuffer(w=4, h=4, lc=1) failed (Unknown error -3), handle=0x0
+12-19 17:10:16.423  2049  2066 E GraphicBufferAllocator: Failed to allocate (4 x 4) layerCount 1 format 43 usage b00: 3
+12-19 17:10:16.423  2049  2066 E AHardwareBuffer: GraphicBuffer(w=4, h=4, lc=1) failed (Unknown error -3), handle=0x0

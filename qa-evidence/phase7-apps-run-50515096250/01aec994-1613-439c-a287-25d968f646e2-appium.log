@@ -1,0 +1,4 @@
+step 1 wait passed 500ms
+step 2 assert passed 20ms
+step 3 type passed 21ms
+step 4 assert passed 346ms
