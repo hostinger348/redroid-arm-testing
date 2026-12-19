@@ -1,7 +1,7 @@
 # Phase 6 � completion status (2026-12-17)
 
-Snapshot: last green run `50339350148`, commit `0809a9a`, verification
-`78 checks / 75 passed / 0 hard failures / 3 optional`. GPU renderer, six native
+Snapshot: last green run `50451526386`, commit `80d260b`, verification
+`79 checks / 76 passed / 0 hard failures / 3 optional`. GPU renderer, six native
 sensors, the SELinux status layer, **package hiding**, the **emulator/VM marker
 audit**, the **per-app build identity**, the **scoped identifier hooks**
 (serial, Android ID, IMEI/MEID/IMSI, package lists), the **profile geography
@@ -9,7 +9,8 @@ rule**, the **camera/telephony surface**, the
 **kernel identity**, the **location layer** (profile-driven mock GPS provider
 with a hidden mock flag, a restart watchdog and a neutral notification),
 the **per-instance egress proxy with credentials**, the **app-level egress
-proof**, the **allocated phone number**, the
+proof**, the **proxy pool allocator** (country filter, sticky lease,
+duplicate-free registry), the **allocated phone number**, the
 **per-instance identity allocator**, the
 **vendor-name-free property space**, the
 **hidden lab instruments** (the production install gate plus the HMA template),
@@ -41,8 +42,8 @@ without a HAL; owner-accepted as a documented gap on 2026-12-16).
 This is the handover snapshot. Everything below was measured on the ARM64
 runner; no number here is hand-written from memory.
 
-- **Golden image:** run `50339350148` (commit `0809a9a`) is green with 78 checks,
-  75 passed, 0 hard failures and 3 optional.
+- **Golden image:** run `50451526386` (commit `80d260b`) is green with 79 checks,
+  76 passed, 0 hard failures and 3 optional.
 - **Phone number / SMS:** `telephony.sms` selects the automatic policy
   (`mode: auto`, `rotate: session` by default; `daily` and `never` are
   implemented). `infra/sms/allocate.sh` derives the country
@@ -91,8 +92,17 @@ runner; no number here is hand-written from memory.
   proxy (`proxy_egress=ok code=404` on the test path) and the daemon log records
   `tunnel example.com:443`; `marker:egress` requires both. Apps that read
   the platform proxy (WebView, OkHttp, GMS) follow it; raw-socket/native traffic
-  needs a tun2socks or network-namespace layer, and the exit IP only changes when
-  the profile points at a real proxy pool endpoint.
+  needs a tun2socks or network-namespace layer. The endpoint now comes from a
+  pool: `infra/proxy/pool.sh` filters by the profile country, keeps a sticky
+  per-instance lease, refuses to share an endpoint while a free one exists, and
+  releases it on request; `infra/proxy/test_pool.sh` proves unique assignment,
+  sticky reuse, the country filter, release and rejection (6/6). The run
+  `50451526386` allocated `gateway:8889` (the second endpoint with its own
+  credentials) and `marker:proxy_pool` proves the daemon ran it
+  (`gateway -> 172.17.0.1:8889`, `self_test=ok`); the selected tinyproxy log
+  records the egress. CI uses two local endpoints; a real provider export plugs
+  in via `ZELO_PROXY_POOL`, and the exit IP rotates as soon as it lists real
+  endpoints.
 - **Scoped detector (`com.zelodroid.detect`):** 27 checks, **3 flagged** —
   `emu.nfc`, `net.proxy` (the visible loopback proxy) and `debug.adb`; NFC and
   adb are owner-accepted, the proxy is the visible side of the egress layer.
@@ -334,7 +344,8 @@ reported and the `fopen` hook covers both.
 
 ## Verification evidence
 
-- Latest green: `50339350148` (0809a9a) - 78 checks, 75 passed, 0 hard, 3 optional; the number rotation policies `session`, `daily` and `never` run against a durable lease state, and all six rotation tests pass (`sms-rotate.txt`).
+- Latest green: `50451526386` (80d260b) - 79 checks, 76 passed, 0 hard, 3 optional; the proxy endpoint comes from a pool (country filter, sticky lease, registry, release), the daemon runs the allocated endpoint (`marker:proxy_pool`, `gateway -> 172.17.0.1:8889`), and the selected endpoint recorded the egress.
+- Previous green: `50339350148` (0809a9a) - 78 checks, 75 passed, 0 hard, 3 optional; the number rotation policies `session`, `daily` and `never` run against a durable lease state, and all six rotation tests pass (`sms-rotate.txt`).
 - Previous green: `50334317210` (072bc7d) - 78 checks, 75 passed, 0 hard, 3 optional; the scoped app reads the profile coordinates (`marker:location_app`), the ads probe reads the profile GAID (`marker:gaid`), `marker:hooks` also matches MEID, and `marker:number_country` proves the allocated number's calling code.
 - Previous green: `50331437421` (5af1991) - 75 checks, 72 passed, 0 hard, 3 optional; the scoped app reads `isFromMockProvider=false`, the boot watchdog restarts the location provider after a force-stop, and the notification reads `Device services` with no branded title.
 - Previous green: `50327441336` (b34e5c0) - 72 checks, 69 passed, 0 hard, 3 optional; a production image installs none of the measuring apps (`install.sh --no-instruments`), and the HMA template hides the detector, strong detector, ads probe and probe from every scoped target.
