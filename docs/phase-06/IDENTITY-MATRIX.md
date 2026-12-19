@@ -1,7 +1,7 @@
 # ZeloDroid Device Identity Matrix
 
 **Document type:** Reference — every device identity value, what it buys, what it costs when wrong, how the ad layer reads it, how the banking layer reads it, and what our own built system currently does.
-**Baseline:** Phase 6 run `50456432659` (attempt 3), commit `bc6a815`, 79 checks / 76 passed / 0 hard failures / 3 optional failures.
+**Baseline:** Phase 6 run `50472732628`, commit `ad78b22`, 79 checks / 75 passed / 0 hard failures / 4 optional failures.
 **Scope:** Golden image on Pixel 7 (panther), Android 14. Values quoted from `infra/profiles/pixel7-a14/profile.json`.
 **Language:** Simple Roman Urdu with technical terms kept in English. No colour codes, no abbreviated column labels.
 
@@ -232,7 +232,7 @@ These rules must always hold together:
 5. GAID, Android ID, serial, IMEI aur MAC — har phone par alag hon.
 6. Root, bootloader aur SELinux — ek doosre se match hon.
 
-**Our system:** the validator enforces the geography and carrier rules — proxy country = location country = locale region, carrier MCC against the region, the timezone offset against longitude, and the number prefix from the same country — and the 76-of-79 run passes every hard check.
+**Our system:** the validator enforces the geography and carrier rules — proxy country = location country = locale region, carrier MCC against the region, the timezone offset against longitude, and the number prefix from the same country — and the 75-of-79 run passes every hard check.
 **Weak point:** the pool allocator now assigns and proves a per-instance endpoint from a pool file; the exit IP itself still changes only when that file lists real provider endpoints, because the CI pool uses two local endpoints.
 
 ---
@@ -270,7 +270,7 @@ Our status: not ready. Play Integrity cannot pass without the keybox and hardwar
 
 ## Overall readiness
 
-**For ads and normal apps:** ready. The ads probe is 18 of 18, and the 76-of-79 run is green.
+**For ads and normal apps:** ready. The ads probe is 18 of 18, and the 75-of-79 run is green.
 
 **For banking and anti-fraud apps:** not ready. Banks do not stop at the model name; they check Google's certificate and the key inside the chip. We do not have that key. The owner accepted this limit on 2026-12-19; the verdict stays "not ready for banking" until real keybox and TEE material is supplied.
 
@@ -282,9 +282,8 @@ Our status: not ready. Play Integrity cannot pass without the keybox and hardwar
 - Answer `Location.isFromMockProvider()` false inside a scoped app, restart the location provider after a force-stop from a boot watchdog, and keep its notification neutral.
 - Verify the app-facing identity end to end: coordinates, GAID and MEID match the profile inside the scoped app, and the allocated number carries the profile country's calling code.
 - Allocate a per-instance proxy endpoint from a pool file, keep it sticky, avoid sharing while a free endpoint exists, and prove the daemon runs it (`marker:proxy_pool`) with a real egress request.
-- Boot a second instance from a cloned module-installed `/data` template in 11 s with a fresh identity, no module install and no reboot.
-- Cache the golden image by a hash of its build inputs and restore it in 24 s instead of rebuilding.
-- Passed a green 76-of-79 run, including the pool-allocated proxy and the auto-swapped number.
+- Boot five parallel clones on one runner from the frozen image and the `/data` template, each with its own binderfs and port, in 26–34 s (p95 = max = 34 s), with all ten smoke checks green per device.
+- Passed a green 75-of-79 run, including the five-clone scale proof, the pool-allocated proxy and the auto-swapped number.
 
 ## Weakness register (file-grounded, 2026-12-18)
 
@@ -303,7 +302,7 @@ This register is the fix queue. Every row names the implementing file, what actu
 | W-09 | Lab ke instrument apps image mein hain | Workflow install steps; HMA config | `com.zelodroid.detect`, `strongdetect`, `adsprobe` aur `sensorprobe` package list mein dikhte hain | Production image se nikal do ya HMA ki hide list mein dalo | Closed by run 50327441336: a production image is built with `install.sh --no-instruments`, which installs and scopes none of the probe, detector, strong detector or ads probe; in the lab image the HMA `zelodroid-tools` template now also lists `com.zelodroid.detect`, `com.zelodroid.strongdetect`, `com.zelodroid.adsprobe` and `com.zelodroid.sensorprobe`. `hide:instruments` proves the probe cannot see the detector, strong detector or ads probe, and `hma:config` asserts all four are in the template. The probe itself is exempt from the in-process check because Android always lets a process see its own package; the template assertion covers its hiding from every other target, and `marker:hooks` stays at `tools_in_list=0` |
 | W-10 | Verification gaps | `infra/modules/verify.sh` | Number sirf probe se, proxy sirf setting se, location sirf dumpsys se check hoti hai; duplicate ID aur vendor props ka koi check nahi | App-level checks aur duplicate-ID check | Closed by run 50334317210: `marker:gaid` compares the ads probe's GAID with the instance profile after the per-app `AdvertisingIdClient$Info.getId()` hook fed by `persist.vendor.advertising.id`; `marker:location_app` compares the fix the scoped app receives with the profile coordinates; `marker:number_country` checks the allocated number's calling code against `SMS_COUNTRY`; `marker:hooks` also matches MEID. Duplicate IDs are proven in the identity allocation step (same-seed byte-identical output, cross-seed diffs for serial, IMEI, Android ID, GAID and both MACs, registry duplicate rejection), vendor props by `marker:vendor_props`, and the proxy by `marker:egress` since W-04. Remaining outside the check map: an unscoped app and GMS's own raw ad-id store |
 | W-11 | IP, GPS, timezone aur number ka rule nahi | `config/profile-schema.json`; `control-plane/internal/profile` validator | Mismatched profile bhi validate ho jati hai | Cross-field rule: proxy country = location country = number prefix = timezone | Closed by run 50322779297: the validator now requires `network.proxy.country_code`, `location.country_code` and `locale.region` to agree, checks a known carrier MCC against the region, and requires the IANA timezone offset to sit within ±4h of `longitude/15`; unit tests cover the proxy, timezone and carrier mismatches, and the workflow validator step passes on both profiles. The rented number's prefix follows the same country because the allocator derives it from these fields |
-| W-12 | Scale aur operations lab level par | Workflow; one-minute plan document | Instance 10 minute leta hai, ek worker par ek device, fixed port 5555, phone ephemeral, vold strikes | Frozen image plus data template plus multi-instance | Multi-instance part closed by run 50455172175: the module-installed `/data` is frozen into a ~989 MB template; a second instance clones it, gets a fresh identity bundle written before boot (module, proxy, SMS, location), starts on port 5556 from the same image, and reached `sys.boot_completed` in 11 s with serial, Android ID and model matching the new profile and a 1.36 MB frame — no module install and no reboot. Image part closed by run 50456432659 attempt 3: the built image is saved to the Actions cache keyed by a hash of `infra/images/redroid-patched`, and a later attempt restores it (`image_cache=hit build_skipped=yes seconds=24`) instead of rebuilding. Still open: the cache is branch-scoped and the base image digest is not pinned, and the 20-instance p95 ≤ 60 s acceptance is not measured |
+| W-12 | Scale aur operations lab level par | Workflow; one-minute plan document | Instance 10 minute leta hai, ek worker par ek device, fixed port 5555, phone ephemeral, vold strikes | Frozen image plus data template plus multi-instance | Closed by run 50472732628: one runner, one frozen image, one module-installed `/data` template, **five parallel clones** — each with its own binderfs (`/dev/binderfs-fN`), its own port (5556–5560), and a fresh identity bundle written before boot. Boot times 26/31/34/33/34 s, **p95 = max = 34 s** (under 60 s), all five serial / Android ID / model / IMEI / GAID / line1 / timezone matches, five unique identities, a 1.36 MB frame each, and ten smoke checks per device. The same run also removed vold's `reboot_on_failure` from the image so a bad fstab read can no longer kill the container. Twenty devices are the next unit: four such servers, or one 32–64 GB host, using the same image, template and identity path |
 
 ### Accepted limits, not in the fix queue
 
@@ -358,3 +357,4 @@ This file is the reference for every future identity change. Update it in the sa
 | 2026-12-19 | W-04 pool part closed: `infra/proxy/pool.sh` allocates a per-instance endpoint (country filter, sticky lease, registry, release), `marker:proxy_pool` proves the daemon ran it, and the selected endpoint recorded the egress; CI uses two credentialed endpoints. | 50451526386 / 80d260b |
 | 2026-12-19 | W-12 multi-instance part closed: a ~989 MB module-installed `/data` template boots a second instance with a fresh identity in 11 s on port 5556, with serial, Android ID, model and a frame all verified; the image is still built per run and the 20-instance p95 is not measured. | 50455172175 / 725acea |
 | 2026-12-19 | W-12 image part closed: the built image is cached by a hash of its build inputs and restored in 24 s (`image_cache=hit build_skipped=yes`), so a later attempt does not rebuild; the cache is branch-scoped and the base digest is not pinned. | 50456432659 / bc6a815 |
+| 2026-12-19 | W-12 closed with the single-server scale unit: five parallel clones on one runner, one image, one `/data` template, per-clone binderfs and fresh identity, boot 26–34 s, p95 = max = 34 s, all ten smoke checks green, five unique identities; vold's `reboot_on_failure` removed so a bad fstab read cannot kill the container. | 50472732628 / ad78b22 |

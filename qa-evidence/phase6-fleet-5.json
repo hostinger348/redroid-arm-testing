@@ -1,0 +1,102 @@
+{
+  "phase": 6,
+  "kind": "fleet-5-single-runner",
+  "run": 50472732628,
+  "commit": "ad78b22",
+  "date": "2026-12-19",
+  "baseline": {
+    "checks": 79,
+    "passed": 75,
+    "hard_failures": 0,
+    "optional_failures": 4,
+    "optional": [
+      "shamiko:status",
+      "marker:notify",
+      "marker:nfc",
+      "layer7:step_counter"
+    ]
+  },
+  "image": {
+    "cache": "miss",
+    "build_seconds": 49,
+    "tar_bytes": 862981951,
+    "vold_reboot_on_failure": "removed in fixes/system/etc/init/vold.rc"
+  },
+  "template_bytes": 991545344,
+  "devices": [
+    {
+      "index": 1,
+      "port": 5556,
+      "boot_seconds": 26,
+      "serial_match": true,
+      "android_id_match": true,
+      "model_match": true,
+      "imei_match": true,
+      "gaid_match": true,
+      "line1_match": true,
+      "timezone_match": true,
+      "host": "abfarm-release",
+      "frame_bytes": 1359694
+    },
+    {
+      "index": 2,
+      "port": 5557,
+      "boot_seconds": 31,
+      "serial_match": true,
+      "android_id_match": true,
+      "model_match": true,
+      "imei_match": true,
+      "gaid_match": true,
+      "line1_match": true,
+      "timezone_match": true,
+      "host": "abfarm-release",
+      "frame_bytes": 1359322
+    },
+    {
+      "index": 3,
+      "port": 5558,
+      "boot_seconds": 34,
+      "serial_match": true,
+      "android_id_match": true,
+      "model_match": true,
+      "imei_match": true,
+      "gaid_match": true,
+      "line1_match": true,
+      "timezone_match": true,
+      "host": "abfarm-release",
+      "frame_bytes": 1359212
+    },
+    {
+      "index": 4,
+      "port": 5559,
+      "boot_seconds": 33,
+      "serial_match": true,
+      "android_id_match": true,
+      "model_match": true,
+      "imei_match": true,
+      "gaid_match": true,
+      "line1_match": true,
+      "timezone_match": true,
+      "host": "abfarm-release",
+      "frame_bytes": 1359322
+    },
+    {
+      "index": 5,
+      "port": 5560,
+      "boot_seconds": 34,
+      "serial_match": true,
+      "android_id_match": true,
+      "model_match": true,
+      "imei_match": true,
+      "gaid_match": true,
+      "line1_match": true,
+      "timezone_match": true,
+      "host": "abfarm-release",
+      "frame_bytes": 1359212
+    }
+  ],
+  "p95_seconds": 34,
+  "max_seconds": 34,
+  "unique_identities": true,
+  "notes": "One runner, one frozen image, one module-installed /data template, five parallel clones. Each clone has its own binderfs (/dev/binderfs-f1..f5), its own port (5556-5560), and a fresh identity bundle written before boot. Ten smoke checks per device. Twenty devices are the next unit: four such servers or one 32-64 GB host."
+}

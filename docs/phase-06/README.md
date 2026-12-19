@@ -128,7 +128,7 @@ Three scoped test apps measure the image from inside a target:
 - `com.zelodroid.adsprobe` — 18 checks, **0 flags** (GAID, limit tracking, Play services, installer, fingerprint, WebView UA)
 - `com.zelodroid.strongdetect` — 36 checks, 11 flags (7 high, 4 medium: 2 libc procfilter scope, 2 direct syscall, 1 child process, 1 uname, 1 keystore `Software`, 1 Widevine, 1 loopback proxy, 2 accepted)
 
-Run `50456432659` (attempt 3) is the current baseline. The strong detector's two libc flags
+Run `50472732628` is the current baseline. The strong detector's two libc flags
 mean the procfilter is still not applied inside that app; this is recorded as an
 open item, not as a passing result.
 

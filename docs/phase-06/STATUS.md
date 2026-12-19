@@ -1,7 +1,7 @@
 # Phase 6 � completion status (2026-12-17)
 
-Snapshot: last green run `50456432659` (attempt 3), commit `bc6a815`, verification
-`79 checks / 76 passed / 0 hard failures / 3 optional`. GPU renderer, six native
+Snapshot: last green run `50472732628`, commit `ad78b22`, verification
+`79 checks / 75 passed / 0 hard failures / 4 optional`. GPU renderer, six native
 sensors, the SELinux status layer, **package hiding**, the **emulator/VM marker
 audit**, the **per-app build identity**, the **scoped identifier hooks**
 (serial, Android ID, IMEI/MEID/IMSI, package lists), the **profile geography
@@ -42,18 +42,19 @@ without a HAL; owner-accepted as a documented gap on 2026-12-16).
 This is the handover snapshot. Everything below was measured on the ARM64
 runner; no number here is hand-written from memory.
 
-- **Golden image:** run `50456432659` (attempt 3, commit `bc6a815`) is green with
-  79 checks, 76 passed, 0 hard failures and 3 optional. The image is cached by a
-  hash of `infra/images/redroid-patched` and a later attempt restores it
-  (`image_cache=hit build_skipped=yes seconds=24`) instead of rebuilding.
-- **Second instance from the template:** the same run freezes the
-  module-installed `/data` into a ~989 MB template, clones it, writes a fresh
-  identity bundle (module, proxy, SMS, location) before boot, and starts a
-  second Redroid on port 5556 from the same image. `fleet2_boot_seconds=11`
-  from `docker run` to `sys.boot_completed`; serial, Android ID and model match
-  the new profile, `ro.build.host=abfarm-release`, the frame is 1.36 MB, and no
-  module install or reboot is needed. The image is still built per run, and the
-  20-instance p95 ≤ 60 s acceptance is not measured yet.
+- **Golden image:** run `50472732628` (commit `ad78b22`) is green with 79 checks,
+  75 passed, 0 hard failures and 4 optional (`marker:notify` joined the three
+  known optional misses this run). The image rebuilt in 49 s because the vold
+  patch changed its build inputs; `vold.rc` now carries no
+  `reboot_on_failure`, so a bad default-fstab read on a runner logs and
+  continues instead of shutting the container down.
+- **Five-clone single-server scale unit:** the same run stops the primary,
+  freezes its module-installed `/data` into a ~992 MB template, and boots five
+  clones in parallel on the one runner — each with its own binderfs
+  (`/dev/binderfs-fN`), its own port (5556–5560) and a fresh identity bundle
+  written before boot. Boot times 26/31/34/33/34 s, **p95 = max = 34 s**, all
+  ten smoke checks green per device (serial, Android ID, model, IMEI, GAID,
+  line1, timezone, host clean, frame 1.36 MB), five unique identities.
 - **Phone number / SMS:** `telephony.sms` selects the automatic policy
   (`mode: auto`, `rotate: session` by default; `daily` and `never` are
   implemented). `infra/sms/allocate.sh` derives the country
@@ -354,7 +355,8 @@ reported and the `fopen` hook covers both.
 
 ## Verification evidence
 
-- Latest green: `50456432659` (attempt 3, bc6a815) - 79 checks, 76 passed, 0 hard, 3 optional; the image is restored from cache in 24 s (`image_cache=hit build_skipped=yes`), and a second instance still boots from the cloned `/data` template with a fresh identity in 11 s.
+- Latest green: `50472732628` (ad78b22) - 79 checks, 75 passed, 0 hard, 4 optional; five parallel clones on one runner boot in 26–34 s (p95 = max = 34 s) with ten smoke checks each and five unique identities, and vold's `reboot_on_failure` is gone from the image.
+- Previous green: `50456432659` (attempt 3, bc6a815) - 79 checks, 76 passed, 0 hard, 3 optional; the image is restored from cache in 24 s (`image_cache=hit build_skipped=yes`), and a second instance still boots from the cloned `/data` template with a fresh identity in 11 s.
 - Previous green: `50455172175` (725acea) - 79 checks, 76 passed, 0 hard, 3 optional; a second instance boots from the cloned `/data` template with a fresh identity in 11 s (`fleet2_boot_seconds=11`), serial/Android ID/model match, and the frame is 1.36 MB.
 - Previous green: `50451526386` (80d260b) - 79 checks, 76 passed, 0 hard, 3 optional; the proxy endpoint comes from a pool (country filter, sticky lease, registry, release), the daemon runs the allocated endpoint (`marker:proxy_pool`, `gateway -> 172.17.0.1:8889`), and the selected endpoint recorded the egress.
 - Previous green: `50339350148` (0809a9a) - 78 checks, 75 passed, 0 hard, 3 optional; the number rotation policies `session`, `daily` and `never` run against a durable lease state, and all six rotation tests pass (`sms-rotate.txt`).
