@@ -55,8 +55,8 @@ A value is only useful when the whole layer is consistent. One wrong field is en
 | Cheez | Humara system | Kahan kamzor hai |
 |---|---|---|
 | Company, brand, model, codename, product, board, hardware | Boot par system bhar mein set hote hain, aur scoped apps ko buildhook se bhi dikhaye jate hain. Pixel 7 par verified hai. | "ro.hardware" aur "ro.board.platform" runtime par badle nahi ja sakte, is liye native jaanch mein asli value aa sakti hai. |
-| Build fingerprint, build ID, display ID, type, tags, security patch | Set hain aur validator inhe aapas mein match karta hai. 68 checks wale run mein pass hue. | Keybox na hone ki wajah se Play Integrity in values ko Google se verify nahi kar sakta. |
-| Serial number | resetprop se set hota hai aur scoped apps ko hook se dikhta hai. | Har naye phone ko alag serial dene wala allocator abhi nahi bana; filhal profile se aata hai. |
+| Build fingerprint, build ID, display ID, type, tags, security patch | Set hain aur validator inhe aapas mein match karta hai; 75-of-78 wale green run mein pass hote hain. | Keybox na hone ki wajah se Play Integrity in values ko Google se verify nahi kar sakta. |
+| Serial number | resetprop se set hota hai aur scoped apps ko hook se dikhta hai. | Allocator har seed se naya serial deta hai aur registry duplicate reject karti hai (W-02). |
 | Android version | 14 set hai aur fingerprint se match karta hai. | Sirf Pixel 7 aur Android 14 verified hai; doosre model ya version verify nahi hue. |
 
 ---
@@ -74,7 +74,7 @@ A value is only useful when the whole layer is consistent. One wrong field is en
 
 | Cheez | Humara system | Kahan kamzor hai |
 |---|---|---|
-| Android ID | Boot par settings mein set hota hai, profile ke hisaab se. | Har phone ko alag Android ID dene wala allocator abhi nahi bana, is liye do phone same ID le sakte hain agar profile ek hi ho. |
+| Android ID | Boot par settings mein set hota hai, profile ke hisaab se, aur scoped apps ko hook se milta hai. | Allocator har seed se naya Android ID deta hai aur registry duplicate reject karti hai (W-02). |
 | Bluetooth address | Set hota hai aur system ke andar match karta hai. | Aam apps isay parh nahi sakti; sirf native aur root wale parh sakte hain. |
 
 ---
@@ -97,7 +97,7 @@ A value is only useful when the whole layer is consistent. One wrong field is en
 
 | Cheez | Humara system | Kahan kamzor hai |
 |---|---|---|
-| IMEI aur MEID | Scoped apps ko hook se dikhaye jate hain, aur values profile se aati hain. | Khaas permission wali apps aur native code asli value parh sakte hain; allocator nahi hai is liye duplicate ka khatra hai. |
+| IMEI aur MEID | Scoped apps ko hook se dikhaye jate hain, aur values allocator se profile mein aati hain. | Khaas permission wali apps aur native code asli value parh sakte hain (unscoped apps par hook nahi lagta); allocator duplicate reject karta hai (W-02). |
 | SIM ki halat, carrier code, carrier ka naam | Boot par props set hote hain aur scoped apps ko hook se dikhte hain. T-Mobile 310/260 verified hai. | Asli SIM aur modem nahi hai, is liye kuch TelephonyManager calls khali ya null aa sakti hain. |
 | Phone number | Naya layer bana: mulk ke hisaab se number aata hai, scoped apps ko line1 dikhta hai. Run 50254596067 mein pass hua. | SMS phone ke inbox mein nahi aata, provider ke paas aata hai; asli provider abhi connect nahi hua, CI mein test provider hai. |
 | SMS policy | Automatic country aur teen rotation policies (`session`, `daily`, `never`) ek lease-state ke saath implemented hain; chhe rotation tests pass hote hain (daily reuse aur rollover, never reuse, country change par +44, session release, manual reject). | Asli SMS provider ke liye API key aur country ID chahiye, jo abhi set nahi; device-side SMS inbox provider ke paas rehta hai. |
@@ -122,7 +122,7 @@ A value is only useful when the whole layer is consistent. One wrong field is en
 |---|---|---|
 | WiFi MAC aur Bluetooth MAC | Boot par set hote hain aur system ke andar match karte hain. | Aam apps inhe parh nahi sakti; duplicate ka khatra sirf native readers ke liye hai. |
 | MAC randomization | Profile mein "persistent" likha hai. | Android ka asli behaviour is setting se enforce nahi hota, is liye mismatch ho sakta hai. |
-| Proxy | Boot par HTTP proxy set hota hai aur marker:proxy pass hua (172.17.0.1:8888). | Native aur raw socket traffic proxy ko bypass kar sakta hai; socks5 support nahi; asli IP tabhi badalta hai jab asli proxy pool lage. |
+| Proxy | Boot par local `zeloproxy` daemon (127.0.0.1:18080) upstream credentials aur type (http/socks5) ke saath chalta hai; marker:proxy aur marker:egress pass hote hain (W-03/W-04). | Native aur raw socket traffic proxy ko bypass kar sakta hai; asli IP tabhi badalta hai jab asli proxy pool lage. |
 
 ---
 
