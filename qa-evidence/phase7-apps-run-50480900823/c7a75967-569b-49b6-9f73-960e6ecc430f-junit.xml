@@ -1,0 +1,6 @@
+<testsuite name="427c97ee-2eac-4c93-9439-5e122828afc4" tests="4" failures="0">
+  <testcase name="f40b1244-684e-4f76-9b7c-8e483a48f777 / 1 wait" time="0.500"></testcase>
+  <testcase name="f40b1244-684e-4f76-9b7c-8e483a48f777 / 2 assert" time="0.029"></testcase>
+  <testcase name="f40b1244-684e-4f76-9b7c-8e483a48f777 / 3 type" time="0.028"></testcase>
+  <testcase name="f40b1244-684e-4f76-9b7c-8e483a48f777 / 4 assert" time="0.302"></testcase>
+</testsuite>

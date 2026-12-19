@@ -348,6 +348,9 @@
       "get": { "summary": "List tenant custom apps", "operationId": "listCustomApps", "security": [{ "bearerAuth": [] }], "responses": { "200": { "description": "Tenant app library" } } },
       "post": { "summary": "Upload a signed APK to the tenant library", "operationId": "uploadCustomApp", "security": [{ "bearerAuth": [] }], "requestBody": { "required": true, "content": { "application/vnd.android.package-archive": { "schema": { "type": "string", "format": "binary" } } } }, "responses": { "201": { "description": "Uploaded app" }, "409": { "$ref": "#/components/responses/Error" }, "422": { "$ref": "#/components/responses/Error" }, "503": { "$ref": "#/components/responses/Error" } } }
     },
+    "/v1/apps/custom/preview": {
+      "post": { "summary": "Verify the manifest and signature of a selected APK before upload", "operationId": "previewCustomApp", "security": [{ "bearerAuth": [] }], "requestBody": { "required": true, "content": { "application/vnd.android.package-archive": { "schema": { "type": "string", "format": "binary" } } } }, "responses": { "200": { "description": "Verified APK metadata" }, "422": { "$ref": "#/components/responses/Error" } } }
+    },
     "/v1/apps/custom/{id}": {
       "delete": { "summary": "Delete a custom APK", "operationId": "deleteCustomApp", "security": [{ "bearerAuth": [] }], "parameters": [{ "$ref": "#/components/parameters/IdPath" }], "responses": { "200": { "description": "App deleted" }, "404": { "$ref": "#/components/responses/Error" } } }
     },

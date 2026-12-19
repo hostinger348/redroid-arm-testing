@@ -31,6 +31,26 @@ func TestAppsE2E(t *testing.T) {
 	we := setupWorkerEnvironment(t)
 	admin := we.env.seedIdentity(t, "apps-admin", "admin")
 	other := we.env.seedIdentity(t, "apps-other", "admin")
+	previewRequest, err := http.NewRequest(http.MethodPost, we.env.server.URL+"/v1/apps/custom/preview", bytes.NewReader(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	previewRequest.Header.Set("Authorization", "Bearer "+admin.Token)
+	previewRequest.Header.Set("X-ZeloDroid-Activation", admin.Certificate)
+	previewRequest.Header.Set("Content-Type", "application/vnd.android.package-archive")
+	previewResponse, err := we.env.client.Do(previewRequest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	previewBody, err := io.ReadAll(previewResponse.Body)
+	previewResponse.Body.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireStatus(t, httpResult{Status: previewResponse.StatusCode, Body: previewBody}, 200)
+	if nestedID(t, previewBody, "app", "package_name") != "com.zelodroid.phase7fixture" {
+		t.Fatal("APK preview package did not match")
+	}
 	catalog := we.env.request(t, http.MethodGet, "/v1/apps", admin.Token, nil, nil)
 	requireStatus(t, catalog, 200)
 	if entries := decodeBody(t, catalog.Body)["apps"].([]any); len(entries) != 57 {
@@ -173,6 +193,9 @@ func TestAppsE2E(t *testing.T) {
 		t.Log("CLI and REST installed app lists match")
 	}
 	t.Logf("installed APK confirmed in %.2fs", time.Since(installStart).Seconds())
+	if time.Since(installStart) > 30*time.Second {
+		t.Fatal("APK installation exceeded 30 seconds")
+	}
 	if os.Getenv("ZELODROID_E2E_WORKFLOW") == "1" {
 		client, err := minio.New("127.0.0.1:9000", &minio.Options{Creds: credentials.NewStaticV4(os.Getenv("ZELODROID_ARTIFACT_S3_ACCESS_KEY"), os.Getenv("ZELODROID_ARTIFACT_S3_SECRET_KEY"), ""), Secure: false})
 		if err != nil {
@@ -250,6 +273,67 @@ steps:
 			t.Fatalf("S3 expected %d stored artifacts; got %d", len(entries), objects)
 		}
 		t.Logf("Appium workflow passed: %d tenant-scoped S3 artifacts, JSON/JUnit and screenshots", objects)
+		for _, scenario := range []struct {
+			Mode, Workflow, Expected string
+			Visual                   bool
+		}{
+			{"logs-only", `name: logs-only fixture
+app_package: com.zelodroid.phase7fixture
+app_activity: .MainActivity
+steps:
+  - action: assert
+    using: accessibility id
+    locator: phase7-label
+    text: ZeloDroid Phase 7
+`, "passed", false},
+			{"failure-capture", `name: expected failure fixture
+app_package: com.zelodroid.phase7fixture
+app_activity: .MainActivity
+steps:
+  - action: wait
+    duration_ms: 1000
+  - action: assert
+    using: accessibility id
+    locator: phase7-label
+    text: deliberately incorrect
+`, "failed", true},
+		} {
+			queued := we.env.request(t, http.MethodPost, "/v1/tests/run", admin.Token, map[string]any{"workflow_yaml": scenario.Workflow, "profiles": []string{deviceID}, "evidence_mode": scenario.Mode}, nil)
+			requireStatus(t, queued, 202)
+			id := nestedID(t, queued.Body, "run_id")
+			for deadline := time.Now().Add(120 * time.Second); ; {
+				result := we.env.request(t, http.MethodGet, "/v1/tests/runs/"+id, admin.Token, nil, nil)
+				requireStatus(t, result, 200)
+				state := decodeBody(t, result.Body)["state"]
+				if state == scenario.Expected {
+					break
+				}
+				if state == "passed" || state == "failed" || state == "cancelled" || time.Now().After(deadline) {
+					t.Fatalf("unexpected %s result: %s", scenario.Mode, result.Body)
+				}
+				time.Sleep(time.Second)
+			}
+			artifacts := we.env.request(t, http.MethodGet, "/v1/runs/"+id+"/artifacts", admin.Token, nil, nil)
+			requireStatus(t, artifacts, 200)
+			modeNames := map[string]bool{}
+			for _, entry := range decodeBody(t, artifacts.Body)["artifacts"].([]any) {
+				item := entry.(map[string]any)
+				name := item["name"].(string)
+				modeNames[name] = true
+				if !scenario.Visual && (item["content_type"] == "image/png" || item["content_type"] == "video/mp4") {
+					t.Fatalf("logs-only unexpectedly persisted visual evidence: %s", name)
+				}
+			}
+			if !modeNames["report.json"] || !modeNames["junit.xml"] {
+				t.Fatalf("%s missing reports", scenario.Mode)
+			}
+			if scenario.Visual {
+				if !modeNames["step-002.png"] || !modeNames["screen.mp4"] || modeNames["step-001.png"] {
+					t.Fatalf("failure capture artifacts incorrect: %v", modeNames)
+				}
+			}
+			t.Logf("%s evidence policy passed", scenario.Mode)
+		}
 	}
 	unauthorized := we.env.request(t, http.MethodGet, base+"/apps", other.Token, nil, nil)
 	if unauthorized.Status == 200 {

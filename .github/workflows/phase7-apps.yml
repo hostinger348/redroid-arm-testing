@@ -155,7 +155,7 @@ jobs:
           export ZELODROID_E2E_EVIDENCE_DIR="$GITHUB_WORKSPACE/evidence"
           mkdir -p "$GITHUB_WORKSPACE/evidence"
           cd control-plane
-          go test ./internal/httpapi -run 'TestOpenAPI|TestAppsE2E' -count=1 -json | tee "$GITHUB_WORKSPACE/evidence/phase7-apps.jsonl"
+          go test ./internal/httpapi -run 'TestOpenAPI|TestAppsE2E|TestWorkflowParallel|TestServiceAccountLifecycle' -count=1 -json | tee "$GITHUB_WORKSPACE/evidence/phase7-apps.jsonl"
       - name: Redroid diagnostics and cleanup
         if: always()
         run: |

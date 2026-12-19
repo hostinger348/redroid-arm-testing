@@ -225,6 +225,7 @@ func (a *API) Router() http.Handler {
 				r.With(a.requireScope(auth.ScopeDeviceWrite), a.idempotency).Post("/devices/{id}/account", a.bindAccount)
 				r.With(a.requireScope(auth.ScopeDeviceWrite), a.idempotency).Delete("/devices/{id}/account", a.unbindAccount)
 				r.With(a.requireScope(auth.ScopeDeviceWrite)).Post("/apps/custom", a.uploadCustomApp)
+				r.With(a.requireScope(auth.ScopeDeviceWrite)).Post("/apps/custom/preview", a.previewCustomApp)
 				r.With(a.requireScope(auth.ScopeDeviceWrite), a.idempotency).Delete("/apps/custom/{id}", a.deleteCustomApp)
 				r.With(a.requireScope(auth.ScopeDeviceWrite), a.idempotency).Post("/devices/{id}/apps/install", a.installDeviceApp)
 				r.With(a.requireScope(auth.ScopeDeviceWrite), a.idempotency).Delete("/devices/{id}/apps/{app_id}", a.uninstallDeviceApp)

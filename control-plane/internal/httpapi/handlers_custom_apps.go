@@ -80,26 +80,44 @@ func (a *API) listCustomApps(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"apps": apps})
 }
 
-func (a *API) uploadCustomApp(w http.ResponseWriter, r *http.Request) {
-	principal, _ := auth.PrincipalFrom(r.Context())
+func readVerifiedAPK(w http.ResponseWriter, r *http.Request) ([]byte, apkMetadata, bool) {
+	var empty apkMetadata
 	if !strings.HasPrefix(r.Header.Get("Content-Type"), "application/vnd.android.package-archive") {
 		httpx.Fail(w, r, http.StatusUnsupportedMediaType, "invalid_request", "Upload an APK with Content-Type application/vnd.android.package-archive.")
-		return
+		return nil, empty, false
 	}
 	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxAPKBytes))
 	if err != nil || len(data) == 0 {
 		httpx.Fail(w, r, http.StatusBadRequest, "invalid_request", "The APK is empty or exceeds the upload limit.")
-		return
+		return nil, empty, false
 	}
 	for _, tool := range []string{"aapt", "apksigner"} {
 		if _, err := exec.LookPath(tool); err != nil {
 			httpx.Fail(w, r, http.StatusServiceUnavailable, "apk_tools_unavailable", "Android build tools are not configured.")
-			return
+			return nil, empty, false
 		}
 	}
 	metadata, err := inspectAPK(r.Context(), data)
 	if err != nil {
 		httpx.Fail(w, r, http.StatusUnprocessableEntity, "invalid_apk", "APK manifest or signature verification failed.")
+		return nil, empty, false
+	}
+	return data, metadata, true
+}
+
+func (a *API) previewCustomApp(w http.ResponseWriter, r *http.Request) {
+	data, metadata, ok := readVerifiedAPK(w, r)
+	if !ok {
+		return
+	}
+	digest := sha256.Sum256(data)
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"app": map[string]any{"package_name": metadata.PackageName, "display_name": metadata.DisplayName, "version": metadata.Version, "min_android_sdk": metadata.MinAndroid, "signature_sha256": metadata.SignatureSHA256, "file_sha256": hex.EncodeToString(digest[:]), "file_size_bytes": len(data)}})
+}
+
+func (a *API) uploadCustomApp(w http.ResponseWriter, r *http.Request) {
+	principal, _ := auth.PrincipalFrom(r.Context())
+	data, metadata, ok := readVerifiedAPK(w, r)
+	if !ok {
 		return
 	}
 	digest := sha256.Sum256(data)
