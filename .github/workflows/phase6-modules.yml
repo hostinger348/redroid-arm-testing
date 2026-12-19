@@ -821,6 +821,7 @@ jobs:
           starts=()
           ports=()
           stages=()
+          failed=0
           for i in $(seq 1 "$n"); do
             profile="$STAGE_DIR/fleet$i.json"
             stage="$RUNNER_TEMP/fleet$i-identity"
@@ -870,14 +871,9 @@ jobs:
               androidboot.redroid_dpi=420 >/dev/null
             ports[$i]="$port"
             stages[$i]="$stage"
-          done
 
-          failed=0
-          for i in $(seq 1 "$n"); do
-            port="${ports[$i]}"
-            profile="$STAGE_DIR/fleet$i.json"
             booted=0
-            for attempt in $(seq 1 60); do
+            for attempt in $(seq 1 90); do
               timeout 5 adb connect "127.0.0.1:$port" >/dev/null 2>&1 || true
               if [ "$(timeout 5 adb -s "127.0.0.1:$port" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ]; then
                 booted=1
@@ -907,7 +903,10 @@ jobs:
               echo "fleet_${i}_frame_bytes=${frame_bytes}"
             } | tee -a evidence/fleet.txt
 
-            [ "$booted" = 1 ] || failed=1
+            if [ "$booted" != 1 ]; then
+              failed=1
+              docker logs --tail 80 "rd-f$i" > "evidence/fleet-$i-docker.log" 2>&1 || true
+            fi
             [ "$serial" = "$expected_serial" ] || failed=1
             [ "$android_prop" = "$expected_android" ] || failed=1
             [ "$model" = "$expected_model" ] || failed=1
