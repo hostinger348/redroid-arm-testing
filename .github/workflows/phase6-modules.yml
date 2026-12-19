@@ -172,24 +172,54 @@ jobs:
       - name: Toolchain
         run: |
           sudo apt-get update -y -qq
-          sudo apt-get install -y -qq adb unzip jq sqlite3 brotli >/dev/null
+          sudo apt-get install -y -qq adb unzip jq sqlite3 brotli zstd >/dev/null
           sudo modprobe binder_linux devices=binder,hwbinder,vndbinder
           docker version --format '{{.Server.Arch}}'
 
-      - name: Build Magisk-enabled Redroid 14 golden image
+      - name: Compute the frozen image key
+        id: image_key
         run: |
+          key="redroid14-p6-$(find infra/images/redroid-patched -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum | cut -c1-16)"
+          echo "key=$key" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the frozen image
+        id: image_restore
+        uses: actions/cache/restore@v4
+        with:
+          path: /tmp/redroid14-p6-image.tar.zst
+          key: ${{ steps.image_key.outputs.key }}
+
+      - name: Load or build the golden image
+        run: |
+          set -euo pipefail
           mkdir -p evidence
-          set +e
-          bash infra/images/redroid-patched/build.sh --android 14 --tag zelodroid/redroid:14-p6 --with-gapps --with-sensors 2>&1 | tee evidence/image-build.log
-          status=${PIPESTATUS[0]}
-          set -e
-          if [ "$status" -ne 0 ]; then
-            docker info > evidence/docker-info.txt 2>&1 || true
-            docker images > evidence/docker-images.txt 2>&1 || true
-            docker system df > evidence/docker-df.txt 2>&1 || true
-            exit "$status"
+          start="$(date +%s)"
+          if [ -f /tmp/redroid14-p6-image.tar.zst ]; then
+            zstd -d -c /tmp/redroid14-p6-image.tar.zst | docker load
+            echo "image_cache=hit build_skipped=yes seconds=$(( $(date +%s) - start ))" | tee evidence/image-cache.txt
+          else
+            set +e
+            bash infra/images/redroid-patched/build.sh --android 14 --tag zelodroid/redroid:14-p6 --with-gapps --with-sensors 2>&1 | tee evidence/image-build.log
+            status=${PIPESTATUS[0]}
+            set -e
+            if [ "$status" -ne 0 ]; then
+              docker info > evidence/docker-info.txt 2>&1 || true
+              docker images > evidence/docker-images.txt 2>&1 || true
+              docker system df > evidence/docker-df.txt 2>&1 || true
+              exit "$status"
+            fi
+            docker save zelodroid/redroid:14-p6 | zstd -T0 -3 > /tmp/redroid14-p6-image.tar.zst
+            echo "image_cache=miss build_skipped=no seconds=$(( $(date +%s) - start )) bytes=$(stat -c %s /tmp/redroid14-p6-image.tar.zst)" | tee evidence/image-cache.txt
           fi
           docker image inspect zelodroid/redroid:14-p6 --format '{{.Id}}' | tee evidence/image-id.txt
+
+      - name: Save the frozen image
+        if: steps.image_restore.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: /tmp/redroid14-p6-image.tar.zst
+          key: ${{ steps.image_key.outputs.key }}
 
       - name: Allocate the instance identity
         run: |
