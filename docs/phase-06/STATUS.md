@@ -1,6 +1,6 @@
 # Phase 6 � completion status (2026-12-17)
 
-Snapshot: last green run `50451526386`, commit `80d260b`, verification
+Snapshot: last green run `50455172175`, commit `725acea`, verification
 `79 checks / 76 passed / 0 hard failures / 3 optional`. GPU renderer, six native
 sensors, the SELinux status layer, **package hiding**, the **emulator/VM marker
 audit**, the **per-app build identity**, the **scoped identifier hooks**
@@ -42,8 +42,16 @@ without a HAL; owner-accepted as a documented gap on 2026-12-16).
 This is the handover snapshot. Everything below was measured on the ARM64
 runner; no number here is hand-written from memory.
 
-- **Golden image:** run `50451526386` (commit `80d260b`) is green with 79 checks,
+- **Golden image:** run `50455172175` (commit `725acea`) is green with 79 checks,
   76 passed, 0 hard failures and 3 optional.
+- **Second instance from the template:** the same run freezes the
+  module-installed `/data` into a ~989 MB template, clones it, writes a fresh
+  identity bundle (module, proxy, SMS, location) before boot, and starts a
+  second Redroid on port 5556 from the same image. `fleet2_boot_seconds=11`
+  from `docker run` to `sys.boot_completed`; serial, Android ID and model match
+  the new profile, `ro.build.host=abfarm-release`, the frame is 1.36 MB, and no
+  module install or reboot is needed. The image is still built per run, and the
+  20-instance p95 ≤ 60 s acceptance is not measured yet.
 - **Phone number / SMS:** `telephony.sms` selects the automatic policy
   (`mode: auto`, `rotate: session` by default; `daily` and `never` are
   implemented). `infra/sms/allocate.sh` derives the country
@@ -344,7 +352,8 @@ reported and the `fopen` hook covers both.
 
 ## Verification evidence
 
-- Latest green: `50451526386` (80d260b) - 79 checks, 76 passed, 0 hard, 3 optional; the proxy endpoint comes from a pool (country filter, sticky lease, registry, release), the daemon runs the allocated endpoint (`marker:proxy_pool`, `gateway -> 172.17.0.1:8889`), and the selected endpoint recorded the egress.
+- Latest green: `50455172175` (725acea) - 79 checks, 76 passed, 0 hard, 3 optional; a second instance boots from the cloned `/data` template with a fresh identity in 11 s (`fleet2_boot_seconds=11`), serial/Android ID/model match, and the frame is 1.36 MB.
+- Previous green: `50451526386` (80d260b) - 79 checks, 76 passed, 0 hard, 3 optional; the proxy endpoint comes from a pool (country filter, sticky lease, registry, release), the daemon runs the allocated endpoint (`marker:proxy_pool`, `gateway -> 172.17.0.1:8889`), and the selected endpoint recorded the egress.
 - Previous green: `50339350148` (0809a9a) - 78 checks, 75 passed, 0 hard, 3 optional; the number rotation policies `session`, `daily` and `never` run against a durable lease state, and all six rotation tests pass (`sms-rotate.txt`).
 - Previous green: `50334317210` (072bc7d) - 78 checks, 75 passed, 0 hard, 3 optional; the scoped app reads the profile coordinates (`marker:location_app`), the ads probe reads the profile GAID (`marker:gaid`), `marker:hooks` also matches MEID, and `marker:number_country` proves the allocated number's calling code.
 - Previous green: `50331437421` (5af1991) - 75 checks, 72 passed, 0 hard, 3 optional; the scoped app reads `isFromMockProvider=false`, the boot watchdog restarts the location provider after a force-stop, and the notification reads `Device services` with no branded title.
