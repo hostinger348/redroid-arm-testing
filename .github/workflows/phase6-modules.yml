@@ -285,11 +285,16 @@ jobs:
           # image carries the file. Extract it from the image and bind it over
           # both paths vold tries, for redroid and for an empty hardware value.
           fstab_args=()
-          fstab_src="$(docker run --rm --entrypoint /system/bin/sh zelodroid/redroid:14-p6 -c 'ls /vendor/etc/fstab.* /first_stage_ramdisk/fstab.* 2>/dev/null | head -n1' | tr -d '\r' || true)"
+          fstab_src=""
+          fstab_cid="$(docker create zelodroid/redroid:14-p6)"
+          for cand in /vendor/etc/fstab.redroid /first_stage_ramdisk/fstab.redroid /vendor/etc/fstab.ranchu; do
+            if docker cp "$fstab_cid:$cand" "$RUNNER_TEMP/fstab.default" >/dev/null 2>&1; then
+              fstab_src="$cand"
+              break
+            fi
+          done
+          docker rm -f "$fstab_cid" >/dev/null 2>&1 || true
           if [ -n "$fstab_src" ]; then
-            fstab_cid="$(docker create zelodroid/redroid:14-p6)"
-            docker cp "$fstab_cid:$fstab_src" "$RUNNER_TEMP/fstab.default" >/dev/null
-            docker rm -f "$fstab_cid" >/dev/null
             fstab_args=(
               -v "$RUNNER_TEMP/fstab.default:/first_stage_ramdisk/fstab.redroid:ro"
               -v "$RUNNER_TEMP/fstab.default:/vendor/etc/fstab.redroid:ro"
@@ -825,11 +830,16 @@ jobs:
           # own identity bundle; no module install and no reboot per clone.
           docker rm -f rd-p6 >/dev/null 2>&1 || true
           fstab_args=()
-          fstab_src="$(docker run --rm --entrypoint /system/bin/sh zelodroid/redroid:14-p6 -c 'ls /vendor/etc/fstab.* /first_stage_ramdisk/fstab.* 2>/dev/null | head -n1' | tr -d '\r' || true)"
+          fstab_src=""
+          fstab_cid="$(docker create zelodroid/redroid:14-p6)"
+          for cand in /vendor/etc/fstab.redroid /first_stage_ramdisk/fstab.redroid /vendor/etc/fstab.ranchu; do
+            if docker cp "$fstab_cid:$cand" "$RUNNER_TEMP/fstab.default" >/dev/null 2>&1; then
+              fstab_src="$cand"
+              break
+            fi
+          done
+          docker rm -f "$fstab_cid" >/dev/null 2>&1 || true
           if [ -n "$fstab_src" ]; then
-            fstab_cid="$(docker create zelodroid/redroid:14-p6)"
-            docker cp "$fstab_cid:$fstab_src" "$RUNNER_TEMP/fstab.default" >/dev/null
-            docker rm -f "$fstab_cid" >/dev/null
             fstab_args=(
               -v "$RUNNER_TEMP/fstab.default:/first_stage_ramdisk/fstab.redroid:ro"
               -v "$RUNNER_TEMP/fstab.default:/vendor/etc/fstab.redroid:ro"
