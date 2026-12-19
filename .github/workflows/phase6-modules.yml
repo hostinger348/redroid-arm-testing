@@ -21,6 +21,10 @@ on:
         description: Minutes to keep the live session open (1-20)
         type: number
         default: 10
+      fleet_clones:
+        description: Extra instances to boot from the data template (0-4)
+        type: number
+        default: 0
 
 permissions:
   contents: read
@@ -786,53 +790,23 @@ jobs:
           [[ "$code" =~ ^[0-9]{6}$ ]]
           infra/sms/release.sh --conf "$STAGE_DIR/identity/sms.conf" | tee -a evidence/sms.txt
 
-      - name: Boot a second instance from the base template
-        if: ${{ inputs.live_debug != true }}
-        timeout-minutes: 20
+      - name: Boot the fleet clones from the base template
+        if: ${{ inputs.live_debug != true && inputs.fleet_clones }}
+        timeout-minutes: 25
         run: |
           set -euo pipefail
+          n="${{ inputs.fleet_clones }}"
+          if [ "$n" -gt 4 ]; then n=4; fi
+          if [ "$n" -lt 1 ]; then echo "no fleet clones requested"; exit 0; fi
+
           # The primary instance is stopped so the module-installed /data is
-          # frozen consistently. That volume becomes the base template: the
-          # second instance only needs a clone, a new identity bundle and a
-          # start — no module install and no reboot.
+          # frozen consistently. Every clone below gets the template plus its
+          # own identity bundle; no module install and no reboot per clone.
           docker rm -f rd-p6 >/dev/null 2>&1 || true
           template="$RUNNER_TEMP/base-data.tar"
           docker run --rm -v rd-p6-data:/data -v "$RUNNER_TEMP:/backup" busybox:1.36 \
             tar -C /data -cf /backup/base-data.tar .
-          echo "template_bytes=$(stat -c %s "$template")" | tee evidence/fleet2.txt
-
-          fleet_profile="$STAGE_DIR/fleet2.json"
-          fleet_stage="$RUNNER_TEMP/fleet2-identity"
-          seed="${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-fleet2"
-          /tmp/profile-template -template "$PROFILE" -seed "$seed" \
-            -registry "$RUNNER_TEMP/identity-registry.jsonl" -out "$fleet_profile"
-          infra/identity/inject.sh \
-            --profile "$fleet_profile" \
-            --data "$STAGE_DIR" \
-            --stage "$fleet_stage" \
-            --module-dir "$fleet_stage/module" \
-            --validator /tmp/profile-validate \
-            --schema config/profile-schema.json
-          SMS_BASE_URL=http://127.0.0.1:8899 infra/sms/allocate.sh \
-            --profile "$fleet_profile" --out "$fleet_stage/sms.conf" >/dev/null
-
-          docker volume create rd-f2-data >/dev/null
-          docker run --rm -v rd-f2-data:/data -v "$RUNNER_TEMP:/backup" busybox:1.36 \
-            tar -C /data -xf /backup/base-data.tar
-          docker run --rm -v rd-f2-data:/data -v "$fleet_stage:/stage" busybox:1.36 sh -c '
-            set -e
-            rm -rf /data/adb/modules/zelodroid_identity
-            mkdir -p /data/adb/modules/zelodroid_identity
-            cp -a /stage/module/. /data/adb/modules/zelodroid_identity/
-            cp /stage/proxy.conf /data/adb/modules/zelodroid_identity/proxy.conf
-            mkdir -p /data/adb/zelodroid
-            cp /stage/sms.conf /data/adb/zelodroid/sms.conf
-            if [ -d /data/data/com.zelodroid.mocklocation/files ]; then
-              cat /stage/location.conf > /data/data/com.zelodroid.mocklocation/files/location.conf
-              chmod 600 /data/data/com.zelodroid.mocklocation/files/location.conf
-            fi
-            chmod 0755 /data/adb/modules/zelodroid_identity/*.sh
-          '
+          echo "template_bytes=$(stat -c %s "$template")" | tee evidence/fleet.txt
 
           binder_args=()
           if [ -e /dev/binderfs/binder ]; then
@@ -844,65 +818,112 @@ jobs:
             )
           fi
 
-          start="$(date +%s)"
-          docker run -d --privileged --name rd-f2 \
-            -p 127.0.0.1:5556:5555 \
-            -v rd-f2-data:/data \
-            "${binder_args[@]}" \
-            zelodroid/redroid:14-p6 \
-            androidboot.use_memfd=true \
-            androidboot.redroid_gpu_mode=guest \
-            androidboot.redroid_width=1080 \
-            androidboot.redroid_height=2400 \
-            androidboot.redroid_dpi=420 >/dev/null
+          starts=()
+          ports=()
+          stages=()
+          for i in $(seq 1 "$n"); do
+            profile="$STAGE_DIR/fleet$i.json"
+            stage="$RUNNER_TEMP/fleet$i-identity"
+            seed="${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-fleet$i"
+            /tmp/profile-template -template "$PROFILE" -seed "$seed" \
+              -registry "$RUNNER_TEMP/identity-registry.jsonl" -out "$profile"
+            infra/identity/inject.sh \
+              --profile "$profile" \
+              --data "$STAGE_DIR" \
+              --stage "$stage" \
+              --module-dir "$stage/module" \
+              --validator /tmp/profile-validate \
+              --schema config/profile-schema.json
+            SMS_BASE_URL=http://127.0.0.1:8899 infra/sms/allocate.sh \
+              --profile "$profile" --out "$stage/sms.conf" >/dev/null
 
-          booted=0
-          for attempt in $(seq 1 60); do
-            timeout 5 adb connect 127.0.0.1:5556 >/dev/null 2>&1 || true
-            if [ "$(timeout 5 adb -s 127.0.0.1:5556 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ]; then
-              booted=1
-              break
-            fi
-            sleep 2
+            vol="rd-f${i}-data"
+            docker volume create "$vol" >/dev/null
+            docker run --rm -v "$vol:/data" -v "$RUNNER_TEMP:/backup" busybox:1.36 \
+              tar -C /data -xf /backup/base-data.tar
+            docker run --rm -v "$vol:/data" -v "$stage:/stage" busybox:1.36 sh -c '
+              set -e
+              rm -rf /data/adb/modules/zelodroid_identity
+              mkdir -p /data/adb/modules/zelodroid_identity
+              cp -a /stage/module/. /data/adb/modules/zelodroid_identity/
+              cp /stage/proxy.conf /data/adb/modules/zelodroid_identity/proxy.conf
+              mkdir -p /data/adb/zelodroid
+              cp /stage/sms.conf /data/adb/zelodroid/sms.conf
+              if [ -d /data/data/com.zelodroid.mocklocation/files ]; then
+                cat /stage/location.conf > /data/data/com.zelodroid.mocklocation/files/location.conf
+                chmod 600 /data/data/com.zelodroid.mocklocation/files/location.conf
+              fi
+              chmod 0755 /data/adb/modules/zelodroid_identity/*.sh
+            '
+
+            port=$((5555 + i))
+            starts[$i]="$(date +%s)"
+            docker run -d --privileged --name "rd-f$i" \
+              -p "127.0.0.1:${port}:5555" \
+              -v "$vol:/data" \
+              "${binder_args[@]}" \
+              zelodroid/redroid:14-p6 \
+              androidboot.use_memfd=true \
+              androidboot.redroid_gpu_mode=guest \
+              androidboot.redroid_width=1080 \
+              androidboot.redroid_height=2400 \
+              androidboot.redroid_dpi=420 >/dev/null
+            ports[$i]="$port"
+            stages[$i]="$stage"
           done
-          seconds=$(( $(date +%s) - start ))
-          if [ "$booted" != 1 ]; then
-            echo "fleet2_boot=fail after ${seconds}s" | tee -a evidence/fleet2.txt
-            docker logs --tail 120 rd-f2 > evidence/fleet2-docker.log 2>&1 || true
-            exit 1
-          fi
 
-          expected_serial="$(jq -r '.device.serialno' "$fleet_profile")"
-          expected_android="$(jq -r '.secure.android_id' "$fleet_profile")"
-          expected_model="$(jq -r '.device.model' "$fleet_profile")"
-          serial="$(timeout 10 adb -s 127.0.0.1:5556 shell getprop ro.serialno | tr -d '\r')"
-          android_prop="$(timeout 10 adb -s 127.0.0.1:5556 shell getprop persist.vendor.android_id | tr -d '\r')"
-          model="$(timeout 10 adb -s 127.0.0.1:5556 shell getprop ro.product.model | tr -d '\r')"
-          host_prop="$(timeout 10 adb -s 127.0.0.1:5556 shell getprop ro.build.host | tr -d '\r')"
-          timeout 20 adb -s 127.0.0.1:5556 exec-out screencap -p > evidence/fleet2-frame.png || true
-          frame_bytes="$(stat -c %s evidence/fleet2-frame.png 2>/dev/null || echo 0)"
+          failed=0
+          for i in $(seq 1 "$n"); do
+            port="${ports[$i]}"
+            profile="$STAGE_DIR/fleet$i.json"
+            booted=0
+            for attempt in $(seq 1 60); do
+              timeout 5 adb connect "127.0.0.1:$port" >/dev/null 2>&1 || true
+              if [ "$(timeout 5 adb -s "127.0.0.1:$port" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ]; then
+                booted=1
+                break
+              fi
+              sleep 2
+            done
+            seconds=$(( $(date +%s) - starts[$i] ))
+            expected_serial="$(jq -r '.device.serialno' "$profile")"
+            expected_android="$(jq -r '.secure.android_id' "$profile")"
+            expected_model="$(jq -r '.device.model' "$profile")"
+            serial="$(timeout 10 adb -s "127.0.0.1:$port" shell getprop ro.serialno | tr -d '\r' || true)"
+            android_prop="$(timeout 10 adb -s "127.0.0.1:$port" shell getprop persist.vendor.android_id | tr -d '\r' || true)"
+            model="$(timeout 10 adb -s "127.0.0.1:$port" shell getprop ro.product.model | tr -d '\r' || true)"
+            host_prop="$(timeout 10 adb -s "127.0.0.1:$port" shell getprop ro.build.host | tr -d '\r' || true)"
+            frame="evidence/fleet-frame-$i.png"
+            timeout 20 adb -s "127.0.0.1:$port" exec-out screencap -p > "$frame" || true
+            frame_bytes="$(stat -c %s "$frame" 2>/dev/null || echo 0)"
 
-          {
-            echo "fleet2_boot_seconds=${seconds}"
-            echo "fleet2_serial_match=$([ "$serial" = "$expected_serial" ] && echo yes || echo no)"
-            echo "fleet2_android_id_match=$([ "$android_prop" = "$expected_android" ] && echo yes || echo no)"
-            echo "fleet2_model_match=$([ "$model" = "$expected_model" ] && echo yes || echo no)"
-            echo "fleet2_host=${host_prop:-missing}"
-            echo "fleet2_frame_bytes=${frame_bytes}"
-          } | tee -a evidence/fleet2.txt
+            {
+              echo "fleet_${i}_boot_seconds=${seconds}"
+              echo "fleet_${i}_booted=${booted}"
+              echo "fleet_${i}_serial_match=$([ "$serial" = "$expected_serial" ] && echo yes || echo no)"
+              echo "fleet_${i}_android_id_match=$([ "$android_prop" = "$expected_android" ] && echo yes || echo no)"
+              echo "fleet_${i}_model_match=$([ "$model" = "$expected_model" ] && echo yes || echo no)"
+              echo "fleet_${i}_host=${host_prop:-missing}"
+              echo "fleet_${i}_frame_bytes=${frame_bytes}"
+            } | tee -a evidence/fleet.txt
 
-          docker rm -f rd-f2 >/dev/null 2>&1 || true
-          docker volume rm rd-f2-data >/dev/null 2>&1 || true
-          SMS_BASE_URL=http://127.0.0.1:8899 infra/sms/release.sh --conf "$fleet_stage/sms.conf" >/dev/null 2>&1 || true
+            [ "$booted" = 1 ] || failed=1
+            [ "$serial" = "$expected_serial" ] || failed=1
+            [ "$android_prop" = "$expected_android" ] || failed=1
+            [ "$model" = "$expected_model" ] || failed=1
+            [ "$frame_bytes" -gt 1000 ] || failed=1
+            case "$host_prop" in
+              *zelodroid*) echo "fleet $i host prop leaks the vendor name"; failed=1 ;;
+            esac
+          done
+
+          for i in $(seq 1 "$n"); do
+            docker rm -f "rd-f$i" >/dev/null 2>&1 || true
+            docker volume rm "rd-f${i}-data" >/dev/null 2>&1 || true
+            SMS_BASE_URL=http://127.0.0.1:8899 infra/sms/release.sh --conf "${stages[$i]}/sms.conf" >/dev/null 2>&1 || true
+          done
           rm -f "$template"
-
-          [ "$serial" = "$expected_serial" ]
-          [ "$android_prop" = "$expected_android" ]
-          [ "$model" = "$expected_model" ]
-          [ "$frame_bytes" -gt 1000 ]
-          case "$host_prop" in
-            *zelodroid*) echo "fleet2 host prop leaks the vendor name"; exit 1 ;;
-          esac
+          [ "$failed" = 0 ]
 
       - name: Release the number on failure
         if: always()
