@@ -150,13 +150,13 @@ runner; no number here is hand-written from memory.
   Tailscale, serves SSH on 2222, and forwards local 5555 for scrcpy. This path
   has not been exercised yet (needs `TAILSCALE_AUTHKEY` and an SSH key on the
   actor's GitHub account).
-- **Ledger:** 17 done, 3 partial (T-051, T-057, T-058 — all keybox material),
-  0 pending (~95%); banking-grade Play Integrity remains the only missing
-  capability. The owner accepted the keybox/TEE limit and the SMS provider/inbox
-  inputs on 2026-12-19; the partial tasks stay recorded, and the capability
-  verdict is unchanged until real material is supplied.
-- **Weakness register:** `docs/phase-06/IDENTITY-MATRIX.md` now has every row
-  closed or owner-accepted except W-12 (scale and operations).
+- **Phase 6 completion (2026-12-19):** complete for the agreed scope — 17 done,
+  3 owner-accepted partials (T-051, T-057, T-058 — keybox material), 0 pending;
+  W-12 closed by run `50472732628`. Banking-grade Play Integrity stays out until
+  real keybox/TEE material is supplied, and the five-profile session churn is
+  Phase 8 work, not a Phase 6 leftover.
+- **Weakness register:** every row in `docs/phase-06/IDENTITY-MATRIX.md` is
+  closed or owner-accepted; W-12 closed by run `50472732628`.
 
 ## Executive summary
 
