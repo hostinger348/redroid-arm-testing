@@ -1,0 +1,155 @@
+package httpapi_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"testing"
+	"time"
+)
+
+// TestAppsE2E uses the compiled worker and an actual Redroid container. All
+// app operations travel through the normal authenticated HTTP routes.
+func TestAppsE2E(t *testing.T) {
+	apkPath, binary := os.Getenv("ZELODROID_E2E_APK"), os.Getenv("ZELODROID_E2E_WORKER_BINARY")
+	if apkPath == "" || binary == "" {
+		t.Skip("Real APK and worker binary required")
+	}
+	data, err := os.ReadFile(apkPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	we := setupWorkerEnvironment(t)
+	admin := we.env.seedIdentity(t, "apps-admin", "admin")
+	other := we.env.seedIdentity(t, "apps-other", "admin")
+	request, err := http.NewRequest(http.MethodPost, we.env.server.URL+"/v1/apps/custom", bytes.NewReader(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Header.Set("Authorization", "Bearer "+admin.Token)
+	request.Header.Set("X-ZeloDroid-Activation", admin.Certificate)
+	request.Header.Set("Content-Type", "application/vnd.android.package-archive")
+	response, err := we.env.client.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := io.ReadAll(response.Body)
+	response.Body.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	upload := httpResult{Status: response.StatusCode, Body: body}
+	requireStatus(t, upload, http.StatusCreated)
+	appID := nestedID(t, body, "app", "id")
+	packageName := nestedID(t, body, "app", "package_name")
+	if packageName != "com.zelodroid.phase7fixture" {
+		t.Fatalf("unexpected package: %s", packageName)
+	}
+	requireStatus(t, we.env.request(t, http.MethodGet, "/v1/apps/custom", admin.Token, nil, nil), 200)
+	otherApps := we.env.request(t, http.MethodGet, "/v1/apps/custom", other.Token, nil, nil)
+	requireStatus(t, otherApps, 200)
+	if entries := decodeBody(t, otherApps.Body)["apps"].([]any); len(entries) != 0 {
+		t.Fatal("cross-tenant APK exposure")
+	}
+	created := we.env.request(t, http.MethodPost, "/v1/workers/enrollments", admin.Token, map[string]any{"name": "apps-worker", "capacity_profiles": 1}, nil)
+	requireStatus(t, created, 201)
+	code := nestedID(t, created.Body, "enrollment_code")
+	stateDir := t.TempDir()
+	caPath := filepath.Join(stateDir, "ca.pem")
+	if err := os.WriteFile(caPath, we.ca.CertificatePEM(), 0600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	worker := exec.CommandContext(ctx, binary, "--control-plane", we.mtls.URL, "--enroll-code", code, "--ca-cert", caPath, "--state-dir", stateDir, "--heartbeat-interval", "1s")
+	worker.Stdout, worker.Stderr = os.Stdout, os.Stderr
+	if err := worker.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { cancel(); _ = worker.Wait() }()
+	for deadline := time.Now().Add(30 * time.Second); ; {
+		var online int
+		err := we.env.pool.QueryRow(context.Background(), `SELECT count(*) FROM workers WHERE name='apps-worker' AND status='online'`).Scan(&online)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if online == 1 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("worker didn't enroll")
+		}
+		time.Sleep(time.Second)
+	}
+	device := we.env.request(t, http.MethodPost, "/v1/devices", admin.Token, map[string]any{"name": "phase7-apps-e2e"}, nil)
+	requireStatus(t, device, 201)
+	deviceID := nestedID(t, device.Body, "device", "id")
+	base := "/v1/devices/" + deviceID
+	requireStatus(t, we.env.request(t, http.MethodPost, base+"/start", admin.Token, nil, nil), 200)
+	defer func() { _ = we.env.request(t, http.MethodPost, base+"/stop", admin.Token, nil, nil) }()
+	for deadline := time.Now().Add(150 * time.Second); ; {
+		listed := we.env.request(t, http.MethodGet, base+"/apps", admin.Token, nil, nil)
+		if listed.Status == 200 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("device did not boot: %s", listed.Body)
+		}
+		time.Sleep(time.Second)
+	}
+	installStart := time.Now()
+	install := we.env.request(t, http.MethodPost, base+"/apps/install", admin.Token, map[string]any{"app_id": appID}, nil)
+	requireStatus(t, install, 202)
+	waitCommand := func(result httpResult) {
+		t.Helper()
+		commandID := nestedID(t, result.Body, "command_id")
+		for deadline := time.Now().Add(30 * time.Second); ; {
+			state := we.env.request(t, http.MethodGet, base+"/apps/commands/"+commandID, admin.Token, nil, nil)
+			requireStatus(t, state, 200)
+			value := decodeBody(t, state.Body)["state"]
+			if value == "succeeded" {
+				return
+			}
+			if value == "failed" || time.Now().After(deadline) {
+				t.Fatalf("command failed: %s", state.Body)
+			}
+			time.Sleep(250 * time.Millisecond)
+		}
+	}
+	waitCommand(install)
+	installed := we.env.request(t, http.MethodGet, base+"/apps", admin.Token, nil, nil)
+	requireStatus(t, installed, 200)
+	var list struct {
+		Packages []string `json:"packages"`
+	}
+	if err := json.Unmarshal(installed.Body, &list); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(list.Packages, packageName) {
+		t.Fatal("APK not present after install")
+	}
+	t.Logf("installed APK confirmed in %.2fs", time.Since(installStart).Seconds())
+	unauthorized := we.env.request(t, http.MethodGet, base+"/apps", other.Token, nil, nil)
+	if unauthorized.Status == 200 {
+		t.Fatal("cross-tenant device exposure")
+	}
+	uninstall := we.env.request(t, http.MethodDelete, base+"/apps/"+packageName, admin.Token, nil, nil)
+	requireStatus(t, uninstall, 202)
+	waitCommand(uninstall)
+	removed := we.env.request(t, http.MethodGet, base+"/apps", admin.Token, nil, nil)
+	requireStatus(t, removed, 200)
+	if err := json.Unmarshal(removed.Body, &list); err != nil {
+		t.Fatal(err)
+	}
+	if slices.Contains(list.Packages, packageName) {
+		t.Fatal("APK still present after uninstall")
+	}
+	requireStatus(t, we.env.request(t, http.MethodDelete, "/v1/apps/custom/"+appID, admin.Token, nil, nil), 200)
+	t.Log("upload, tenant isolation, real APK install, inventory, uninstall and deletion passed")
+}

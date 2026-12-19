@@ -63,6 +63,7 @@ func RegisterRuntime(a *Agent, cfg RuntimeConfig) {
 		full := append([]string{"-s", cfg.ADBSerial}, args...)
 		return runCommand(ctx, cfg.ADBBinary, full...)
 	}
+	registerAppExecutors(a, cfg, adb)
 
 	a.RegisterExecutor("device.start", func(ctx context.Context, command Command) (map[string]any, error) {
 		var payload struct {

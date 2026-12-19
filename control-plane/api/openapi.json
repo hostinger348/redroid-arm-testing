@@ -297,6 +297,51 @@
           "409": { "$ref": "#/components/responses/Error" }
         } }
     },
+    "/v1/apps/custom": {
+      "get": { "summary": "List tenant custom apps", "operationId": "listCustomApps", "security": [{ "bearerAuth": [] }], "responses": { "200": { "description": "Tenant app library" } } },
+      "post": { "summary": "Upload a signed APK to the tenant library", "operationId": "uploadCustomApp", "security": [{ "bearerAuth": [] }], "requestBody": { "required": true, "content": { "application/vnd.android.package-archive": { "schema": { "type": "string", "format": "binary" } } } }, "responses": { "201": { "description": "Uploaded app" }, "409": { "$ref": "#/components/responses/Error" }, "422": { "$ref": "#/components/responses/Error" }, "503": { "$ref": "#/components/responses/Error" } } }
+    },
+    "/v1/apps/custom/{id}": {
+      "delete": { "summary": "Delete a custom APK", "operationId": "deleteCustomApp", "security": [{ "bearerAuth": [] }], "parameters": [{ "$ref": "#/components/parameters/IdPath" }], "responses": { "200": { "description": "App deleted" }, "404": { "$ref": "#/components/responses/Error" } } }
+    },
+    "/v1/devices/{id}/apps/commands/{command_id}": {
+      "get": { "summary": "Check app installation or removal result", "operationId": "getAppCommand", "security": [{ "bearerAuth": [] }], "parameters": [{ "$ref": "#/components/parameters/IdPath" }, { "name": "command_id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }], "responses": { "200": { "description": "App command state and result" }, "404": { "$ref": "#/components/responses/Error" } } }
+    },
+    "/v1/devices/{id}/apps/install": {
+      "post": { "summary": "Queue custom APK installation", "operationId": "installDeviceApp", "security": [{ "bearerAuth": [] }], "parameters": [{ "$ref": "#/components/parameters/IdPath" }, { "$ref": "#/components/parameters/ActivationHeader" }], "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["app_id"], "properties": { "app_id": { "type": "string", "format": "uuid" } } } } } }, "responses": { "202": { "description": "Install queued" }, "404": { "$ref": "#/components/responses/Error" } } }
+    },
+    "/v1/devices/{id}/screen/frame": {
+      "get": { "summary": "Capture device screen", "operationId": "screenFrame", "security": [{ "bearerAuth": [] }], "parameters": [{ "$ref": "#/components/parameters/IdPath" }, { "$ref": "#/components/parameters/ActivationHeader" }], "responses": { "200": { "description": "PNG frame encoded in base64" }, "502": { "$ref": "#/components/responses/Error" }, "504": { "$ref": "#/components/responses/Error" } } }
+    },
+    "/v1/devices/{id}/input": {
+      "post": { "summary": "Queue a device input action", "operationId": "deviceInput", "security": [{ "bearerAuth": [] }], "parameters": [{ "$ref": "#/components/parameters/IdPath" }, { "$ref": "#/components/parameters/ActivationHeader" }], "responses": { "202": { "description": "Input queued" }, "400": { "$ref": "#/components/responses/Error" } } }
+    },
+    "/v1/devices/{id}/apps": {
+      "get": { "tags": ["Devices"], "summary": "List installed third-party Android packages", "operationId": "listDeviceApps", "security": [{ "bearerAuth": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/IdPath" }, { "$ref": "#/components/parameters/ActivationHeader" }],
+        "responses": {
+          "200": { "description": "Installed packages", "content": { "application/json": { "schema": { "type": "object", "required": ["packages"], "properties": { "packages": { "type": "array", "items": { "type": "string" } } } } } } },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Error" },
+          "502": { "$ref": "#/components/responses/Error" },
+          "504": { "$ref": "#/components/responses/Error" }
+        } }
+    },
+    "/v1/devices/{id}/apps/{app_id}": {
+      "delete": { "tags": ["Devices"], "summary": "Queue uninstall of an Android package", "operationId": "uninstallDeviceApp", "security": [{ "bearerAuth": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/IdPath" }, { "$ref": "#/components/parameters/ActivationHeader" }, { "name": "app_id", "in": "path", "required": true, "schema": { "type": "string" }, "description": "Installed Android package name" }],
+        "responses": {
+          "202": { "description": "Queued uninstall command", "content": { "application/json": { "schema": { "type": "object", "required": ["command_id", "state"], "properties": { "command_id": { "type": "string", "format": "uuid" }, "state": { "type": "string" } } } } } },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Error" }
+        } }
+    },
     "/v1/devices/{id}/state": {
       "get": { "tags": ["Devices"], "summary": "Lightweight device state snapshot", "operationId": "getDeviceState", "security": [{ "bearerAuth": [] }],
         "parameters": [ { "$ref": "#/components/parameters/IdPath" }, { "$ref": "#/components/parameters/ActivationHeader" } ],

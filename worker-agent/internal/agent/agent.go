@@ -63,7 +63,7 @@ type Agent struct {
 // the default executor until host-specific executors are registered.
 func New(cfg Config) *Agent {
 	if cfg.HeartbeatInterval <= 0 {
-		cfg.HeartbeatInterval = 30 * time.Second
+		cfg.HeartbeatInterval = 2 * time.Second
 	}
 	if cfg.RequestTimeout <= 0 {
 		cfg.RequestTimeout = 15 * time.Second

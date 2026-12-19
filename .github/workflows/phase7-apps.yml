@@ -1,0 +1,105 @@
+name: ZeloDroid Phase 7 - Custom apps
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [phase7-apps]
+
+permissions:
+  contents: read
+
+jobs:
+  fixture:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
+      - name: Build a signed test-only APK
+        run: |
+          set -euo pipefail
+          sdkmanager 'platforms;android-35' 'build-tools;35.0.0' >/dev/null
+          export PATH="$ANDROID_HOME/build-tools/35.0.0:$PATH"
+          cat > AndroidManifest.xml <<'EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.zelodroid.phase7fixture" android:versionCode="1" android:versionName="1.0">
+            <uses-sdk android:minSdkVersion="23" android:targetSdkVersion="35" />
+            <application android:label="Phase 7 APK fixture" android:hasCode="false" />
+          </manifest>
+          EOF
+          aapt package -f -M AndroidManifest.xml -I "$ANDROID_HOME/platforms/android-35/android.jar" -F unsigned.apk
+          keytool -genkeypair -keystore fixture.jks -storepass fixture -keypass fixture -alias fixture -keyalg RSA -keysize 2048 -validity 7 -dname 'CN=ZeloDroid lab fixture'
+          zipalign -f 4 unsigned.apk aligned.apk
+          apksigner sign --ks fixture.jks --ks-pass pass:fixture --key-pass pass:fixture --out fixture.apk aligned.apk
+          apksigner verify fixture.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: phase7-fixture
+          path: fixture.apk
+
+  apps-e2e:
+    needs: fixture
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: zelo
+          POSTGRES_PASSWORD: zelo
+          POSTGRES_DB: zelodroid_control_plane_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U zelo"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      ZELODROID_TEST_DATABASE_URL: postgres://zelo:zelo@127.0.0.1:5432/zelodroid_control_plane_test?sslmode=disable
+      ZELODROID_ADB_SERIAL: 127.0.0.1:5555
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.5'
+      - uses: actions/download-artifact@v4
+        with:
+          name: phase7-fixture
+          path: fixture
+      - name: Install runtime tools and binderfs
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y adb aapt apksigner
+          sudo modprobe binder_linux devices=binder,hwbinder,vndbinder
+          sudo mkdir -p /dev/binderfs
+          if ! mountpoint -q /dev/binderfs; then sudo mount -t binder binder /dev/binderfs; fi
+          sudo chmod 0666 /dev/binderfs/binder /dev/binderfs/hwbinder /dev/binderfs/vndbinder || true
+      - name: Build and verify worker
+        run: |
+          cd worker-agent
+          go test ./... -count=1
+          go build -o "$RUNNER_TEMP/phase7-worker" ./cmd/agent
+      - name: Test real signed APK through API and worker
+        run: |
+          set -euo pipefail
+          export ZELODROID_E2E_APK="$GITHUB_WORKSPACE/fixture/fixture.apk"
+          export ZELODROID_E2E_WORKER_BINARY="$RUNNER_TEMP/phase7-worker"
+          mkdir -p "$GITHUB_WORKSPACE/evidence"
+          cd control-plane
+          go test ./internal/httpapi -run 'TestOpenAPI|TestAppsE2E' -count=1 -json | tee "$GITHUB_WORKSPACE/evidence/phase7-apps.jsonl"
+      - name: Redroid diagnostics and cleanup
+        if: always()
+        run: |
+          docker ps -a --filter name=zelodroid- --format '{{.Names}}' | while read -r container; do
+            docker logs --tail 100 "$container" || true
+            docker rm -f "$container" || true
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: phase7-apps-evidence
+          path: evidence/

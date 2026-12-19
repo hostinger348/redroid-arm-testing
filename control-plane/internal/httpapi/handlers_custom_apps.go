@@ -1,0 +1,205 @@
+package httpapi
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"os/exec"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/zelodroid/control-plane/internal/auth"
+	"github.com/zelodroid/control-plane/internal/db"
+	"github.com/zelodroid/control-plane/internal/httpx"
+)
+
+const appColumns = `id, package_name, display_name, version, min_android, signature_sha256, file_sha256, file_size_bytes, uploaded_at`
+
+type customApp struct {
+	ID              uuid.UUID `json:"id"`
+	PackageName     string    `json:"package_name"`
+	DisplayName     string    `json:"display_name"`
+	Version         string    `json:"version"`
+	MinAndroid      int       `json:"min_android_sdk"`
+	SignatureSHA256 string    `json:"signature_sha256"`
+	FileSHA256      string    `json:"file_sha256"`
+	FileSize        int64     `json:"file_size_bytes"`
+	UploadedAt      time.Time `json:"uploaded_at"`
+}
+
+func scanCustomApp(row pgx.Row) (customApp, error) {
+	var app customApp
+	err := row.Scan(&app.ID, &app.PackageName, &app.DisplayName, &app.Version, &app.MinAndroid,
+		&app.SignatureSHA256, &app.FileSHA256, &app.FileSize, &app.UploadedAt)
+	return app, err
+}
+
+func (a *API) listCustomApps(w http.ResponseWriter, r *http.Request) {
+	principal, _ := auth.PrincipalFrom(r.Context())
+	rows, err := a.pool.Query(r.Context(), `SELECT `+appColumns+` FROM custom_apps WHERE tenant_id=$1 ORDER BY uploaded_at DESC,id`, principal.TenantID)
+	if err != nil {
+		a.mapError(w, r, err)
+		return
+	}
+	defer rows.Close()
+	apps := make([]customApp, 0)
+	for rows.Next() {
+		app, err := scanCustomApp(rows)
+		if err != nil {
+			a.mapError(w, r, err)
+			return
+		}
+		apps = append(apps, app)
+	}
+	if err = rows.Err(); err != nil {
+		a.mapError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"apps": apps})
+}
+
+func (a *API) uploadCustomApp(w http.ResponseWriter, r *http.Request) {
+	principal, _ := auth.PrincipalFrom(r.Context())
+	if !strings.HasPrefix(r.Header.Get("Content-Type"), "application/vnd.android.package-archive") {
+		httpx.Fail(w, r, http.StatusUnsupportedMediaType, "invalid_request", "Upload an APK with Content-Type application/vnd.android.package-archive.")
+		return
+	}
+	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxAPKBytes))
+	if err != nil || len(data) == 0 {
+		httpx.Fail(w, r, http.StatusBadRequest, "invalid_request", "The APK is empty or exceeds the upload limit.")
+		return
+	}
+	for _, tool := range []string{"aapt", "apksigner"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			httpx.Fail(w, r, http.StatusServiceUnavailable, "apk_tools_unavailable", "Android build tools are not configured.")
+			return
+		}
+	}
+	metadata, err := inspectAPK(r.Context(), data)
+	if err != nil {
+		httpx.Fail(w, r, http.StatusUnprocessableEntity, "invalid_apk", "APK manifest or signature verification failed.")
+		return
+	}
+	digest := sha256.Sum256(data)
+	app, err := scanCustomApp(a.pool.QueryRow(r.Context(), `INSERT INTO custom_apps (tenant_id,uploaded_by,uploader_kind,package_name,display_name,version,min_android,signature_sha256,file_sha256,file_size_bytes,apk)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING `+appColumns,
+		principal.TenantID, principal.SubjectID, string(principal.Kind), metadata.PackageName, metadata.DisplayName, metadata.Version, metadata.MinAndroid, metadata.SignatureSHA256, hex.EncodeToString(digest[:]), len(data), data))
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+		httpx.Fail(w, r, http.StatusConflict, "app_exists", "This package version and signature already exist.")
+		return
+	}
+	if err != nil {
+		a.mapError(w, r, err)
+		return
+	}
+	a.recordPrincipalAudit(r, principal, "app.upload", "custom_app", app.ID.String(), http.StatusCreated, map[string]any{"file_sha256": app.FileSHA256})
+	httpx.WriteJSON(w, http.StatusCreated, map[string]any{"app": app})
+}
+
+func (a *API) deleteCustomApp(w http.ResponseWriter, r *http.Request) {
+	principal, _ := auth.PrincipalFrom(r.Context())
+	id, err := routeID(r, "id")
+	if err != nil {
+		httpx.Fail(w, r, http.StatusBadRequest, "invalid_request", err.Error())
+		return
+	}
+	tag, err := db.Conn(r.Context(), a.pool).Exec(r.Context(), `DELETE FROM custom_apps WHERE id=$1 AND tenant_id=$2 AND ((uploaded_by=$3 AND uploader_kind=$4) OR $5)`, id, principal.TenantID, principal.SubjectID, string(principal.Kind), principal.IsHuman() && principal.Role == "admin")
+	if err != nil {
+		a.mapError(w, r, err)
+		return
+	}
+	if tag.RowsAffected() == 0 {
+		httpx.Fail(w, r, http.StatusNotFound, "not_found", "The custom app is not available to this caller.")
+		return
+	}
+	a.recordPrincipalAudit(r, principal, "app.delete", "custom_app", id.String(), http.StatusOK, nil)
+	httpx.WriteJSON(w, http.StatusOK, map[string]bool{"deleted": true})
+}
+
+func (a *API) installDeviceApp(w http.ResponseWriter, r *http.Request) {
+	principal, _ := auth.PrincipalFrom(r.Context())
+	deviceID, err := routeID(r, "id")
+	if err != nil {
+		httpx.Fail(w, r, http.StatusBadRequest, "invalid_request", err.Error())
+		return
+	}
+	var request struct {
+		AppID uuid.UUID `json:"app_id"`
+	}
+	if err := httpx.DecodeJSON(w, r, &request); err != nil || request.AppID == uuid.Nil {
+		httpx.Fail(w, r, http.StatusBadRequest, "invalid_request", "A custom app ID is required.")
+		return
+	}
+	workerID, err := a.profiles.ActiveWorkerID(r.Context(), principal.TenantID, deviceID)
+	if err != nil {
+		a.mapError(w, r, err)
+		return
+	}
+	app, err := scanCustomApp(db.Conn(r.Context(), a.pool).QueryRow(r.Context(), `SELECT `+appColumns+` FROM custom_apps WHERE id=$1 AND tenant_id=$2`, request.AppID, principal.TenantID))
+	if errors.Is(err, pgx.ErrNoRows) {
+		httpx.Fail(w, r, http.StatusNotFound, "not_found", "Custom app not found.")
+		return
+	}
+	if err != nil {
+		a.mapError(w, r, err)
+		return
+	}
+	command, err := a.workers.EnqueueCommand(r.Context(), workerID, "apps.install", map[string]string{"device_id": deviceID.String(), "app_id": app.ID.String(), "package_name": app.PackageName, "file_sha256": app.FileSHA256})
+	if err != nil {
+		a.mapError(w, r, err)
+		return
+	}
+	a.recordPrincipalAudit(r, principal, "device.apps.install", "device", deviceID.String(), http.StatusAccepted, map[string]any{"command_id": command.ID.String(), "app_id": app.ID.String()})
+	httpx.WriteJSON(w, http.StatusAccepted, map[string]any{"command_id": command.ID, "state": command.State})
+}
+
+func (a *API) workerDownloadAPK(w http.ResponseWriter, r *http.Request) {
+	workerID, err := routeID(r, "id")
+	if err != nil {
+		httpx.Fail(w, r, http.StatusBadRequest, "invalid_request", err.Error())
+		return
+	}
+	commandID, err := routeID(r, "command_id")
+	if err != nil {
+		httpx.Fail(w, r, http.StatusBadRequest, "invalid_request", err.Error())
+		return
+	}
+	command, err := a.workers.GetCommand(r.Context(), workerID, commandID)
+	if err != nil {
+		a.mapError(w, r, err)
+		return
+	}
+	if command.Type != "apps.install" || command.State != "dispatched" {
+		httpx.Fail(w, r, http.StatusNotFound, "not_found", "No active APK download for this command.")
+		return
+	}
+	var payload struct {
+		AppID    uuid.UUID `json:"app_id"`
+		DeviceID uuid.UUID `json:"device_id"`
+	}
+	if json.Unmarshal(command.Payload, &payload) != nil {
+		httpx.Fail(w, r, http.StatusBadRequest, "invalid_request", "Invalid install command.")
+		return
+	}
+	var data []byte
+	err = a.pool.QueryRow(r.Context(), `SELECT a.apk FROM custom_apps a JOIN profiles p ON p.tenant_id=a.tenant_id JOIN leases l ON l.profile_id=p.id AND l.tenant_id=p.tenant_id WHERE a.id=$1 AND p.id=$2 AND l.worker_id=$3 AND l.state='active' AND l.expires_at>now()`, payload.AppID, payload.DeviceID, workerID).Scan(&data)
+	if errors.Is(err, pgx.ErrNoRows) {
+		httpx.Fail(w, r, http.StatusNotFound, "not_found", "APK or active lease not found.")
+		return
+	}
+	if err != nil {
+		a.mapError(w, r, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/vnd.android.package-archive")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(data)
+}

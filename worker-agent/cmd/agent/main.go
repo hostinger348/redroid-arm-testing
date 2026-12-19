@@ -33,7 +33,7 @@ func run() error {
 		caCert            = flag.String("ca-cert", "", "bootstrap CA certificate used to verify the control plane before first enrollment")
 		capabilities      = flag.String("capabilities", "", "path to a JSON object describing worker capabilities")
 		agentVersion      = flag.String("agent-version", "0.1.0", "agent version reported to the control plane")
-		heartbeatInterval = flag.Duration("heartbeat-interval", 30*time.Second, "heartbeat/poll interval")
+		heartbeatInterval = flag.Duration("heartbeat-interval", 2*time.Second, "heartbeat/poll interval")
 	)
 	flag.Parse()
 
