@@ -26,16 +26,22 @@ func main() {
 
 func run() error {
 	var (
-		controlPlane      = flag.String("control-plane", "https://127.0.0.1:8443", "control-plane worker mTLS listener (URL)")
-		enrollmentCode    = flag.String("enroll-code", "", "one-time enrollment code from the operator console")
-		stateDir          = flag.String("state-dir", defaultStateDir(), "directory for the enrolled certificate, key and CA")
-		endpoint          = flag.String("endpoint", "", "this worker's own reachable endpoint (empty = pull-only)")
-		caCert            = flag.String("ca-cert", "", "bootstrap CA certificate used to verify the control plane before first enrollment")
-		capabilities      = flag.String("capabilities", "", "path to a JSON object describing worker capabilities")
-		agentVersion      = flag.String("agent-version", "0.1.0", "agent version reported to the control plane")
-		heartbeatInterval = flag.Duration("heartbeat-interval", 2*time.Second, "heartbeat/poll interval")
+		controlPlane         = flag.String("control-plane", "https://127.0.0.1:8443", "control-plane worker mTLS listener (URL)")
+		enrollmentCode       = flag.String("enroll-code", "", "one-time enrollment code from the operator console")
+		stateDir             = flag.String("state-dir", defaultStateDir(), "directory for the enrolled certificate, key and CA")
+		endpoint             = flag.String("endpoint", "", "this worker's own reachable endpoint (empty = pull-only)")
+		caCert               = flag.String("ca-cert", "", "bootstrap CA certificate used to verify the control plane before first enrollment")
+		capabilities         = flag.String("capabilities", "", "path to a JSON object describing worker capabilities")
+		agentVersion         = flag.String("agent-version", "0.1.0", "agent version reported to the control plane")
+		heartbeatInterval    = flag.Duration("heartbeat-interval", 2*time.Second, "heartbeat/poll interval")
+		multiProfileCapacity = flag.Int("runtime-slots", 0, "number of provisioned isolated Redroid slots (0 = legacy runtime)")
+		binderRoot           = flag.String("binder-root", "/var/lib/fleet/binderfs", "directory of provisioned per-slot binderfs mounts")
+		redroidImage         = flag.String("redroid-image", "", "pinned Redroid image reference")
 	)
 	flag.Parse()
+	if *multiProfileCapacity < 0 || *multiProfileCapacity > 100 {
+		return fmt.Errorf("runtime-slots must be in the range 0–100")
+	}
 
 	capabilitiesMap, err := loadCapabilities(*capabilities)
 	if err != nil {
@@ -54,10 +60,16 @@ func run() error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	if err := agent.ValidateRuntimeSlots(ctx, *multiProfileCapacity, *binderRoot); err != nil {
+		return err
+	}
 
 	instance := agent.New(cfg)
 	agent.RegisterRuntime(instance, agent.RuntimeConfig{
-		ADBSerial: envOrDefault("ZELODROID_ADB_SERIAL", "127.0.0.1:5555"),
+		ADBSerial:            envOrDefault("ZELODROID_ADB_SERIAL", "127.0.0.1:5555"),
+		MultiProfileCapacity: *multiProfileCapacity,
+		BinderRoot:           *binderRoot,
+		RedroidImage:         *redroidImage,
 	})
 	return instance.Run(ctx)
 }

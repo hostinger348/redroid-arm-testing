@@ -17,6 +17,7 @@ import (
 	"github.com/zelodroid/control-plane/internal/db"
 	"github.com/zelodroid/control-plane/internal/events"
 	"github.com/zelodroid/control-plane/internal/lease"
+	"github.com/zelodroid/control-plane/internal/worker"
 )
 
 var (
@@ -30,18 +31,19 @@ var (
 
 // Profile is one tenant-owned Android profile.
 type Profile struct {
-	ID               uuid.UUID       `json:"id"`
-	TenantID         uuid.UUID       `json:"tenant_id"`
-	Name             string          `json:"name"`
-	State            string          `json:"state"`
-	AndroidVersion   *int            `json:"android_version,omitempty"`
-	ExecutionBackend string          `json:"execution_backend"`
-	Identity         json.RawMessage `json:"identity"`
-	Purpose          string          `json:"purpose"`
-	Capabilities     []string        `json:"capabilities"`
-	CreatedAt        time.Time       `json:"created_at"`
-	UpdatedAt        time.Time       `json:"updated_at"`
-	DestroyedAt      *time.Time      `json:"destroyed_at,omitempty"`
+	ID                   uuid.UUID       `json:"id"`
+	TenantID             uuid.UUID       `json:"tenant_id"`
+	Name                 string          `json:"name"`
+	State                string          `json:"state"`
+	AndroidVersion       *int            `json:"android_version,omitempty"`
+	ExecutionBackend     string          `json:"execution_backend"`
+	Identity             json.RawMessage `json:"identity"`
+	Purpose              string          `json:"purpose"`
+	Capabilities         []string        `json:"capabilities"`
+	CreatedAt            time.Time       `json:"created_at"`
+	UpdatedAt            time.Time       `json:"updated_at"`
+	DestroyedAt          *time.Time      `json:"destroyed_at,omitempty"`
+	RuntimeCommandQueued bool            `json:"-"`
 }
 
 // Lease is an exclusive reservation of a profile on a worker.
@@ -105,7 +107,41 @@ func (s *Service) ActiveWorkerID(ctx context.Context, tenantID, profileID uuid.U
 	if active == nil || active.WorkerID == nil {
 		return uuid.Nil, fmt.Errorf("%w: device has no active worker lease", ErrStateConflict)
 	}
+	var state string
+	var multi bool
+	if err := s.pool.QueryRow(ctx, `SELECT p.state,COALESCE(w.capabilities @> '{"multi_profile_runtime":true}'::jsonb,false) FROM profiles p JOIN workers w ON w.id=$2 WHERE p.id=$1 AND p.tenant_id=$3`, profileID, *active.WorkerID, tenantID).Scan(&state, &multi); err != nil {
+		return uuid.Nil, err
+	}
+	if multi && (state != "running" || !active.ExpiresAt.After(time.Now())) {
+		return uuid.Nil, fmt.Errorf("%w: isolated profile is not ready", ErrStateConflict)
+	}
 	return *active.WorkerID, nil
+}
+
+func multiRuntimeWorker(ctx context.Context, tx pgx.Tx, workerID *uuid.UUID) (bool, error) {
+	if workerID == nil {
+		return false, nil
+	}
+	var multi bool
+	err := tx.QueryRow(ctx, `SELECT COALESCE(capabilities @> '{"multi_profile_runtime":true}'::jsonb,false) FROM workers WHERE id=$1`, *workerID).Scan(&multi)
+	return multi, err
+}
+
+func (s *Service) queueRuntimeCommand(ctx context.Context, tx pgx.Tx, assignment Lease, kind string) error {
+	_, err := worker.NewService(s.pool).EnqueueCommandOn(ctx, tx, *assignment.WorkerID, kind, map[string]any{"device_id": assignment.ProfileID, "lease_id": assignment.ID})
+	return err
+}
+
+func lockedRuntimeLease(ctx context.Context, tx pgx.Tx, tenantID, profileID uuid.UUID) (*Lease, error) {
+	var assignment Lease
+	err := tx.QueryRow(ctx, `SELECT id,tenant_id,profile_id,worker_id,state,starts_at,expires_at,released_at FROM leases WHERE tenant_id=$1 AND profile_id=$2 AND state='active' FOR UPDATE`, tenantID, profileID).Scan(&assignment.ID, &assignment.TenantID, &assignment.ProfileID, &assignment.WorkerID, &assignment.State, &assignment.StartsAt, &assignment.ExpiresAt, &assignment.ReleasedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &assignment, nil
 }
 
 // List returns profiles for exactly one tenant.
@@ -283,6 +319,17 @@ func (s *Service) Start(ctx context.Context, tenantID, profileID uuid.UUID) (Sta
 
 	// A stopped device should not hold a lease, but clean up if a previous
 	// process crashed between the state write and the lease release.
+	if existing, err := lockedRuntimeLease(ctx, tx, tenantID, profileID); err != nil {
+		return StartResult{}, err
+	} else if existing != nil {
+		multi, err := multiRuntimeWorker(ctx, tx, existing.WorkerID)
+		if err != nil {
+			return StartResult{}, err
+		}
+		if multi {
+			return StartResult{}, fmt.Errorf("%w: stop the existing isolated runtime before starting again", ErrStateConflict)
+		}
+	}
 	if _, err := s.leases.ReleaseActive(ctx, tx, tenantID, profileID); err != nil {
 		return StartResult{}, err
 	}
@@ -290,9 +337,20 @@ func (s *Service) Start(ctx context.Context, tenantID, profileID uuid.UUID) (Sta
 	if err != nil {
 		return StartResult{}, err
 	}
+	multi, err := multiRuntimeWorker(ctx, tx, lease.WorkerID)
+	if err != nil {
+		return StartResult{}, err
+	}
+	state := "running"
+	if multi {
+		state = "starting"
+		if err := s.queueRuntimeCommand(ctx, tx, lease, "device.start"); err != nil {
+			return StartResult{}, err
+		}
+	}
 	item, err = scanProfile(tx.QueryRow(ctx, `
-		UPDATE profiles SET state = 'running' WHERE id = $1 AND tenant_id = $2
-		RETURNING `+profileColumns, profileID, tenantID))
+		UPDATE profiles SET state = $3 WHERE id = $1 AND tenant_id = $2
+		RETURNING `+profileColumns, profileID, tenantID, state))
 	if err != nil {
 		return StartResult{}, fmt.Errorf("mark profile running: %w", err)
 	}
@@ -306,6 +364,7 @@ func (s *Service) Start(ctx context.Context, tenantID, profileID uuid.UUID) (Sta
 	if err := tx.Commit(ctx); err != nil {
 		return StartResult{}, fmt.Errorf("commit start: %w", err)
 	}
+	item.RuntimeCommandQueued = multi
 	return StartResult{Profile: item, Lease: lease}, nil
 }
 
@@ -326,9 +385,36 @@ func (s *Service) Stop(ctx context.Context, tenantID, profileID uuid.UUID) (Prof
 		return Profile{}, ErrNotFound
 	case "stopped":
 		return item, nil
+	case "stopping":
+		item.RuntimeCommandQueued = true
+		return item, nil
 	case "failed", "running", "starting":
 	default:
 		return Profile{}, fmt.Errorf("%w: device cannot stop from %s", ErrStateConflict, item.State)
+	}
+	assignment, err := lockedRuntimeLease(ctx, tx, tenantID, profileID)
+	if err != nil {
+		return Profile{}, err
+	}
+	if assignment != nil {
+		multi, err := multiRuntimeWorker(ctx, tx, assignment.WorkerID)
+		if err != nil {
+			return Profile{}, err
+		}
+		if multi {
+			if err := s.queueRuntimeCommand(ctx, tx, *assignment, "device.stop"); err != nil {
+				return Profile{}, err
+			}
+			item, err = scanProfile(tx.QueryRow(ctx, `UPDATE profiles SET state='stopping' WHERE id=$1 AND tenant_id=$2 RETURNING `+profileColumns, profileID, tenantID))
+			if err != nil {
+				return Profile{}, err
+			}
+			if err := tx.Commit(ctx); err != nil {
+				return Profile{}, err
+			}
+			item.RuntimeCommandQueued = true
+			return item, nil
+		}
 	}
 	released, err := s.leases.ReleaseActive(ctx, tx, tenantID, profileID)
 	if err != nil {
@@ -371,6 +457,31 @@ func (s *Service) Restart(ctx context.Context, tenantID, profileID uuid.UUID) (S
 	default:
 		return StartResult{}, fmt.Errorf("%w: device cannot restart from %s", ErrStateConflict, item.State)
 	}
+	if existing, err := lockedRuntimeLease(ctx, tx, tenantID, profileID); err != nil {
+		return StartResult{}, err
+	} else if existing != nil {
+		multi, err := multiRuntimeWorker(ctx, tx, existing.WorkerID)
+		if err != nil {
+			return StartResult{}, err
+		}
+		if multi {
+			if item.State != "running" {
+				return StartResult{}, fmt.Errorf("%w: stop the failed runtime before restarting", ErrStateConflict)
+			}
+			if err := s.queueRuntimeCommand(ctx, tx, *existing, "device.restart"); err != nil {
+				return StartResult{}, err
+			}
+			item, err = scanProfile(tx.QueryRow(ctx, `UPDATE profiles SET state='starting' WHERE id=$1 AND tenant_id=$2 RETURNING `+profileColumns, profileID, tenantID))
+			if err != nil {
+				return StartResult{}, err
+			}
+			if err := tx.Commit(ctx); err != nil {
+				return StartResult{}, err
+			}
+			item.RuntimeCommandQueued = true
+			return StartResult{Profile: item, Lease: *existing}, nil
+		}
+	}
 	if _, err := s.leases.ReleaseActive(ctx, tx, tenantID, profileID); err != nil {
 		return StartResult{}, err
 	}
@@ -378,9 +489,20 @@ func (s *Service) Restart(ctx context.Context, tenantID, profileID uuid.UUID) (S
 	if err != nil {
 		return StartResult{}, err
 	}
+	multi, err := multiRuntimeWorker(ctx, tx, lease.WorkerID)
+	if err != nil {
+		return StartResult{}, err
+	}
+	state := "running"
+	if multi {
+		state = "starting"
+		if err := s.queueRuntimeCommand(ctx, tx, lease, "device.start"); err != nil {
+			return StartResult{}, err
+		}
+	}
 	item, err = scanProfile(tx.QueryRow(ctx, `
-		UPDATE profiles SET state = 'running' WHERE id = $1 AND tenant_id = $2
-		RETURNING `+profileColumns, profileID, tenantID))
+		UPDATE profiles SET state = $3 WHERE id = $1 AND tenant_id = $2
+		RETURNING `+profileColumns, profileID, tenantID, state))
 	if err != nil {
 		return StartResult{}, fmt.Errorf("mark profile restarted: %w", err)
 	}
@@ -394,7 +516,74 @@ func (s *Service) Restart(ctx context.Context, tenantID, profileID uuid.UUID) (S
 	if err := tx.Commit(ctx); err != nil {
 		return StartResult{}, fmt.Errorf("commit restart: %w", err)
 	}
+	item.RuntimeCommandQueued = multi
 	return StartResult{Profile: item, Lease: lease}, nil
+}
+
+// ApplyRuntimeResult commits isolated lifecycle transitions only for the lease
+// which issued the command. A failed stop retains its reservation so another
+// profile cannot consume a slot before the host confirms teardown.
+func (s *Service) ApplyRuntimeResult(ctx context.Context, tx pgx.Tx, command worker.Command) error {
+	if command.Type != "device.start" && command.Type != "device.stop" && command.Type != "device.restart" {
+		return nil
+	}
+	var payload struct {
+		DeviceID string    `json:"device_id"`
+		LeaseID  uuid.UUID `json:"lease_id"`
+	}
+	if err := json.Unmarshal(command.Payload, &payload); err != nil {
+		return err
+	}
+	if payload.LeaseID == uuid.Nil {
+		return nil
+	}
+	deviceID, err := uuid.Parse(payload.DeviceID)
+	if err != nil {
+		return err
+	}
+	var tenantID uuid.UUID
+	var state string
+	if err := tx.QueryRow(ctx, `SELECT tenant_id,state FROM profiles WHERE id=$1 FOR UPDATE`, deviceID).Scan(&tenantID, &state); err != nil {
+		return err
+	}
+	assignment, err := lockedRuntimeLease(ctx, tx, tenantID, deviceID)
+	if err != nil {
+		return err
+	}
+	if assignment == nil || assignment.ID != payload.LeaseID || assignment.WorkerID == nil || *assignment.WorkerID != command.WorkerID {
+		return nil
+	}
+	var latest uuid.UUID
+	if err := tx.QueryRow(ctx, `SELECT id FROM worker_commands WHERE worker_id=$1 AND payload->>'lease_id'=$2 AND type IN ('device.start','device.stop','device.restart') ORDER BY created_at DESC,id DESC LIMIT 1`, command.WorkerID, payload.LeaseID.String()).Scan(&latest); err != nil {
+		return err
+	}
+	if latest != command.ID {
+		return nil
+	}
+	next := "failed"
+	if command.Type == "device.stop" {
+		if state != "stopping" {
+			return nil
+		}
+		if command.State == "succeeded" {
+			next = "stopped"
+			if _, err := s.leases.ReleaseActive(ctx, tx, tenantID, deviceID); err != nil {
+				return err
+			}
+		}
+	} else {
+		if state != "starting" {
+			return nil
+		}
+		if command.State == "succeeded" {
+			next = "running"
+		}
+	}
+	if _, err := tx.Exec(ctx, `UPDATE profiles SET state=$2 WHERE id=$1`, deviceID, next); err != nil {
+		return err
+	}
+	_, err = events.Publish(ctx, tx, tenantID, "device."+next, map[string]any{"device_id": deviceID, "lease_id": payload.LeaseID})
+	return err
 }
 
 // Destroy marks a stopped device as destroyed. Repeating the call is idempotent.

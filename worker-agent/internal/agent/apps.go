@@ -182,6 +182,13 @@ func registerAppExecutors(a *Agent, cfg RuntimeConfig, adb func(context.Context,
 }
 
 func checkRuntimeTarget(ctx context.Context, cfg RuntimeConfig, deviceID string) error {
+	if cfg.MultiProfileCapacity > 0 {
+		target, ok := ctx.Value(runtimeTargetKey{}).(runtimeTarget)
+		if !ok || target.deviceID != deviceID {
+			return fmt.Errorf("requested profile does not match the isolated runtime target")
+		}
+		return nil
+	}
 	if deviceID == "" {
 		return fmt.Errorf("device_id is required")
 	}

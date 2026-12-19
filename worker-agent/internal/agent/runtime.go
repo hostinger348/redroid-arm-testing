@@ -26,6 +26,9 @@ type RuntimeConfig struct {
 	RedroidImage string
 	// RedroidPort is the host port published for the device's adb.
 	RedroidPort int
+	// MultiProfileCapacity enables isolated runtime slots on a provisioned host.
+	MultiProfileCapacity int
+	BinderRoot           string
 }
 
 // runCommand is replaceable in tests.
@@ -44,6 +47,8 @@ var runCommand = func(ctx context.Context, name string, args ...string) ([]byte,
 // (device.start/stop) stays with the host provisioner; these commands assume
 // the Redroid container is already reachable on ADBSerial.
 func RegisterRuntime(a *Agent, cfg RuntimeConfig) {
+	a.cfg.Capabilities["multi_profile_runtime"] = false
+	delete(a.cfg.Capabilities, "runtime_capacity")
 	if cfg.ADBBinary == "" {
 		cfg.ADBBinary = "adb"
 	}
@@ -60,7 +65,7 @@ func RegisterRuntime(a *Agent, cfg RuntimeConfig) {
 		cfg.ADBSerial = fmt.Sprintf("127.0.0.1:%d", cfg.RedroidPort)
 	}
 	adb := func(ctx context.Context, args ...string) ([]byte, error) {
-		full := append([]string{"-s", cfg.ADBSerial}, args...)
+		full := append([]string{"-s", runtimeSerial(ctx, cfg)}, args...)
 		return runCommand(ctx, cfg.ADBBinary, full...)
 	}
 	registerAppExecutors(a, cfg, adb)
@@ -234,6 +239,9 @@ func RegisterRuntime(a *Agent, cfg RuntimeConfig) {
 		}
 		return map[string]any{"key": true, "keycode": payload.KeyCode}, nil
 	})
+	if cfg.MultiProfileCapacity > 0 {
+		registerMultiProfileRuntime(a, cfg)
+	}
 }
 
 // pngSize reads width and height from the IHDR chunk of a PNG stream.
@@ -269,16 +277,18 @@ func containerName(deviceID string) string {
 }
 
 func waitForBoot(ctx context.Context, adbBinary, serial string) error {
-	deadline := time.Now().Add(120 * time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 120*time.Second)
+	defer cancel()
 	for {
 		_, _ = runCommand(ctx, adbBinary, "connect", serial)
 		out, err := runCommand(ctx, adbBinary, "-s", serial, "shell", "getprop", "sys.boot_completed")
 		if err == nil && strings.TrimSpace(string(out)) == "1" {
 			return nil
 		}
-		if time.Now().After(deadline) {
-			return fmt.Errorf("device %s did not finish booting", serial)
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("device %s did not finish booting: %w", serial, ctx.Err())
+		case <-time.After(2 * time.Second):
 		}
-		time.Sleep(2 * time.Second)
 	}
 }

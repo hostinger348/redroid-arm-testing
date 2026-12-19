@@ -95,7 +95,14 @@ func (a *API) selectWorkflowProfiles(r *http.Request, tenant uuid.UUID, selector
 			return nil, fmt.Errorf("unsupported selector field %q", key)
 		}
 	}
-	rows, err := a.pool.Query(r.Context(), `SELECT id FROM (SELECT DISTINCT ON(l.worker_id) p.id,p.created_at FROM profiles p JOIN leases l ON l.profile_id=p.id AND l.tenant_id=p.tenant_id WHERE p.tenant_id=$1 AND p.state='running' AND l.state='active' AND l.expires_at>now() AND l.worker_id IS NOT NULL AND ($2='' OR $2=ANY(p.capabilities)) AND ($3='' OR p.purpose=$3) AND NOT EXISTS(SELECT 1 FROM workflow_sessions s WHERE s.worker_id=l.worker_id AND s.state IN ('queued','running','cancel_requested')) ORDER BY l.worker_id,p.created_at,p.id) choices ORDER BY created_at,id LIMIT $4`, tenant, capability, purpose, parallel)
+	rows, err := a.pool.Query(r.Context(), `WITH eligible AS (
+		SELECT p.id,p.created_at,CASE WHEN w.capabilities @> '{"multi_profile_runtime":true}'::jsonb THEN p.id ELSE w.id END AS execution_slot
+		FROM profiles p JOIN leases l ON l.profile_id=p.id AND l.tenant_id=p.tenant_id JOIN workers w ON w.id=l.worker_id
+		WHERE p.tenant_id=$1 AND p.state='running' AND l.state='active' AND l.expires_at>now()
+		AND ($2='' OR $2=ANY(p.capabilities)) AND ($3='' OR p.purpose=$3)
+		AND NOT EXISTS(SELECT 1 FROM workflow_sessions s WHERE s.worker_id=l.worker_id AND s.state IN ('queued','running','cancel_requested')
+		AND (NOT COALESCE(w.capabilities @> '{"multi_profile_runtime":true}'::jsonb,false) OR s.profile_id=p.id))
+	) SELECT id FROM (SELECT DISTINCT ON(execution_slot) id,created_at FROM eligible ORDER BY execution_slot,created_at,id) choices ORDER BY created_at,id LIMIT $4`, tenant, capability, purpose, parallel)
 	if err != nil {
 		return nil, err
 	}
@@ -239,7 +246,8 @@ func (a *API) startWorkflow(w http.ResponseWriter, r *http.Request) {
 	workers := make(map[uuid.UUID]bool)
 	for i := range assignments {
 		item := &assignments[i]
-		err = tx.QueryRow(ctx, `SELECT l.worker_id FROM profiles p JOIN leases l ON l.profile_id=p.id AND l.tenant_id=p.tenant_id WHERE p.id=$1 AND p.tenant_id=$2 AND p.state='running' AND l.state='active' AND l.expires_at>now() AND l.worker_id IS NOT NULL FOR UPDATE OF p`, item.ProfileID, principal.TenantID).Scan(&item.WorkerID)
+		var multiProfile bool
+		err = tx.QueryRow(ctx, `SELECT l.worker_id,COALESCE(w.capabilities @> '{"multi_profile_runtime":true}'::jsonb,false) FROM profiles p JOIN leases l ON l.profile_id=p.id AND l.tenant_id=p.tenant_id JOIN workers w ON w.id=l.worker_id WHERE p.id=$1 AND p.tenant_id=$2 AND p.state='running' AND l.state='active' AND l.expires_at>now() FOR UPDATE OF p`, item.ProfileID, principal.TenantID).Scan(&item.WorkerID, &multiProfile)
 		if errors.Is(err, pgx.ErrNoRows) {
 			httpx.Fail(w, r, http.StatusConflict, "state_conflict", "Each profile must have an active worker lease.")
 			return
@@ -258,6 +266,11 @@ func (a *API) startWorkflow(w http.ResponseWriter, r *http.Request) {
 				httpx.Fail(w, r, http.StatusConflict, "account_bound", "Workflow requires an unbound profile.")
 				return
 			}
+		}
+		if multiProfile {
+			// Profile row locking and the exclusive session index enforce
+			// one workflow per profile without blocking other runtime slots.
+			continue
 		}
 		if workers[item.WorkerID] {
 			httpx.Fail(w, r, http.StatusConflict, "worker_capacity", "Current worker runtime supports one active workflow per worker.")
@@ -300,7 +313,7 @@ func (a *API) startWorkflow(w http.ResponseWriter, r *http.Request) {
 			payload = map[string]any{"device_id": item.ProfileID, "run_id": runID, "session_id": item.SessionID, "script": item.Script, "evidence_mode": item.EvidenceMode, "capture": item.Capture}
 		}
 		workflowJSON, _ := json.Marshal(storedDefinition)
-		command, err := a.workers.EnqueueCommand(ctx, item.WorkerID, commandType, payload)
+		command, err := a.workers.EnqueueCommandOn(ctx, tx, item.WorkerID, commandType, payload)
 		if err != nil {
 			a.mapError(w, r, err)
 			return

@@ -2,6 +2,7 @@ name: ARM64 Feasibility Test
 on:
   workflow_dispatch:
   push:
+    branches-ignore: [phase8-fleet]
     paths:
       - '.github/workflows/arm-test.yml'
 permissions:

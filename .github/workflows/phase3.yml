@@ -2,6 +2,7 @@ name: Phase 3 Android Integration Benchmark
 on:
   workflow_dispatch:
   push:
+    branches-ignore: [phase8-fleet]
     paths:
       - '.github/workflows/phase3.yml'
 permissions:

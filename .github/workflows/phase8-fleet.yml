@@ -1,0 +1,163 @@
+name: ZeloDroid Phase 8 - Isolated fleet foundation
+on:
+  workflow_dispatch:
+  push:
+    branches: [phase8-fleet]
+permissions:
+  contents: read
+jobs:
+  fixture:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
+      - name: Build a signed test-only APK
+        run: |
+          set -euo pipefail
+          sdkmanager 'platforms;android-35' 'build-tools;35.0.0' >/dev/null
+          export PATH="$ANDROID_HOME/build-tools/35.0.0:$PATH"
+          cat > AndroidManifest.xml <<'EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.zelodroid.phase7fixture" android:versionCode="1" android:versionName="1.0">
+            <uses-sdk android:minSdkVersion="23" android:targetSdkVersion="35" />
+            <application android:label="Phase 7 APK fixture">
+              <activity android:name=".MainActivity" android:exported="true">
+                <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+              </activity>
+            </application>
+          </manifest>
+          EOF
+          aapt package -f -M AndroidManifest.xml -I "$ANDROID_HOME/platforms/android-35/android.jar" -F unsigned.apk
+          mkdir -p classes dex
+          cat > MainActivity.java <<'EOF'
+          package com.zelodroid.phase7fixture;
+          import android.app.Activity;
+          import android.os.Bundle;
+          import android.widget.LinearLayout;
+          import android.widget.TextView;
+          import android.widget.EditText;
+          public class MainActivity extends Activity {
+            @Override public void onCreate(Bundle state) {
+              super.onCreate(state);
+              LinearLayout view = new LinearLayout(this);
+              view.setOrientation(LinearLayout.VERTICAL);
+              TextView label = new TextView(this);
+              label.setText("ZeloDroid Phase 7");
+              label.setContentDescription("phase7-label");
+              view.addView(label);
+              EditText input = new EditText(this);
+              input.setContentDescription("phase7-input");
+              view.addView(input);
+              setContentView(view);
+            }
+          }
+          EOF
+          javac --release 8 -classpath "$ANDROID_HOME/platforms/android-35/android.jar" -d classes MainActivity.java
+          d8 --min-api 23 --lib "$ANDROID_HOME/platforms/android-35/android.jar" --output dex classes/com/zelodroid/phase7fixture/MainActivity.class
+          (cd dex && aapt add ../unsigned.apk classes.dex)
+          keytool -genkeypair -keystore fixture.jks -storepass fixture -keypass fixture -alias fixture -keyalg RSA -keysize 2048 -validity 7 -dname 'CN=ZeloDroid lab fixture'
+          zipalign -f 4 unsigned.apk aligned.apk
+          apksigner sign --ks fixture.jks --ks-pass pass:fixture --key-pass pass:fixture --out fixture.apk aligned.apk
+          apksigner verify fixture.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: phase8-fixture
+          path: fixture.apk
+  fleet-e2e:
+    needs: fixture
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 35
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: zelo
+          POSTGRES_PASSWORD: zelo
+          POSTGRES_DB: zelodroid_control_plane_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U zelo"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      ZELODROID_TEST_DATABASE_URL: postgres://zelo:zelo@127.0.0.1:5432/zelodroid_control_plane_test?sslmode=disable
+      ZELODROID_E2E_BINDER_ROOT: /var/lib/fleet/binderfs
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.5'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - uses: actions/download-artifact@v4
+        with:
+          name: phase8-fixture
+          path: fixture
+      - name: Provision isolated binderfs slots and Android tools
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y adb aapt apksigner android-sdk
+          sudo bash infra/provision/runtime-slots.sh 5 "$ZELODROID_E2E_BINDER_ROOT"
+          free -h
+          nproc
+          docker pull redroid/redroid@sha256:a6c464bbedcf1dcb67dbf91f329fbb19bee5b50631f0ca6bda6ed7c41b0e64e2
+      - name: Start pinned Appium
+        run: |
+          set -euo pipefail
+          echo 'ANDROID_HOME=/usr/lib/android-sdk' >> "$GITHUB_ENV"
+          echo 'ANDROID_SDK_ROOT=/usr/lib/android-sdk' >> "$GITHUB_ENV"
+          export ANDROID_HOME=/usr/lib/android-sdk ANDROID_SDK_ROOT=/usr/lib/android-sdk
+          npm install -g appium@2.19.0
+          appium driver install uiautomator2@4.2.1
+          nohup appium --address 127.0.0.1 --port 4723 --log-level warn > "$RUNNER_TEMP/appium.log" 2>&1 &
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:4723/status >/dev/null; then exit 0; fi
+            sleep 2
+          done
+          exit 1
+      - name: Verify and build worker
+        run: |
+          cd worker-agent
+          go test ./... -count=1
+          go build -o "$RUNNER_TEMP/phase8-worker" ./cmd/agent
+      - name: Control plane regression and fleet contract
+        run: |
+          cd control-plane
+          go test ./... -count=1
+      - name: Five-profile fleet and churn E2E
+        run: |
+          set -euo pipefail
+          export ZELODROID_E2E_WORKER_BINARY="$RUNNER_TEMP/phase8-worker"
+          export ZELODROID_E2E_APK="$GITHUB_WORKSPACE/fixture/fixture.apk"
+          mkdir -p "$GITHUB_WORKSPACE/evidence"
+          cd control-plane
+          go test ./internal/httpapi -run '^TestPhase8FiveProfileE2E$' -timeout 25m -count=1 -json | tee "$GITHUB_WORKSPACE/evidence/phase8-fleet.jsonl"
+      - name: Runtime diagnostics and cleanup
+        if: always()
+        run: |
+          docker ps -a --filter label=com.zelodroid.runtime-slot --format '{{.Names}}' | while read -r container; do
+            docker logs --tail 100 "$container" || true
+            docker rm -f "$container" || true
+          done
+          docker volume ls --filter name=zelodroid- --format '{{.Name}}' | while read -r volume; do
+            docker volume rm "$volume" || true
+          done
+          for slot in $(seq 1 5); do sudo umount "$ZELODROID_E2E_BINDER_ROOT/$slot" || true; done
+          if [ -f "$RUNNER_TEMP/appium.log" ]; then tail -100 "$RUNNER_TEMP/appium.log"; fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: phase8-fleet-evidence
+          path: evidence/

@@ -8,6 +8,7 @@ name: ZeloDroid Phase 5 — Encrypted per-profile storage (LUKS2)
 
 on:
   push:
+    branches-ignore: [phase8-fleet]
     paths:
       - '.github/workflows/phase5-storage.yml'
   workflow_dispatch:

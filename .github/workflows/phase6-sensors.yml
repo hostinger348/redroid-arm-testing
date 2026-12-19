@@ -5,6 +5,7 @@ name: ZeloDroid Phase 6 — ZeloSensor build
 
 on:
   push:
+    branches-ignore: [phase8-fleet]
     paths:
       - '.github/workflows/phase6-sensors.yml'
       - 'infra/modules/zelosensor/**'

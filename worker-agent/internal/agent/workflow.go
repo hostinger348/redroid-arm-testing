@@ -209,7 +209,12 @@ func registerWorkflowExecutor(a *Agent, cfg RuntimeConfig, adb func(context.Cont
 			return nil, fmt.Errorf("Appium endpoint must be local HTTP")
 		}
 		c := &appiumClient{base: strings.TrimRight(endpoint, "/"), http: &http.Client{Timeout: 45 * time.Second, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}}
-		caps := map[string]any{"platformName": "Android", "appium:automationName": "UiAutomator2", "appium:udid": cfg.ADBSerial, "appium:noReset": true, "appium:newCommandTimeout": 60}
+		caps := map[string]any{"platformName": "Android", "appium:automationName": "UiAutomator2", "appium:udid": runtimeSerial(ctx, cfg), "appium:noReset": true, "appium:newCommandTimeout": 60}
+		if target, ok := ctx.Value(runtimeTargetKey{}).(runtimeTarget); ok {
+			caps["appium:systemPort"] = 30000 + (target.slot-1)*3
+			caps["appium:chromedriverPort"] = 30001 + (target.slot-1)*3
+			caps["appium:mjpegServerPort"] = 30002 + (target.slot-1)*3
+		}
 		if payload.Workflow.AppPackage != "" {
 			caps["appium:appPackage"] = payload.Workflow.AppPackage
 			caps["appium:appActivity"] = payload.Workflow.AppActivity

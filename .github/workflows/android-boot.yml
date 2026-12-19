@@ -2,6 +2,7 @@ name: Android 12 Boot Test
 on:
   workflow_dispatch:
   push:
+    branches-ignore: [phase8-fleet]
     paths:
       - '.github/workflows/android-boot.yml'
 permissions:

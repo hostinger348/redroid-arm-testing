@@ -221,6 +221,10 @@ func (a *API) workerCommandResult(w http.ResponseWriter, r *http.Request) {
 		a.mapError(w, r, err)
 		return
 	}
+	if applyErr := a.profiles.ApplyRuntimeResult(ctx, tx, command); applyErr != nil {
+		a.mapError(w, r, applyErr)
+		return
+	}
 	if applyErr := a.applyAppResult(ctx, command); applyErr != nil {
 		a.logger.Warn("app command result rejected", "command_id", command.ID.String(), "error", applyErr)
 		httpx.Fail(w, r, http.StatusServiceUnavailable, "service_unavailable", "App result could not be recorded. Retry.")

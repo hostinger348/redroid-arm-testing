@@ -13,6 +13,7 @@ name: ZeloDroid Phase 5 — Fail-closed network isolation
 
 on:
   push:
+    branches-ignore: [phase8-fleet]
     paths:
       - '.github/workflows/phase5-network.yml'
   workflow_dispatch:

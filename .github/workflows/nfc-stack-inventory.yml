@@ -6,6 +6,7 @@ name: NFC stack inventory — Redroid 14 arm64
 
 on:
   push:
+    branches-ignore: [phase8-fleet]
     paths:
       - '.github/workflows/nfc-stack-inventory.yml'
   workflow_dispatch:

@@ -47,6 +47,9 @@ func (m *Manager) Acquire(ctx context.Context, tx pgx.Tx, tenantID, profileID uu
 	err := tx.QueryRow(ctx, `
 		SELECT id FROM workers
 		WHERE status = 'online' AND active_profiles < capacity_profiles
+		AND (NOT COALESCE(capabilities @> '{"multi_profile_runtime":true}'::jsonb,false)
+		     OR CASE WHEN jsonb_typeof(capabilities->'runtime_capacity')='number'
+		             THEN active_profiles < (capabilities->>'runtime_capacity')::numeric ELSE false END)
 		ORDER BY active_profiles, name
 		LIMIT 1
 		FOR UPDATE SKIP LOCKED`).Scan(&workerID)

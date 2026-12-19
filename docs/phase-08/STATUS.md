@@ -1,0 +1,60 @@
+# Phase 8 — Fleet orchestration
+
+## Step 1 — Isolated multi-profile runtime and scheduler foundation
+
+Status: implemented, pending ARM64 fleet verification. Baseline: Phase 7 audit
+run 50515096250, tested commit 9078af5, evidence commit a26362f. Phase 6 W-12
+proved five lab clones (50472732628, ad78b22); its 34s boot p95 is historical
+lab evidence, separate from verification of the product worker.
+
+### Implementation contract
+
+- Provision distinct binderfs superblocks with `infra/provision/runtime-slots.sh`.
+  Set the worker `--runtime-slots` and `--binder-root` explicitly. Worker startup
+  validates all mounts and publishes real slot capacity through its heartbeat.
+  Legacy workers use the existing single-device mode when slots are disabled.
+- A profile UUID identifies its container and persistent `/data` volume. Host
+  slot reservations are represented by Docker container labels and reconstructed
+  from Docker inventory on allocation. Docker assigns a private loopback ADB
+  port dynamically. Appium's three service ports are reserved per host slot in
+  the 30000–40000 range. All profile commands resolve that profile before ADB,
+  Appium or script operations. The slot has CPU and memory cgroup bounds.
+- PostgreSQL remains authoritative for leases. Multi-profile starts and stops
+  enqueue lifecycle commands atomically; starting/stopping become running/stopped
+  only after the worker confirms execution. A failed stop retains the lease.
+  Lifecycle results are tied to the lease and latest lifecycle command. Worker
+  polling continues while independent profile commands execute. Claims serialize
+  each profile and allow independent profiles to run concurrently.
+- Phase 7 workflow selection supports multiple leased profiles on an opted-in
+  worker. Legacy workers retain one workflow per worker. Input commands include
+  the device ID. Existing REST and Windows product interfaces are reused.
+
+### Acceptance gate for Step 1
+
+- Local worker and PostgreSQL-backed control-plane suites, including the isolated
+  routing/slot-reuse and lifecycle/dispatch contract regressions.
+- ARM64 lab workflow `phase8-fleet.yml`: one real worker, five real Android
+  containers, distinct internal ADB endpoints, screen/input/app operations and
+  independent persistent data, five parallel scripts and two parallel Appium
+  workflows. Cold boot batch under 90 seconds; ten minutes of rolling profile
+  churn with all profiles checked each cycle; zero remaining live containers or
+  active leases at final teardown.
+
+The first gate uses the Phase 7 pinned base Redroid image and signed test APK.
+The Phase 6 module-installed image/data-template integration and identity-policy
+attestation require their own product-level verification. The worker image is
+configurable with `--redroid-image`.
+
+### Subsequent Phase 8 scope
+
+Resource-aware rolling batch scheduling beyond fixed provisioned capacity; warm
+pool; complete snapshot lifecycle and cross-host data portability; database-backed
+port reservation and internal Unix-socket ADB; two-box gateway integration and
+fail-closed watchdog; failure retry and geo revalidation; Prometheus/OTel/SLO
+and P0 procedures; Windows policy, provider integration and operational rollout;
+full load and chaos acceptance. The isolated runtime is opt-in until those
+production network and recovery gates are complete. Named volumes survive stop
+for profile persistence; snapshot/destroy retention and orphan-volume recovery
+are covered by the storage lifecycle task.
+
+The five-profile product gate must be green before the next implementation step.

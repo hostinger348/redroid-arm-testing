@@ -1,6 +1,7 @@
 name: Redroid root and interactive debugging
 on:
   push:
+    branches-ignore: [phase8-fleet]
     paths:
       - '.github/workflows/root-debug.yml'
   workflow_dispatch:

@@ -420,22 +420,31 @@ func claimCommands(ctx context.Context, tx pgx.Tx, workerID uuid.UUID, limit int
 	if limit < 1 || limit > 100 {
 		limit = 20
 	}
-	// Expire commands a worker accepted but never completed.
-	if _, err := tx.Exec(ctx, `
-		UPDATE worker_commands SET state = 'expired'
-		WHERE state = 'dispatched' AND dispatched_at < now() - interval '15 minutes'`); err != nil {
+	// Serialize claims from heartbeat and the explicit claim endpoint. A multi-
+	// profile worker may execute different profiles concurrently, but never two
+	// commands for the same profile (including start/stop).
+	var multiProfile bool
+	if err := tx.QueryRow(ctx, `SELECT COALESCE(capabilities @> '{"multi_profile_runtime":true}'::jsonb,false) FROM workers WHERE id=$1 FOR UPDATE`, workerID).Scan(&multiProfile); err != nil {
+		return nil, fmt.Errorf("lock worker for claim: %w", err)
+	}
+	// Expire commands this worker accepted but never completed.
+	if _, err := tx.Exec(ctx, `UPDATE worker_commands SET state='expired' WHERE worker_id=$1 AND state='dispatched' AND dispatched_at < now() - interval '15 minutes'`, workerID); err != nil {
 		return nil, fmt.Errorf("expire stale commands: %w", err)
+	}
+	selection := `SELECT id FROM worker_commands WHERE worker_id=$1 AND state='pending' ORDER BY created_at,id LIMIT $2 FOR UPDATE SKIP LOCKED`
+	if multiProfile {
+		selection = `SELECT c.id FROM worker_commands c
+			WHERE c.worker_id=$1 AND c.state='pending'
+			AND NOT EXISTS (SELECT 1 FROM worker_commands earlier
+				WHERE earlier.worker_id=c.worker_id
+				AND COALESCE(earlier.payload->>'device_id','')=COALESCE(c.payload->>'device_id','')
+				AND (earlier.state='dispatched' OR (earlier.state='pending' AND (earlier.created_at,earlier.id)<(c.created_at,c.id))))
+			ORDER BY c.created_at,c.id LIMIT $2 FOR UPDATE OF c SKIP LOCKED`
 	}
 	rows, err := tx.Query(ctx, `
 		UPDATE worker_commands
 		SET state = 'dispatched', dispatched_at = now(), dispatches = dispatches + 1
-		WHERE id IN (
-			SELECT id FROM worker_commands
-			WHERE worker_id = $1 AND state = 'pending'
-			ORDER BY created_at
-			LIMIT $2
-			FOR UPDATE SKIP LOCKED
-		)
+		WHERE id IN (`+selection+`)
 		RETURNING `+commandColumns, workerID, limit)
 	if err != nil {
 		return nil, fmt.Errorf("claim commands: %w", err)

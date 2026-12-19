@@ -223,6 +223,12 @@ func (a *Agent) heartbeat(ctx context.Context) error {
 		return err
 	}
 	for _, command := range response.Commands {
+		if a.cfg.Capabilities["multi_profile_runtime"] == true {
+			// The control plane claims at most one command per profile at a time.
+			// Keep polling while independent profiles boot or execute workflows.
+			go func(command Command) { _ = a.executeCommand(ctx, command) }(command)
+			continue
+		}
 		if err := a.executeCommand(ctx, command); err != nil {
 			// A single failed command must not stop the heartbeat loop; the
 			// error is already reported back to the control plane.

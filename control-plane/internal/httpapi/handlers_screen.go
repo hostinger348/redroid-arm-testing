@@ -110,6 +110,7 @@ func (a *API) inputCommand(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, r, http.StatusBadRequest, "invalid_request", err.Error())
 		return
 	}
+	payload["device_id"] = deviceID.String()
 	workerID, err := a.profiles.ActiveWorkerID(r.Context(), principal.TenantID, deviceID)
 	if err != nil {
 		a.mapError(w, r, err)

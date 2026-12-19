@@ -176,7 +176,7 @@ func (a *API) startDevice(w http.ResponseWriter, r *http.Request) {
 		a.mapError(w, r, err)
 		return
 	}
-	if result.Lease.WorkerID != nil {
+	if result.Lease.WorkerID != nil && !result.Profile.RuntimeCommandQueued {
 		if _, err := a.workers.EnqueueCommand(r.Context(), *result.Lease.WorkerID, "device.start", map[string]any{
 			"device_id": deviceID.String(),
 		}); err != nil {
@@ -203,7 +203,7 @@ func (a *API) stopDevice(w http.ResponseWriter, r *http.Request) {
 		a.mapError(w, r, err)
 		return
 	}
-	if leaseErr == nil {
+	if leaseErr == nil && !device.RuntimeCommandQueued {
 		_, _ = a.workers.EnqueueCommand(r.Context(), workerID, "device.stop", map[string]any{
 			"device_id": deviceID.String(),
 		})

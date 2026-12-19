@@ -99,7 +99,7 @@ func registerScriptExecutor(a *Agent, cfg RuntimeConfig, adb func(context.Contex
 		processCtx, stopProcess := context.WithCancel(ctx)
 		defer stopProcess()
 		cmd := exec.CommandContext(processCtx, interpreter, file)
-		cmd.Env = append(os.Environ(), "ZELODROID_DEVICE_ID="+payload.DeviceID, "ZELODROID_ADB_SERIAL="+cfg.ADBSerial)
+		cmd.Env = append(os.Environ(), "ZELODROID_DEVICE_ID="+payload.DeviceID, "ZELODROID_ADB_SERIAL="+runtimeSerial(ctx, cfg))
 		var stderr bytes.Buffer
 		cmd.Stderr = &stderr
 		stdout, err := cmd.StdoutPipe()
