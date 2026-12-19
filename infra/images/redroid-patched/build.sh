@@ -125,6 +125,18 @@ else
   : > "$self_test_rc"
   echo "no 32-bit self-test rc in the base"
 fi
+# vold on some runner kernels cannot read the default fstab and exits; init's
+# reboot_on_failure then shuts the whole container down even though vold itself
+# says "continuing anyways". Drop only the reboot trigger from its service.
+for vold_rc in /system/etc/init/vold.rc /vendor/etc/init/vold.rc; do
+  vold_dest="${BUILD_DIR}/fixes${vold_rc}"
+  mkdir -p "$(dirname "$vold_dest")"
+  if docker cp "${cid}:${vold_rc}" "$vold_dest" 2>/dev/null; then
+    sed -i '/reboot_on_failure/d' "$vold_dest"
+    chmod 0644 "$vold_dest"
+    echo "patched vold without reboot_on_failure: ${vold_rc}"
+  fi
+done
 docker rm -f "$cid" >/dev/null 2>&1 || true
 chmod 0644 "$self_test_rc"
 

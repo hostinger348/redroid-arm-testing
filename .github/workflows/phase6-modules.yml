@@ -281,30 +281,6 @@ jobs:
           set -euo pipefail
           mkdir -p evidence
           adb kill-server >/dev/null 2>&1 || true
-          # Some runner kernels make vold's ReadDefaultFstab fail even though the
-          # image carries the file. Extract it from the image and bind it over
-          # both paths vold tries, for redroid and for an empty hardware value.
-          fstab_args=()
-          fstab_src=""
-          fstab_cid="$(docker create zelodroid/redroid:14-p6)"
-          for cand in /vendor/etc/fstab.redroid /first_stage_ramdisk/fstab.redroid /vendor/etc/fstab.ranchu; do
-            if docker cp "$fstab_cid:$cand" "$RUNNER_TEMP/fstab.default" >/dev/null 2>&1; then
-              fstab_src="$cand"
-              break
-            fi
-          done
-          docker rm -f "$fstab_cid" >/dev/null 2>&1 || true
-          if [ -n "$fstab_src" ]; then
-            fstab_args=(
-              -v "$RUNNER_TEMP/fstab.default:/first_stage_ramdisk/fstab.redroid:ro"
-              -v "$RUNNER_TEMP/fstab.default:/vendor/etc/fstab.redroid:ro"
-              -v "$RUNNER_TEMP/fstab.default:/first_stage_ramdisk/fstab.:ro"
-              -v "$RUNNER_TEMP/fstab.default:/vendor/etc/fstab.:ro"
-            )
-            echo "fstab_source=$fstab_src" > evidence/boot-fstab.txt
-          else
-            echo "fstab_source=missing" > evidence/boot-fstab.txt
-          fi
           booted=0
           # vold/servicemanager abort with "Binder driver could not be opened" when the
           # container cannot open a binder node, and then boot never completes.
@@ -347,7 +323,6 @@ jobs:
               -p 127.0.0.1:5555:5555 \
               -v rd-p6-data:/data \
               "${binder_args[@]}" \
-              "${fstab_args[@]}" \
               zelodroid/redroid:14-p6 \
               androidboot.hardware=redroid \
               androidboot.use_memfd=true \
@@ -829,22 +804,6 @@ jobs:
           # frozen consistently. Every clone below gets the template plus its
           # own identity bundle; no module install and no reboot per clone.
           docker rm -f rd-p6 >/dev/null 2>&1 || true
-          fstab_args=()
-          fstab_src=""
-          fstab_cid="$(docker create zelodroid/redroid:14-p6)"
-          for cand in /vendor/etc/fstab.redroid /first_stage_ramdisk/fstab.redroid /vendor/etc/fstab.ranchu; do
-            if docker cp "$fstab_cid:$cand" "$RUNNER_TEMP/fstab.default" >/dev/null 2>&1; then
-              fstab_src="$cand"
-              break
-            fi
-          done
-          docker rm -f "$fstab_cid" >/dev/null 2>&1 || true
-          if [ -n "$fstab_src" ]; then
-            fstab_args=(
-              -v "$RUNNER_TEMP/fstab.default:/first_stage_ramdisk/fstab.redroid:ro"
-              -v "$RUNNER_TEMP/fstab.default:/vendor/etc/fstab.redroid:ro"
-            )
-          fi
           template="$RUNNER_TEMP/base-data.tar"
           docker run --rm -v rd-p6-data:/data -v "$RUNNER_TEMP:/backup" busybox:1.36 \
             tar -C /data -cf /backup/base-data.tar .
@@ -928,7 +887,6 @@ jobs:
               -p "127.0.0.1:${port}:5555" \
               -v "$vol:/data" \
               "${binder_args[@]}" \
-              "${fstab_args[@]}" \
               zelodroid/redroid:14-p6 \
               androidboot.hardware=redroid \
               androidboot.use_memfd=true \
