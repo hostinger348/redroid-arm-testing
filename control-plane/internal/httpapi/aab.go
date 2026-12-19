@@ -59,11 +59,11 @@ func convertAAB(ctx context.Context, data []byte) ([]byte, error) {
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
-		detail := stderr.String()
-		if len(detail) > 400 {
-			detail = detail[len(detail)-400:]
+		detail := strings.TrimSpace(stderr.String())
+		if len(detail) > 600 {
+			detail = detail[:600]
 		}
-		return nil, fmt.Errorf("bundletool conversion failed: %s", strings.TrimSpace(detail))
+		return nil, fmt.Errorf("bundletool conversion failed: %s", detail)
 	}
 	reader, err := zip.OpenReader(apks)
 	if err != nil {

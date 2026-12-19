@@ -57,6 +57,7 @@ func registerScriptExecutor(a *Agent, cfg RuntimeConfig, adb func(context.Contex
 		if _, err := exec.LookPath(interpreter); err != nil {
 			return nil, fmt.Errorf("worker runtime not provisioned: %s interpreter missing", payload.Script.Language)
 		}
+		fmt.Fprintf(os.Stderr, "[script] start %s interpreter=%s\n", payload.Script.Name, interpreter)
 		ctx, cancel := context.WithTimeout(parent, 10*time.Minute)
 		defer cancel()
 		cancelled, err := a.workflowCancelled(ctx, command.ID)
@@ -103,6 +104,7 @@ func registerScriptExecutor(a *Agent, cfg RuntimeConfig, adb func(context.Contex
 		if err := cmd.Start(); err != nil {
 			return nil, err
 		}
+		fmt.Fprintf(os.Stderr, "[script] interpreter started pid=%d\n", cmd.Process.Pid)
 		results := make([]stepResult, 0)
 		var plainLog strings.Builder
 		state := "passed"
@@ -138,6 +140,7 @@ func registerScriptExecutor(a *Agent, cfg RuntimeConfig, adb func(context.Contex
 			}
 			results = append(results, result)
 		}
+		fmt.Fprintf(os.Stderr, "[script] stdout drained steps=%d state=%s\n", len(results), state)
 		if waitErr := cmd.Wait(); waitErr != nil {
 			state = "failed"
 			code := -1
@@ -169,6 +172,7 @@ func registerScriptExecutor(a *Agent, cfg RuntimeConfig, adb func(context.Contex
 			}
 			_, _ = adb(ctx, "shell", "rm", "-f", remoteVideo)
 		}
+		fmt.Fprintf(os.Stderr, "[script] uploading logs state=%s\n", state)
 		if err := uploadLog("script-stdout.log", []byte(plainLog.String())); err != nil {
 			state = "failed"
 		}
@@ -180,6 +184,7 @@ func registerScriptExecutor(a *Agent, cfg RuntimeConfig, adb func(context.Contex
 				state = "failed"
 			}
 		}
+		fmt.Fprintf(os.Stderr, "[script] done state=%s steps=%d\n", state, len(results))
 		return map[string]any{"state": state, "steps": results}, nil
 	})
 }
