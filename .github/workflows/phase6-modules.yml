@@ -910,6 +910,16 @@ jobs:
               sleep 2
             done
             seconds=$(( $(date +%s) - starts[$i] ))
+            # The serial, Android ID, IMEI and timezone land in post-fs-data,
+            # but the GAID and the line1 property are set by the late_start
+            # service, which can trail sys.boot_completed by a few seconds.
+            for attempt in $(seq 1 30); do
+              gaid_prop="$(timeout 10 adb -s "127.0.0.1:$port" shell getprop persist.vendor.advertising.id | tr -d '\r' || true)"
+              msisdn_prop="$(timeout 10 adb -s "127.0.0.1:$port" shell getprop persist.vendor.radio.msisdn | tr -d '\r' || true)"
+              if [ -n "$gaid_prop" ] && [ -n "$msisdn_prop" ]; then break; fi
+              sleep 1
+            done
+            sleep 2
             expected_serial="$(jq -r '.device.serialno' "$profile")"
             expected_android="$(jq -r '.secure.android_id' "$profile")"
             expected_model="$(jq -r '.device.model' "$profile")"
