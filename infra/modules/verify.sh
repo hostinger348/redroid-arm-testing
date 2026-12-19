@@ -598,7 +598,7 @@ if [[ -n "$POLICY_DIR" && -f "${POLICY_DIR}/policy-probe.txt" ]]; then
       proxy_port="$(profile_get '.network.proxy.port')"
       if [[ -n "$proxy_port" ]]; then
         proxy_now="$(shell settings get global http_proxy | tr -d '\r' || true)"
-        proxy_log="$(shell cat /data/adb/zelodroid/proxy.log 2>/dev/null | tail -n 200 || true)"
+        proxy_log="$(shell cat /data/adb/zelodroid/proxy.log 2>/dev/null | tail -n 400 || true)"
         if [[ "$proxy_now" == "127.0.0.1:18080" ]] && printf '%s' "$proxy_log" | grep -q 'self_test=ok'; then
           record "marker:proxy" true "127.0.0.1:18080 + self_test=ok" "http_proxy=${proxy_now}"
         else
@@ -610,6 +610,22 @@ if [[ -n "$POLICY_DIR" && -f "${POLICY_DIR}/policy-probe.txt" ]]; then
           record "marker:egress" true "app request via proxy" "$egress"
         else
           record "marker:egress" false "app request via proxy" "proxy_egress=${egress:-none}" 0 "the probe's own HTTP request did not pass through the local proxy daemon"
+        fi
+        # When the endpoint came from a pool, the daemon must be running that
+        # exact endpoint (the start line carries upstream=host:port), and the
+        # staged proxy.conf must carry the same allocation.
+        if [[ -n "$STAGE" && -f "${STAGE}/proxy-pool.conf" ]]; then
+          pool_host="$(sed -n 's/^PROXY_HOST=//p' "${STAGE}/proxy-pool.conf" | head -n1)"
+          pool_port="$(sed -n 's/^PROXY_PORT=//p' "${STAGE}/proxy-pool.conf" | head -n1)"
+          staged_host="$(sed -n 's/^PROXY_HOST=//p' "${STAGE}/proxy.conf" 2>/dev/null | head -n1)"
+          staged_port="$(sed -n 's/^PROXY_PORT=//p' "${STAGE}/proxy.conf" 2>/dev/null | head -n1)"
+          upstream_line="$(printf '%s' "$proxy_log" | grep "upstream=${pool_host}:${pool_port}" | tail -n 1)"
+          if [[ "$staged_host" == "$pool_host" && "$staged_port" == "$pool_port" \
+                && -n "$upstream_line" ]] && printf '%s' "$proxy_log" | grep -q 'self_test=ok'; then
+            record "marker:proxy_pool" true "${pool_host}:${pool_port} from the pool" "daemon upstream matches; self_test=ok"
+          else
+            record "marker:proxy_pool" false "${pool_host}:${pool_port} from the pool" "staged=${staged_host:-none}:${staged_port:-none}; upstream=${upstream_line:-missing}" 0 "the daemon did not run the pool-allocated endpoint"
+          fi
         fi
       fi
 

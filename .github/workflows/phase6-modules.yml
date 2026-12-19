@@ -215,6 +215,20 @@ jobs:
             "$STAGE_DIR/instance.json" | tee evidence/identity-allocate.txt
           echo "identity_seed=$seed"
 
+      - name: Test and allocate the proxy pool
+        run: |
+          set -euo pipefail
+          chmod +x infra/proxy/*.sh
+          infra/proxy/test_pool.sh "$STAGE_DIR/instance.json" | tee evidence/proxy-pool-test.txt
+          printf '%s\n' \
+            "US,http,gateway,8888,zelo,zelopass" \
+            "US,http,gateway,8889,zelo2,zelopass2" > /tmp/proxy-pool.csv
+          infra/proxy/pool.sh --pool /tmp/proxy-pool.csv \
+            --profile "$STAGE_DIR/instance.json" \
+            --state "$STAGE_DIR/identity/proxy-pool.state" \
+            --registry "$STAGE_DIR/identity/proxy-registry.jsonl" \
+            --out "$STAGE_DIR/identity/proxy-pool.conf" | tee evidence/proxy-pool-allocate.txt
+
       - name: Stage profile identity
         run: |
           set -euo pipefail
@@ -343,10 +357,18 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get install -y -qq tinyproxy
-          sudo sh -c 'printf "%s\n" "User tinyproxy" "Group tinyproxy" "Port 8888" "Timeout 600" "Listen 0.0.0.0" "Allow 0.0.0.0/0" "BasicAuth zelo zelopass" "LogLevel Info" > /etc/tinyproxy/tinyproxy.conf'
+          sudo rm -f /tmp/tinyproxy-8888.log /tmp/tinyproxy-8889.log
+          sudo mkdir -p /run/tinyproxy
+          sudo chown tinyproxy:tinyproxy /run/tinyproxy
+          sudo touch /tmp/tinyproxy-8888.log /tmp/tinyproxy-8889.log
+          sudo chown tinyproxy:tinyproxy /tmp/tinyproxy-8888.log /tmp/tinyproxy-8889.log
+          sudo chmod 0644 /tmp/tinyproxy-8888.log /tmp/tinyproxy-8889.log
+          sudo sh -c 'printf "%s\n" "User tinyproxy" "Group tinyproxy" "Port 8888" "Timeout 600" "Listen 0.0.0.0" "Allow 0.0.0.0/0" "BasicAuth zelo zelopass" "LogLevel Info" "LogFile \"/tmp/tinyproxy-8888.log\"" > /etc/tinyproxy/tinyproxy.conf'
+          sudo sh -c 'printf "%s\n" "User tinyproxy" "Group tinyproxy" "Port 8889" "PidFile \"/run/tinyproxy/zelo2.pid\"" "Timeout 600" "Listen 0.0.0.0" "Allow 0.0.0.0/0" "BasicAuth zelo2 zelopass2" "LogLevel Info" "LogFile \"/tmp/tinyproxy-8889.log\"" > /etc/tinyproxy/zelo2.conf'
           sudo systemctl restart tinyproxy 2>/dev/null || sudo tinyproxy -c /etc/tinyproxy/tinyproxy.conf
+          sudo tinyproxy -c /etc/tinyproxy/zelo2.conf
           sleep 1
-          ss -ltn | grep ':8888' || sudo systemctl status tinyproxy --no-pager || true
+          ss -ltn | grep -E ':888[89]'
 
       - name: Start the SMS provider stub
         run: |
@@ -649,6 +671,23 @@ jobs:
             --stage "$STAGE_DIR/identity" \
             --json-out evidence/phase6-verify.json \
             --allow-optional
+
+      - name: Collect the proxy pool evidence
+        run: |
+          set -euo pipefail
+          conf="$STAGE_DIR/identity/proxy-pool.conf"
+          if [ ! -f "$conf" ]; then
+            echo "no proxy pool allocation; skipping"
+            exit 0
+          fi
+          port="$(sed -n 's/^PROXY_PORT=//p' "$conf" | head -n1)"
+          log="/tmp/tinyproxy-${port}.log"
+          sudo cp "$log" evidence/tinyproxy-selected.log 2>/dev/null || true
+          if sudo grep -q 'example.com' "$log" 2>/dev/null; then
+            echo "proxy_pool_egress=ok port=${port}" | tee evidence/proxy-pool.txt
+          else
+            echo "proxy_pool_egress=unlogged port=${port} (marker:proxy_pool is the hard proof)" | tee evidence/proxy-pool.txt
+          fi
 
       - name: Collect diagnostics
         if: always()

@@ -122,6 +122,12 @@ PROXY_PORT="$(get '.network.proxy.port')"
 PROXY_USER="$(get '.network.proxy.username')"
 PROXY_PASS="$(get '.network.proxy.password')"
 PROXY_COUNTRY="$(get '.network.proxy.country_code')"
+# A pool allocation overrides host/port/credentials while the profile keeps the
+# country and type policy. Written by infra/proxy/pool.sh.
+if [[ -n "$STAGE" && -f "${STAGE}/proxy-pool.conf" ]]; then
+  # shellcheck disable=SC1090
+  . "${STAGE}/proxy-pool.conf"
+fi
 SENSOR_SEED="$(require '.sensors.noise_seed')"
 
 flag() { if [[ "$1" == "true" ]]; then echo 1; else echo 0; fi; }
