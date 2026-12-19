@@ -73,8 +73,9 @@ jobs:
           curl -fsSL -o "$RUNNER_TEMP/bundletool.jar" https://github.com/google/bundletool/releases/download/1.17.2/bundletool-all-1.17.2.jar
           unzip -o fixture.apk classes.dex -d "$RUNNER_TEMP/dexdir"
           aapt2 link --proto-format -o "$RUNNER_TEMP/base.apk" -I "$ANDROID_HOME/platforms/android-35/android.jar" --manifest AndroidManifest.xml
-          mkdir -p "$RUNNER_TEMP/module/dex"
+          mkdir -p "$RUNNER_TEMP/module/dex" "$RUNNER_TEMP/module/manifest"
           (cd "$RUNNER_TEMP/module" && unzip -o "$RUNNER_TEMP/base.apk")
+          mv "$RUNNER_TEMP/module/AndroidManifest.xml" "$RUNNER_TEMP/module/manifest/AndroidManifest.xml"
           cp "$RUNNER_TEMP/dexdir/classes.dex" "$RUNNER_TEMP/module/dex/classes.dex"
           (cd "$RUNNER_TEMP/module" && zip -qr "$RUNNER_TEMP/base.zip" .)
           java -jar "$RUNNER_TEMP/bundletool.jar" build-bundle --modules="$RUNNER_TEMP/base.zip" --output=fixture.aab

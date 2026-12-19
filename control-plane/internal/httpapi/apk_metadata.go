@@ -63,14 +63,42 @@ func inspectAPK(ctx context.Context, data []byte) (apkMetadata, error) {
 	if metadata.MinAndroid < 1 {
 		return metadata, fmt.Errorf("APK manifest lacks a numeric minimum SDK")
 	}
-	verified, err := exec.CommandContext(ctx, "apksigner", "verify", "--print-certs", file.Name()).Output()
+	signature, err := verifySignerFile(ctx, file.Name())
 	if err != nil {
-		return metadata, fmt.Errorf("APK signature verification failed: %w", err)
+		return metadata, err
+	}
+	metadata.SignatureSHA256 = signature
+	return metadata, nil
+}
+
+// verifySignerFile cryptographically verifies an APK on disk and returns its
+// single signer certificate SHA-256.
+func verifySignerFile(ctx context.Context, path string) (string, error) {
+	verified, err := exec.CommandContext(ctx, "apksigner", "verify", "--print-certs", path).Output()
+	if err != nil {
+		return "", fmt.Errorf("APK signature verification failed: %w", err)
 	}
 	signers := certificateDigest.FindAllStringSubmatch(string(verified), -1)
 	if len(signers) != 1 {
-		return metadata, fmt.Errorf("APK must have one verified signer")
+		return "", fmt.Errorf("APK must have one verified signer")
 	}
-	metadata.SignatureSHA256 = strings.ToLower(signers[0][1])
-	return metadata, nil
+	return strings.ToLower(signers[0][1]), nil
+}
+
+// verifySigner verifies split APK bytes that carry no full manifest badging.
+func verifySigner(ctx context.Context, data []byte) (string, error) {
+	file, err := os.CreateTemp("", "zelodroid-signer-*.apk")
+	if err != nil {
+		return "", err
+	}
+	defer os.Remove(file.Name())
+	_, err = file.Write(data)
+	closeErr := file.Close()
+	if err != nil {
+		return "", err
+	}
+	if closeErr != nil {
+		return "", closeErr
+	}
+	return verifySignerFile(ctx, file.Name())
 }

@@ -235,6 +235,9 @@ func (a *API) installDeviceApp(w http.ResponseWriter, r *http.Request) {
 		payload["catalog_id"], payload["package_name"], payload["file_sha256"] = entry.ID, entry.PackageName, entry.FileSHA256
 		payload["version"] = entry.Version
 		payload["source"] = "catalog"
+		if entry.isBundle() {
+			payload["bundle"] = "true"
+		}
 	}
 	command, err := a.workers.EnqueueCommand(r.Context(), workerID, "apps.install", payload)
 	if err != nil {

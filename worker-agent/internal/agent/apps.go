@@ -1,6 +1,8 @@
 package agent
 
 import (
+	"archive/zip"
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -9,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
@@ -20,6 +23,7 @@ type appCommandPayload struct {
 	DeviceID    string `json:"device_id"`
 	PackageName string `json:"package_name"`
 	FileSHA256  string `json:"file_sha256"`
+	Bundle      string `json:"bundle"`
 }
 
 func registerAppExecutors(a *Agent, cfg RuntimeConfig, adb func(context.Context, ...string) ([]byte, error)) {
@@ -106,8 +110,9 @@ func registerAppExecutors(a *Agent, cfg RuntimeConfig, adb func(context.Context,
 		}
 		defer os.Remove(file.Name())
 		hash := sha256.New()
-		const maxAPKBytes = 100 << 20
-		count, err := io.Copy(io.MultiWriter(file, hash), io.LimitReader(response.Body, maxAPKBytes+1))
+		const maxDownloadBytes = 512 << 20
+		const maxMemberBytes = 100 << 20
+		count, err := io.Copy(io.MultiWriter(file, hash), io.LimitReader(response.Body, maxDownloadBytes+1))
 		closeErr := file.Close()
 		if err != nil {
 			return nil, err
@@ -115,13 +120,57 @@ func registerAppExecutors(a *Agent, cfg RuntimeConfig, adb func(context.Context,
 		if closeErr != nil {
 			return nil, closeErr
 		}
-		if count == 0 || count > maxAPKBytes || hex.EncodeToString(hash.Sum(nil)) != payload.FileSHA256 {
+		if count == 0 || count > maxDownloadBytes || hex.EncodeToString(hash.Sum(nil)) != payload.FileSHA256 {
 			return nil, fmt.Errorf("downloaded APK failed integrity check")
 		}
 		if _, err := target(ctx, command); err != nil {
 			return nil, err
 		}
-		out, err := adb(ctx, "install", "-r", file.Name())
+		var out []byte
+		if payload.Bundle == "true" {
+			raw, err := os.ReadFile(file.Name())
+			if err != nil {
+				return nil, err
+			}
+			reader, err := zip.NewReader(bytes.NewReader(raw), int64(len(raw)))
+			if err != nil {
+				return nil, fmt.Errorf("split bundle unreadable")
+			}
+			dir, err := os.MkdirTemp("", "zelodroid-bundle-")
+			if err != nil {
+				return nil, err
+			}
+			defer os.RemoveAll(dir)
+			var paths []string
+			for i, item := range reader.File {
+				if !strings.HasSuffix(strings.ToLower(item.Name), ".apk") || item.FileInfo().IsDir() {
+					continue
+				}
+				member, err := item.Open()
+				if err != nil {
+					return nil, err
+				}
+				raw, err := io.ReadAll(io.LimitReader(member, maxMemberBytes+1))
+				member.Close()
+				if err != nil {
+					return nil, err
+				}
+				if len(raw) == 0 || len(raw) > maxMemberBytes {
+					return nil, fmt.Errorf("split bundle member exceeds the APK limit")
+				}
+				path := filepath.Join(dir, fmt.Sprintf("%03d-%s", i, filepath.Base(item.Name)))
+				if err := os.WriteFile(path, raw, 0600); err != nil {
+					return nil, err
+				}
+				paths = append(paths, path)
+			}
+			if len(paths) == 0 {
+				return nil, fmt.Errorf("split bundle contains no APKs")
+			}
+			out, err = adb(ctx, append([]string{"install-multiple", "-r"}, paths...)...)
+		} else {
+			out, err = adb(ctx, "install", "-r", file.Name())
+		}
 		if err != nil {
 			return nil, err
 		}

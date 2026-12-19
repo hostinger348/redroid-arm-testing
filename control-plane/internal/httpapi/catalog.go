@@ -1,6 +1,8 @@
 package httpapi
 
 import (
+	"archive/zip"
+	"bytes"
 	"context"
 	"crypto/sha256"
 	_ "embed"
@@ -15,6 +17,23 @@ import (
 
 	"github.com/zelodroid/control-plane/internal/httpx"
 )
+
+// maxBundleBytes caps a split-APK bundle (zip of base plus config splits);
+// single APKs keep the smaller upload limit.
+const maxBundleBytes = 512 << 20
+
+func catalogFileLimit(path string) int64 {
+	if strings.HasSuffix(strings.ToLower(path), ".zip") {
+		return maxBundleBytes
+	}
+	return maxAPKBytes
+}
+
+// isBundle reports a pinned split-APK bundle: a zip of base plus config APKs,
+// installed with adb install-multiple. Single APKs keep the plain path.
+func (entry catalogEntry) isBundle() bool {
+	return strings.HasSuffix(strings.ToLower(entry.file), ".zip")
+}
 
 type catalogEntry struct {
 	ID              string `json:"app_id"`
@@ -77,7 +96,7 @@ func readCatalog() ([]catalogEntry, error) {
 				entry.file = filepath.Join(filepath.Dir(manifest), asset.File)
 			}
 			info, err := os.Stat(entry.file)
-			entry.Available = err == nil && info.Mode().IsRegular() && info.Size() > 0 && info.Size() <= maxAPKBytes
+			entry.Available = err == nil && info.Mode().IsRegular() && info.Size() > 0 && info.Size() <= catalogFileLimit(entry.file)
 		}
 	}
 	return entries, nil
@@ -107,12 +126,13 @@ func (entry catalogEntry) readAPK() ([]byte, error) {
 		return nil, err
 	}
 	defer file.Close()
-	data, err := io.ReadAll(io.LimitReader(file, maxAPKBytes+1))
+	limit := catalogFileLimit(entry.file)
+	data, err := io.ReadAll(io.LimitReader(file, limit+1))
 	if err != nil {
 		return nil, err
 	}
 	digest := sha256.Sum256(data)
-	if len(data) > maxAPKBytes || hex.EncodeToString(digest[:]) != entry.FileSHA256 {
+	if int64(len(data)) > limit || hex.EncodeToString(digest[:]) != entry.FileSHA256 {
 		return nil, fmt.Errorf("catalog APK checksum mismatch")
 	}
 	return data, nil
@@ -121,6 +141,65 @@ func (entry catalogEntry) verifyAPK(ctx context.Context) error {
 	data, err := entry.readAPK()
 	if err != nil {
 		return err
+	}
+	if entry.isBundle() {
+		reader, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+		if err != nil {
+			return fmt.Errorf("catalog bundle unreadable")
+		}
+		type member struct {
+			name string
+			raw  []byte
+		}
+		members := make([]member, 0)
+		for _, item := range reader.File {
+			if !strings.HasSuffix(strings.ToLower(item.Name), ".apk") || item.FileInfo().IsDir() {
+				continue
+			}
+			file, err := item.Open()
+			if err != nil {
+				return err
+			}
+			raw, err := io.ReadAll(io.LimitReader(file, maxAPKBytes+1))
+			file.Close()
+			if err != nil {
+				return err
+			}
+			if len(raw) == 0 || len(raw) > maxAPKBytes {
+				return fmt.Errorf("catalog bundle member exceeds the APK limit")
+			}
+			members = append(members, member{name: strings.ToLower(filepath.Base(item.Name)), raw: raw})
+		}
+		if len(members) == 0 {
+			return fmt.Errorf("catalog bundle contains no APKs")
+		}
+		base := 0
+		for i, item := range members {
+			if item.name == "base.apk" {
+				base = i
+				break
+			}
+		}
+		for i, item := range members {
+			if i == base {
+				metadata, err := inspectAPK(ctx, item.raw)
+				if err != nil {
+					return err
+				}
+				if metadata.PackageName != entry.PackageName || metadata.Version != entry.Version || metadata.SignatureSHA256 != entry.SignatureSHA256 {
+					return fmt.Errorf("catalog bundle base differs from approved metadata")
+				}
+				continue
+			}
+			signer, err := verifySigner(ctx, item.raw)
+			if err != nil {
+				return err
+			}
+			if signer != entry.SignatureSHA256 {
+				return fmt.Errorf("catalog bundle split signer differs from approved metadata")
+			}
+		}
+		return nil
 	}
 	metadata, err := inspectAPK(ctx, data)
 	if err != nil {
