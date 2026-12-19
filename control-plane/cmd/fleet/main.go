@@ -76,7 +76,7 @@ func rootCommand() *cobra.Command {
 		}
 		return nil
 	}
-	root.AddCommand(c.authCommands(), c.deviceCommands(), c.appCommands(), c.serviceCommands(), c.accountCommands(), c.testCommands(), c.snapshotCommands(), c.logCommand())
+	root.AddCommand(c.authCommands(), c.deviceCommands(), c.appCommands(), c.serviceCommands(), c.accountCommands(), c.testCommands(), c.snapshotCommands(), c.logCommand(), c.scriptCommands())
 	return root
 }
 
@@ -144,12 +144,20 @@ func (c *client) refresh(ctx context.Context) error {
 	}
 	return c.save(updated)
 }
+
+// aabPayload marks an Android App Bundle upload so the request carries the
+// AAB content type and the control plane converts it with bundletool.
+type aabPayload []byte
+
 func (c *client) request(ctx context.Context, method, path string, body any, authenticated bool, out any) error {
 	var reader io.Reader
 	contentType := "application/json"
 	if apk, ok := body.([]byte); ok {
 		reader = bytes.NewReader(apk)
 		contentType = "application/vnd.android.package-archive"
+	} else if aab, ok := body.(aabPayload); ok {
+		reader = bytes.NewReader(aab)
+		contentType = "application/vnd.android.aab"
 	} else if body != nil {
 		raw, err := json.Marshal(body)
 		if err != nil {
@@ -318,12 +326,16 @@ func (c *client) appCommands() *cobra.Command {
 	list.Flags().StringVar(&profile, "profile", "", "List installed apps for this profile")
 	list.Flags().BoolVar(&custom, "custom", false, "List the tenant custom app library")
 	group.AddCommand(list)
-	upload := &cobra.Command{Use: "upload <file.apk>", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
+	upload := &cobra.Command{Use: "upload <file.apk|file.aab>", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
 		data, err := os.ReadFile(args[0])
 		if err != nil {
 			return err
 		}
-		return c.call(cmd, "POST", "/apps/custom", data)
+		payload := any(data)
+		if filepath.Ext(args[0]) == ".aab" {
+			payload = aabPayload(data)
+		}
+		return c.call(cmd, "POST", "/apps/custom", payload)
 	}}
 	group.AddCommand(upload)
 	var appID, customFile, packageName string
@@ -341,7 +353,11 @@ func (c *client) appCommands() *cobra.Command {
 					ID string `json:"id"`
 				} `json:"app"`
 			}
-			if err = c.request(cmd.Context(), "POST", "/apps/custom", data, true, &upload); err != nil {
+			payload := any(data)
+			if filepath.Ext(customFile) == ".aab" {
+				payload = aabPayload(data)
+			}
+			if err = c.request(cmd.Context(), "POST", "/apps/custom", payload, true, &upload); err != nil {
 				return err
 			}
 			appID = upload.App.ID
@@ -350,7 +366,7 @@ func (c *client) appCommands() *cobra.Command {
 	}}
 	install.Aliases = []string{"update"}
 	install.Flags().StringVar(&appID, "app", "", "Catalog or custom app ID")
-	install.Flags().StringVar(&customFile, "custom-file", "", "Upload and install a signed APK")
+	install.Flags().StringVar(&customFile, "custom-file", "", "Upload and install a signed APK or AAB")
 	uninstall := &cobra.Command{Use: "uninstall <profile-id>", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
 		return c.appOperation(cmd, devicePath(args), "DELETE", "/"+url.PathEscape(packageName), nil)
 	}}
@@ -429,6 +445,39 @@ func (c *client) snapshotCommands() *cobra.Command {
 	restore.Flags().StringVar(&snapshot, "snapshot", "", "Checkpoint ID")
 	_ = restore.MarkFlagRequired("snapshot")
 	group.AddCommand(restore)
+	var output, exportID string
+	export := &cobra.Command{Use: "export <profile-id>", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
+		target := exportID
+		if target == "" {
+			var list struct {
+				Backups []struct {
+					ID    string `json:"id"`
+					State string `json:"state"`
+				} `json:"backups"`
+			}
+			if err := c.request(cmd.Context(), "GET", path(args), nil, true, &list); err != nil {
+				return err
+			}
+			for _, item := range list.Backups {
+				if item.State == "completed" {
+					target = item.ID
+					break
+				}
+			}
+			if target == "" {
+				return errors.New("no completed snapshot to export")
+			}
+		}
+		data, err := c.download(cmd.Context(), devicePath(args)+"/snapshots/"+url.PathEscape(target)+"/export")
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(output, data, 0600)
+	}}
+	export.Flags().StringVar(&output, "output", "", "Destination .zelo file")
+	export.Flags().StringVar(&exportID, "snapshot", "", "Checkpoint ID (default: newest completed)")
+	_ = export.MarkFlagRequired("output")
+	group.AddCommand(export)
 	return group
 }
 
@@ -457,38 +506,7 @@ func (c *client) testCommands() *cobra.Command {
 		if !wait && report == "" {
 			return c.emit(queued)
 		}
-		deadline := time.Now().Add(11 * time.Minute)
-		for time.Now().Before(deadline) {
-			var result map[string]any
-			if err := c.request(cmd.Context(), "GET", "/tests/runs/"+url.PathEscape(queued.RunID)+"/results", nil, true, &result); err != nil {
-				return err
-			}
-			state := result["state"]
-			if state == "passed" || state == "failed" || state == "cancelled" {
-				if report != "" {
-					raw, err := json.MarshalIndent(result, "", "  ")
-					if err != nil {
-						return err
-					}
-					if err := os.WriteFile(report, raw, 0600); err != nil {
-						return err
-					}
-				}
-				if err := c.emit(result); err != nil {
-					return err
-				}
-				if state != "passed" {
-					return fmt.Errorf("workflow %s %v", queued.RunID, state)
-				}
-				return nil
-			}
-			select {
-			case <-cmd.Context().Done():
-				return cmd.Context().Err()
-			case <-time.After(time.Second):
-			}
-		}
-		return fmt.Errorf("workflow %s still running", queued.RunID)
+		return c.awaitRun(cmd.Context(), queued.RunID, report)
 	}}
 	run.Flags().StringSliceVar(&profiles, "profile", nil, "Target profile IDs")
 	run.Flags().StringSliceVar(&profiles, "profiles", nil, "Target profile IDs")
@@ -499,7 +517,91 @@ func (c *client) testCommands() *cobra.Command {
 	run.Flags().BoolVar(&wait, "wait", true, "Wait for workflow completion")
 	run.Flags().StringVar(&report, "report", "", "Write structured result JSON to a file")
 	group.AddCommand(run)
+	group.AddCommand(c.scriptCommands())
 	return group
+}
+
+// scriptCommands implements Addendum 11.1: raw Python/JavaScript automation
+// with the same lease, parallel, evidence and retention rules as test run.
+func (c *client) scriptCommands() *cobra.Command {
+	group := &cobra.Command{Use: "script"}
+	var profiles []string
+	var selector, mode, capture, report string
+	var parallel int
+	var wait bool
+	run := &cobra.Command{Use: "run <script.py|script.js>", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
+		raw, err := os.ReadFile(args[0])
+		if err != nil {
+			return err
+		}
+		language := ""
+		switch filepath.Ext(args[0]) {
+		case ".py":
+			language = "python"
+		case ".js":
+			language = "javascript"
+		default:
+			return errors.New("script must be a .py or .js file")
+		}
+		var queued struct {
+			RunID      string   `json:"run_id"`
+			SessionIDs []string `json:"session_ids"`
+			State      string   `json:"state"`
+		}
+		body := map[string]any{"script_name": filepath.Base(args[0]), "script_language": language, "script_source": string(raw), "profiles": profiles, "selector": selector, "parallel": parallel, "evidence_mode": mode, "capture": capture}
+		if err := c.request(cmd.Context(), "POST", "/tests/run", body, true, &queued); err != nil {
+			return err
+		}
+		if !wait && report == "" {
+			return c.emit(queued)
+		}
+		return c.awaitRun(cmd.Context(), queued.RunID, report)
+	}}
+	run.Flags().StringSliceVar(&profiles, "profile", nil, "Target profile IDs")
+	run.Flags().StringSliceVar(&profiles, "profiles", nil, "Target profile IDs")
+	run.Flags().StringVar(&selector, "selector", "", "Fleet selector")
+	run.Flags().IntVar(&parallel, "parallel", 1, "Maximum selector matches")
+	run.Flags().StringVar(&mode, "evidence-mode", "logs-only", "Evidence mode")
+	run.Flags().StringVar(&capture, "capture", "", "screenshots, video, or screenshots+video")
+	run.Flags().BoolVar(&wait, "wait", true, "Wait for script completion")
+	run.Flags().StringVar(&report, "report", "", "Write structured result JSON to a file")
+	group.AddCommand(run)
+	return group
+}
+
+func (c *client) awaitRun(ctx context.Context, runID, report string) error {
+	deadline := time.Now().Add(11 * time.Minute)
+	for time.Now().Before(deadline) {
+		var result map[string]any
+		if err := c.request(ctx, "GET", "/tests/runs/"+url.PathEscape(runID)+"/results", nil, true, &result); err != nil {
+			return err
+		}
+		state := result["state"]
+		if state == "passed" || state == "failed" || state == "cancelled" {
+			if report != "" {
+				raw, err := json.MarshalIndent(result, "", "  ")
+				if err != nil {
+					return err
+				}
+				if err := os.WriteFile(report, raw, 0600); err != nil {
+					return err
+				}
+			}
+			if err := c.emit(result); err != nil {
+				return err
+			}
+			if state != "passed" {
+				return fmt.Errorf("workflow %s %v", runID, state)
+			}
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(time.Second):
+		}
+	}
+	return fmt.Errorf("workflow %s still running", runID)
 }
 
 func (c *client) logCommand() *cobra.Command {

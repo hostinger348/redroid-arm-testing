@@ -241,9 +241,11 @@ func (a *API) Router() http.Handler {
 				r.With(a.requireScope(auth.ScopeDeviceRead)).Get("/devices/{id}/restores", a.listRestores)
 				r.With(a.requireScope(auth.ScopeDeviceWrite), a.idempotency).Post("/devices/{id}/backups", a.createBackup)
 				r.With(a.requireScope(auth.ScopeDeviceWrite), a.idempotency).Post("/devices/{id}/backups/{backup_id}/restore", a.restoreBackup)
+				r.With(a.requireScope(auth.ScopeDeviceRead)).Get("/devices/{id}/backups/{backup_id}/export", a.exportBackup)
 				r.With(a.requireScope(auth.ScopeDeviceRead)).Get("/devices/{id}/snapshots", a.listBackups)
 				r.With(a.requireScope(auth.ScopeDeviceWrite), a.idempotency).Post("/devices/{id}/snapshots", a.createBackup)
 				r.With(a.requireScope(auth.ScopeDeviceWrite), a.idempotency).Post("/devices/{id}/snapshots/{backup_id}/restore", a.restoreBackup)
+				r.With(a.requireScope(auth.ScopeDeviceRead)).Get("/devices/{id}/snapshots/{backup_id}/export", a.exportBackup)
 
 				r.With(a.requireScope(auth.ScopeDeviceRead)).Get("/health/workers", a.healthWorkers)
 				r.With(a.requireScope(auth.ScopeDeviceRead)).Get("/health/devices", a.healthDevices)

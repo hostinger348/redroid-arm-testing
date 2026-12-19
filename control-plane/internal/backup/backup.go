@@ -40,6 +40,7 @@ type Backup struct {
 	Marker      string     `json:"marker"`
 	StorageRef  *string    `json:"storage_ref,omitempty"`
 	SizeBytes   int64      `json:"size_bytes"`
+	SHA256      *string    `json:"sha256,omitempty"`
 	CreatedAt   time.Time  `json:"created_at"`
 	CompletedAt *time.Time `json:"completed_at,omitempty"`
 }
@@ -69,7 +70,7 @@ func NewService(pool *pgxpool.Pool, workers *worker.Service) *Service {
 }
 
 const backupColumns = `id, tenant_id, profile_id, worker_id, state, marker, storage_ref,
-	size_bytes, created_at, completed_at`
+	size_bytes, sha256, created_at, completed_at`
 
 const restoreColumns = `id, tenant_id, profile_id, backup_id, worker_id, state, marker,
 	created_at, completed_at`
@@ -77,7 +78,7 @@ const restoreColumns = `id, tenant_id, profile_id, backup_id, worker_id, state, 
 func scanBackup(row pgx.Row) (Backup, error) {
 	var item Backup
 	err := row.Scan(&item.ID, &item.TenantID, &item.ProfileID, &item.WorkerID, &item.State,
-		&item.Marker, &item.StorageRef, &item.SizeBytes, &item.CreatedAt, &item.CompletedAt)
+		&item.Marker, &item.StorageRef, &item.SizeBytes, &item.SHA256, &item.CreatedAt, &item.CompletedAt)
 	return item, err
 }
 
@@ -274,6 +275,7 @@ type resultPayload struct {
 	MarkerVerified bool   `json:"marker_verified"`
 	StorageRef     string `json:"storage_ref,omitempty"`
 	SizeBytes      int64  `json:"size_bytes,omitempty"`
+	SHA256         string `json:"sha256,omitempty"`
 }
 
 // ApplyResult maps a completed worker command back onto the backup or restore
@@ -317,13 +319,24 @@ func (s *Service) completeBackup(ctx context.Context, command worker.Command) er
 		}
 		return ErrMarkerMismatch
 	}
+	if payload.SHA256 != "" {
+		if raw, decodeErr := hex.DecodeString(payload.SHA256); decodeErr != nil || len(raw) != 32 {
+			if _, err := s.pool.Exec(ctx, `
+				UPDATE backups SET state = 'failed', completed_at = now()
+				WHERE command_id = $1`, command.ID); err != nil {
+				return err
+			}
+			return fmt.Errorf("%w: invalid snapshot digest", ErrMarkerMismatch)
+		}
+	}
 	_, err := s.pool.Exec(ctx, `
 		UPDATE backups
 		SET state = 'completed', completed_at = now(),
 		    storage_ref = COALESCE(NULLIF($2, ''), storage_ref),
-		    size_bytes = COALESCE($3, 0)
+		    size_bytes = COALESCE($3, 0),
+		    sha256 = COALESCE(NULLIF($4, ''), sha256)
 		WHERE command_id = $1 AND state = 'running'`,
-		command.ID, payload.StorageRef, payload.SizeBytes)
+		command.ID, payload.StorageRef, payload.SizeBytes, payload.SHA256)
 	return err
 }
 

@@ -25,14 +25,18 @@ type workflowAssignment struct {
 }
 
 type startWorkflowRequest struct {
-	WorkflowYAML  string               `json:"workflow_yaml"`
-	Profiles      []uuid.UUID          `json:"profiles"`
-	Assignments   []workflowAssignment `json:"assignments"`
-	EvidenceMode  string               `json:"evidence_mode"`
-	Capture       string               `json:"capture"`
-	Selector      string               `json:"selector"`
-	Parallel      int                  `json:"parallel"`
-	RetentionDays *int                 `json:"retention_days,omitempty"`
+	WorkflowYAML          string               `json:"workflow_yaml"`
+	Profiles              []uuid.UUID          `json:"profiles"`
+	Assignments           []workflowAssignment `json:"assignments"`
+	EvidenceMode          string               `json:"evidence_mode"`
+	Capture               string               `json:"capture"`
+	Selector              string               `json:"selector"`
+	Parallel              int                  `json:"parallel"`
+	RetentionDays         *int                 `json:"retention_days,omitempty"`
+	ScriptName            string               `json:"script_name"`
+	ScriptLanguage        string               `json:"script_language"`
+	ScriptSource          string               `json:"script_source"`
+	ScriptRequiresUnbound bool                 `json:"script_requires_unbound"`
 }
 
 type sessionSummary struct {
@@ -120,6 +124,15 @@ func (a *API) startWorkflow(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, r, http.StatusBadRequest, "invalid_request", err.Error())
 		return
 	}
+	scriptMode := request.ScriptSource != ""
+	if scriptMode && request.WorkflowYAML != "" {
+		httpx.Fail(w, r, http.StatusBadRequest, "invalid_request", "Provide either a workflow YAML or a script, not both.")
+		return
+	}
+	scriptName := request.ScriptName
+	if scriptName == "" {
+		scriptName = "Script run"
+	}
 	if request.Selector != "" {
 		if len(request.Assignments) > 0 || len(request.Profiles) > 0 {
 			httpx.Fail(w, r, http.StatusBadRequest, "invalid_request", "Selector and explicit profiles are mutually exclusive.")
@@ -148,6 +161,7 @@ func (a *API) startWorkflow(w http.ResponseWriter, r *http.Request) {
 	type assignment struct {
 		workflowAssignment
 		Definition workflowDefinition
+		Script     *scriptDefinition
 		SessionID  uuid.UUID
 		WorkerID   uuid.UUID
 	}
@@ -159,10 +173,22 @@ func (a *API) startWorkflow(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		seen[item.ProfileID] = true
-		definition, err := parseWorkflow(item.WorkflowYAML)
-		if err != nil {
-			httpx.Fail(w, r, http.StatusBadRequest, "invalid_workflow", err.Error())
-			return
+		var definition workflowDefinition
+		var script *scriptDefinition
+		if scriptMode {
+			parsed, err := parseScript(scriptName, request.ScriptLanguage, request.ScriptSource, request.ScriptRequiresUnbound)
+			if err != nil {
+				httpx.Fail(w, r, http.StatusBadRequest, "invalid_script", err.Error())
+				return
+			}
+			script = &parsed
+		} else {
+			var err error
+			definition, err = parseWorkflow(item.WorkflowYAML)
+			if err != nil {
+				httpx.Fail(w, r, http.StatusBadRequest, "invalid_workflow", err.Error())
+				return
+			}
 		}
 		if item.EvidenceMode == "" {
 			item.EvidenceMode = "logs-only"
@@ -175,7 +201,7 @@ func (a *API) startWorkflow(w http.ResponseWriter, r *http.Request) {
 			httpx.Fail(w, r, http.StatusBadRequest, "invalid_request", "Assigned capture requires screenshots, video, or both.")
 			return
 		}
-		assignments = append(assignments, assignment{workflowAssignment: item, Definition: definition, SessionID: uuid.New()})
+		assignments = append(assignments, assignment{workflowAssignment: item, Definition: definition, Script: script, SessionID: uuid.New()})
 	}
 	tx, err := db.Begin(r.Context(), a.pool)
 	if err != nil {
@@ -222,7 +248,7 @@ func (a *API) startWorkflow(w http.ResponseWriter, r *http.Request) {
 			a.mapError(w, r, err)
 			return
 		}
-		if item.Definition.RequiresUnbound {
+		if item.Definition.RequiresUnbound || (item.Script != nil && item.Script.RequiresUnbound) {
 			var bound bool
 			if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM profile_account_bindings WHERE profile_id=$1)`, item.ProfileID).Scan(&bound); err != nil {
 				a.mapError(w, r, err)
@@ -254,6 +280,9 @@ func (a *API) startWorkflow(w http.ResponseWriter, r *http.Request) {
 	}
 	runID := uuid.New()
 	name := assignments[0].Definition.Name
+	if assignments[0].Script != nil {
+		name = assignments[0].Script.Name
+	}
 	if len(assignments) > 1 {
 		name = "Parallel workflow run"
 	}
@@ -262,8 +291,16 @@ func (a *API) startWorkflow(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	for _, item := range assignments {
-		workflowJSON, _ := json.Marshal(item.Definition)
-		command, err := a.workers.EnqueueCommand(ctx, item.WorkerID, "workflow.run", map[string]any{"device_id": item.ProfileID, "run_id": runID, "session_id": item.SessionID, "workflow": item.Definition, "evidence_mode": item.EvidenceMode, "capture": item.Capture})
+		commandType := "workflow.run"
+		payload := map[string]any{"device_id": item.ProfileID, "run_id": runID, "session_id": item.SessionID, "workflow": item.Definition, "evidence_mode": item.EvidenceMode, "capture": item.Capture}
+		storedDefinition := any(item.Definition)
+		if item.Script != nil {
+			commandType = "script.run"
+			storedDefinition = item.Script
+			payload = map[string]any{"device_id": item.ProfileID, "run_id": runID, "session_id": item.SessionID, "script": item.Script, "evidence_mode": item.EvidenceMode, "capture": item.Capture}
+		}
+		workflowJSON, _ := json.Marshal(storedDefinition)
+		command, err := a.workers.EnqueueCommand(ctx, item.WorkerID, commandType, payload)
 		if err != nil {
 			a.mapError(w, r, err)
 			return

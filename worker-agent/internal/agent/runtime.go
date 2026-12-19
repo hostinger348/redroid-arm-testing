@@ -65,6 +65,7 @@ func RegisterRuntime(a *Agent, cfg RuntimeConfig) {
 	}
 	registerAppExecutors(a, cfg, adb)
 	registerWorkflowExecutor(a, cfg, adb)
+	registerScriptExecutor(a, cfg, adb)
 	a.RegisterExecutor("device.logs", func(ctx context.Context, command Command) (map[string]any, error) {
 		var payload struct {
 			DeviceID string `json:"device_id"`

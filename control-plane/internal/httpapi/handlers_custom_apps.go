@@ -82,14 +82,28 @@ func (a *API) listCustomApps(w http.ResponseWriter, r *http.Request) {
 
 func readVerifiedAPK(w http.ResponseWriter, r *http.Request) ([]byte, apkMetadata, bool) {
 	var empty apkMetadata
-	if !strings.HasPrefix(r.Header.Get("Content-Type"), "application/vnd.android.package-archive") {
-		httpx.Fail(w, r, http.StatusUnsupportedMediaType, "invalid_request", "Upload an APK with Content-Type application/vnd.android.package-archive.")
+	contentType := r.Header.Get("Content-Type")
+	isAAB := strings.HasPrefix(contentType, "application/vnd.android.aab")
+	if !isAAB && !strings.HasPrefix(contentType, "application/vnd.android.package-archive") {
+		httpx.Fail(w, r, http.StatusUnsupportedMediaType, "invalid_request", "Upload an APK (application/vnd.android.package-archive) or an AAB (application/vnd.android.aab).")
 		return nil, empty, false
 	}
 	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxAPKBytes))
 	if err != nil || len(data) == 0 {
 		httpx.Fail(w, r, http.StatusBadRequest, "invalid_request", "The APK is empty or exceeds the upload limit.")
 		return nil, empty, false
+	}
+	if isAAB {
+		converted, convertErr := convertAAB(r.Context(), data)
+		if errors.Is(convertErr, errAABNotConfigured) {
+			httpx.Fail(w, r, http.StatusServiceUnavailable, "aab_tools_unavailable", "AAB conversion requires bundletool, java and a deployment keystore.")
+			return nil, empty, false
+		}
+		if convertErr != nil {
+			httpx.Fail(w, r, http.StatusUnprocessableEntity, "invalid_aab", "The AAB could not be converted to a universal APK.")
+			return nil, empty, false
+		}
+		data = converted
 	}
 	for _, tool := range []string{"aapt", "apksigner"} {
 		if _, err := exec.LookPath(tool); err != nil {

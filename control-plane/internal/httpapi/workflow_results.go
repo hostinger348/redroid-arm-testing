@@ -96,7 +96,7 @@ func storeWorkflowArtifact(ctx context.Context, conn db.Connection, runID uuid.U
 }
 
 func (a *API) applyWorkflowResult(ctx context.Context, command worker.Command) error {
-	if command.Type != "workflow.run" {
+	if command.Type != "workflow.run" && command.Type != "script.run" {
 		return nil
 	}
 	tx, err := db.Begin(ctx, a.pool)

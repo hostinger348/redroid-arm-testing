@@ -66,10 +66,24 @@ jobs:
           zipalign -f 4 unsigned.apk aligned.apk
           apksigner sign --ks fixture.jks --ks-pass pass:fixture --key-pass pass:fixture --out fixture.apk aligned.apk
           apksigner verify fixture.apk
+      - name: Build an AAB fixture with pinned bundletool
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_HOME/build-tools/35.0.0:$PATH"
+          curl -fsSL -o "$RUNNER_TEMP/bundletool.jar" https://github.com/google/bundletool/releases/download/1.17.2/bundletool-all-1.17.2.jar
+          unzip -o fixture.apk classes.dex -d "$RUNNER_TEMP/dexdir"
+          aapt2 link --proto-format -o "$RUNNER_TEMP/base.apk" -I "$ANDROID_HOME/platforms/android-35/android.jar" --manifest AndroidManifest.xml
+          mkdir -p "$RUNNER_TEMP/module/dex"
+          (cd "$RUNNER_TEMP/module" && unzip -o "$RUNNER_TEMP/base.apk")
+          cp "$RUNNER_TEMP/dexdir/classes.dex" "$RUNNER_TEMP/module/dex/classes.dex"
+          (cd "$RUNNER_TEMP/module" && zip -qr "$RUNNER_TEMP/base.zip" .)
+          java -jar "$RUNNER_TEMP/bundletool.jar" build-bundle --modules="$RUNNER_TEMP/base.zip" --output=fixture.aab
       - uses: actions/upload-artifact@v4
         with:
           name: phase7-fixture
-          path: fixture.apk
+          path: |
+            fixture.apk
+            fixture.aab
 
   apps-e2e:
     needs: fixture
@@ -96,6 +110,7 @@ jobs:
       ZELODROID_ARTIFACT_S3_BUCKET: phase7-evidence
       ZELODROID_ARTIFACT_S3_ACCESS_KEY: phase7lab
       ZELODROID_ARTIFACT_S3_SECRET_KEY: phase7lab-fixture-only
+      ZELODROID_E2E_SCRIPT: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -136,6 +151,19 @@ jobs:
             sleep 2
           done
           exit 1
+      - name: Configure bundletool conversion and AAB signing keystore
+        run: |
+          set -euo pipefail
+          curl -fsSL -o "$RUNNER_TEMP/bundletool.jar" https://github.com/google/bundletool/releases/download/1.17.2/bundletool-all-1.17.2.jar
+          keytool -genkeypair -keystore "$RUNNER_TEMP/aab.jks" -storepass fixture -keypass fixture -alias aab -keyalg RSA -keysize 2048 -validity 7 -dname 'CN=ZeloDroid lab AAB'
+          {
+            echo "ZELODROID_BUNDLETOOL_JAR=$RUNNER_TEMP/bundletool.jar"
+            echo "ZELODROID_AAB_KEYSTORE=$RUNNER_TEMP/aab.jks"
+            echo "ZELODROID_AAB_KEYSTORE_PASSWORD=fixture"
+            echo "ZELODROID_AAB_KEY_ALIAS=aab"
+            echo "ZELODROID_AAB_KEY_PASSWORD=fixture"
+            echo "ZELODROID_E2E_AAB=$GITHUB_WORKSPACE/fixture/fixture.aab"
+          } >> "$GITHUB_ENV"
       - name: Build and verify worker
         run: |
           cd worker-agent
@@ -155,7 +183,7 @@ jobs:
           export ZELODROID_E2E_EVIDENCE_DIR="$GITHUB_WORKSPACE/evidence"
           mkdir -p "$GITHUB_WORKSPACE/evidence"
           cd control-plane
-          go test ./internal/httpapi -run 'TestOpenAPI|TestAppsE2E|TestWorkflowParallel|TestServiceAccountLifecycle' -count=1 -json | tee "$GITHUB_WORKSPACE/evidence/phase7-apps.jsonl"
+          go test ./internal/httpapi -run 'TestOpenAPI|TestAppsE2E|TestWorkflowParallel|TestServiceAccountLifecycle|TestSnapshotExport|TestScriptRunContract|TestAAB|TestScriptE2E' -count=1 -json | tee "$GITHUB_WORKSPACE/evidence/phase7-apps.jsonl"
       - name: Redroid diagnostics and cleanup
         if: always()
         run: |

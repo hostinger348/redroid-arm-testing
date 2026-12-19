@@ -29,6 +29,31 @@ type workflowStep struct {
 	Text       string `json:"text,omitempty" yaml:"text,omitempty"`
 }
 
+// scriptDefinition is a developer-supplied Python or JavaScript automation
+// script (Addendum 11.1). It follows the same lease, parallel, evidence and
+// retention rules as a YAML workflow.
+type scriptDefinition struct {
+	Name            string `json:"name"`
+	Kind            string `json:"kind"`
+	Language        string `json:"language"`
+	Source          string `json:"source"`
+	RequiresUnbound bool   `json:"requires_unbound,omitempty"`
+}
+
+func parseScript(name, language, source string, requiresUnbound bool) (scriptDefinition, error) {
+	value := scriptDefinition{Name: name, Kind: "script", Language: language, Source: source, RequiresUnbound: requiresUnbound}
+	if strings.TrimSpace(name) == "" || len(name) > 120 {
+		return value, errors.New("script requires a name of 1-120 characters")
+	}
+	if language != "python" && language != "javascript" {
+		return value, errors.New("script language must be python or javascript")
+	}
+	if len(source) == 0 || len(source) > 128<<10 {
+		return value, errors.New("script source must be 1-128 KiB")
+	}
+	return value, nil
+}
+
 func parseWorkflow(raw string) (workflowDefinition, error) {
 	var value workflowDefinition
 	if len(raw) == 0 || len(raw) > 128<<10 {
