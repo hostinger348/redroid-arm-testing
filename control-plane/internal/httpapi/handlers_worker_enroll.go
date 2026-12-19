@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/zelodroid/control-plane/internal/auth"
+	"github.com/zelodroid/control-plane/internal/db"
 	"github.com/zelodroid/control-plane/internal/httpx"
 	"github.com/zelodroid/control-plane/internal/worker"
 )
@@ -208,8 +209,24 @@ func (a *API) workerCommandResult(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, r, http.StatusBadRequest, "invalid_request", err.Error())
 		return
 	}
-	command, err := a.workers.CompleteCommand(r.Context(), workerID, commandID, request.State, request.Result, request.Error)
+	tx, err := a.pool.Begin(r.Context())
 	if err != nil {
+		a.mapError(w, r, err)
+		return
+	}
+	defer tx.Rollback(r.Context())
+	ctx := db.WithTransaction(r.Context(), tx)
+	command, err := a.workers.CompleteCommand(ctx, workerID, commandID, request.State, request.Result, request.Error)
+	if err != nil {
+		a.mapError(w, r, err)
+		return
+	}
+	if applyErr := a.applyAppResult(ctx, command); applyErr != nil {
+		a.logger.Warn("app command result rejected", "command_id", command.ID.String(), "error", applyErr)
+		httpx.Fail(w, r, http.StatusServiceUnavailable, "service_unavailable", "App result could not be recorded. Retry.")
+		return
+	}
+	if err := tx.Commit(r.Context()); err != nil {
 		a.mapError(w, r, err)
 		return
 	}

@@ -81,7 +81,12 @@ func (a *API) listDeviceApps(w http.ResponseWriter, r *http.Request) {
 				httpx.Fail(w, r, http.StatusBadGateway, "apps_failed", "The worker returned an invalid package list.")
 				return
 			}
-			httpx.WriteJSON(w, http.StatusOK, result)
+			apps, err := a.appInventory(r.Context(), deviceID, result.Packages)
+			if err != nil {
+				a.mapError(w, r, err)
+				return
+			}
+			httpx.WriteJSON(w, http.StatusOK, map[string]any{"packages": result.Packages, "apps": apps})
 			return
 		case "failed":
 			httpx.Fail(w, r, http.StatusBadGateway, "apps_failed", "The worker could not list installed apps.")

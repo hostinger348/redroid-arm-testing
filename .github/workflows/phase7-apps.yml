@@ -83,11 +83,16 @@ jobs:
           cd worker-agent
           go test ./... -count=1
           go build -o "$RUNNER_TEMP/phase7-worker" ./cmd/agent
+      - name: Build Fleet CLI
+        run: |
+          cd control-plane
+          go build -o "$RUNNER_TEMP/fleet" ./cmd/fleet
       - name: Test real signed APK through API and worker
         run: |
           set -euo pipefail
           export ZELODROID_E2E_APK="$GITHUB_WORKSPACE/fixture/fixture.apk"
           export ZELODROID_E2E_WORKER_BINARY="$RUNNER_TEMP/phase7-worker"
+          export ZELODROID_E2E_FLEET_BINARY="$RUNNER_TEMP/fleet"
           mkdir -p "$GITHUB_WORKSPACE/evidence"
           cd control-plane
           go test ./internal/httpapi -run 'TestOpenAPI|TestAppsE2E' -count=1 -json | tee "$GITHUB_WORKSPACE/evidence/phase7-apps.jsonl"

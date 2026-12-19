@@ -131,10 +131,10 @@ func (a *API) installDeviceApp(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var request struct {
-		AppID uuid.UUID `json:"app_id"`
+		AppID string `json:"app_id"`
 	}
-	if err := httpx.DecodeJSON(w, r, &request); err != nil || request.AppID == uuid.Nil {
-		httpx.Fail(w, r, http.StatusBadRequest, "invalid_request", "A custom app ID is required.")
+	if err := httpx.DecodeJSON(w, r, &request); err != nil || request.AppID == "" {
+		httpx.Fail(w, r, http.StatusBadRequest, "invalid_request", "An app ID is required.")
 		return
 	}
 	workerID, err := a.profiles.ActiveWorkerID(r.Context(), principal.TenantID, deviceID)
@@ -142,21 +142,40 @@ func (a *API) installDeviceApp(w http.ResponseWriter, r *http.Request) {
 		a.mapError(w, r, err)
 		return
 	}
-	app, err := scanCustomApp(db.Conn(r.Context(), a.pool).QueryRow(r.Context(), `SELECT `+appColumns+` FROM custom_apps WHERE id=$1 AND tenant_id=$2`, request.AppID, principal.TenantID))
-	if errors.Is(err, pgx.ErrNoRows) {
-		httpx.Fail(w, r, http.StatusNotFound, "not_found", "Custom app not found.")
-		return
+	payload := map[string]string{"device_id": deviceID.String()}
+	if id, parseErr := uuid.Parse(request.AppID); parseErr == nil {
+		app, err := scanCustomApp(db.Conn(r.Context(), a.pool).QueryRow(r.Context(), `SELECT `+appColumns+` FROM custom_apps WHERE id=$1 AND tenant_id=$2`, id, principal.TenantID))
+		if errors.Is(err, pgx.ErrNoRows) {
+			httpx.Fail(w, r, http.StatusNotFound, "not_found", "Custom app not found.")
+			return
+		}
+		if err != nil {
+			a.mapError(w, r, err)
+			return
+		}
+		payload["app_id"], payload["package_name"], payload["file_sha256"] = app.ID.String(), app.PackageName, app.FileSHA256
+		payload["version"] = app.Version
+		payload["source"] = "custom_upload"
+	} else {
+		entry, err := lookupCatalog(request.AppID)
+		if err != nil || !entry.Available {
+			httpx.Fail(w, r, http.StatusNotFound, "not_found", "The catalog app has no approved APK available.")
+			return
+		}
+		if err := entry.verifyAPK(r.Context()); err != nil {
+			httpx.Fail(w, r, http.StatusUnprocessableEntity, "invalid_apk", "The configured catalog APK failed verification.")
+			return
+		}
+		payload["catalog_id"], payload["package_name"], payload["file_sha256"] = entry.ID, entry.PackageName, entry.FileSHA256
+		payload["version"] = entry.Version
+		payload["source"] = "catalog"
 	}
+	command, err := a.workers.EnqueueCommand(r.Context(), workerID, "apps.install", payload)
 	if err != nil {
 		a.mapError(w, r, err)
 		return
 	}
-	command, err := a.workers.EnqueueCommand(r.Context(), workerID, "apps.install", map[string]string{"device_id": deviceID.String(), "app_id": app.ID.String(), "package_name": app.PackageName, "file_sha256": app.FileSHA256})
-	if err != nil {
-		a.mapError(w, r, err)
-		return
-	}
-	a.recordPrincipalAudit(r, principal, "device.apps.install", "device", deviceID.String(), http.StatusAccepted, map[string]any{"command_id": command.ID.String(), "app_id": app.ID.String()})
+	a.recordPrincipalAudit(r, principal, "device.apps.install", "device", deviceID.String(), http.StatusAccepted, map[string]any{"command_id": command.ID.String(), "app_id": request.AppID})
 	httpx.WriteJSON(w, http.StatusAccepted, map[string]any{"command_id": command.ID, "state": command.State})
 }
 
@@ -181,15 +200,40 @@ func (a *API) workerDownloadAPK(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var payload struct {
-		AppID    uuid.UUID `json:"app_id"`
-		DeviceID uuid.UUID `json:"device_id"`
+		AppID      uuid.UUID `json:"app_id"`
+		DeviceID   uuid.UUID `json:"device_id"`
+		CatalogID  string    `json:"catalog_id"`
+		FileSHA256 string    `json:"file_sha256"`
 	}
 	if json.Unmarshal(command.Payload, &payload) != nil {
 		httpx.Fail(w, r, http.StatusBadRequest, "invalid_request", "Invalid install command.")
 		return
 	}
 	var data []byte
-	err = a.pool.QueryRow(r.Context(), `SELECT a.apk FROM custom_apps a JOIN profiles p ON p.tenant_id=a.tenant_id JOIN leases l ON l.profile_id=p.id AND l.tenant_id=p.tenant_id WHERE a.id=$1 AND p.id=$2 AND l.worker_id=$3 AND l.state='active' AND l.expires_at>now()`, payload.AppID, payload.DeviceID, workerID).Scan(&data)
+	if payload.CatalogID != "" {
+		var active bool
+		err = a.pool.QueryRow(r.Context(), `SELECT EXISTS(SELECT 1 FROM leases WHERE profile_id=$1 AND worker_id=$2 AND state='active' AND expires_at>now())`, payload.DeviceID, workerID).Scan(&active)
+		if err != nil {
+			a.mapError(w, r, err)
+			return
+		}
+		if !active {
+			httpx.Fail(w, r, http.StatusNotFound, "not_found", "APK or active lease not found.")
+			return
+		}
+		entry, lookupErr := lookupCatalog(payload.CatalogID)
+		if lookupErr != nil || entry.FileSHA256 != payload.FileSHA256 {
+			httpx.Fail(w, r, http.StatusNotFound, "not_found", "The pinned catalog APK is no longer available.")
+			return
+		}
+		data, err = entry.readAPK()
+		if err != nil {
+			httpx.Fail(w, r, http.StatusBadGateway, "apk_unavailable", "The pinned catalog APK could not be read.")
+			return
+		}
+	} else {
+		err = a.pool.QueryRow(r.Context(), `SELECT a.apk FROM custom_apps a JOIN profiles p ON p.tenant_id=a.tenant_id JOIN leases l ON l.profile_id=p.id AND l.tenant_id=p.tenant_id WHERE a.id=$1 AND p.id=$2 AND l.worker_id=$3 AND l.state='active' AND l.expires_at>now()`, payload.AppID, payload.DeviceID, workerID).Scan(&data)
+	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		httpx.Fail(w, r, http.StatusNotFound, "not_found", "APK or active lease not found.")
 		return

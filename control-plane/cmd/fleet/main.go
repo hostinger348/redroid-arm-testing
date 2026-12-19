@@ -1,0 +1,396 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/spf13/cobra"
+	"github.com/zalando/go-keyring"
+	"go.yaml.in/yaml/v3"
+)
+
+type client struct {
+	base, format string
+	quiet        bool
+	http         *http.Client
+	session      credential
+}
+type credential struct {
+	Access    string    `json:"access_token"`
+	Refresh   string    `json:"refresh_token"`
+	ExpiresIn int64     `json:"expires_in"`
+	ExpiresAt time.Time `json:"expires_at"`
+}
+type responseError struct {
+	Status  int
+	Message string
+}
+
+func (e responseError) Error() string { return fmt.Sprintf("HTTP %d: %s", e.Status, e.Message) }
+
+func main() {
+	if err := rootCommand().Execute(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		var httpErr responseError
+		if errors.As(err, &httpErr) {
+			switch httpErr.Status {
+			case 400, 422:
+				os.Exit(2)
+			case 401:
+				os.Exit(3)
+			case 403:
+				os.Exit(4)
+			case 404:
+				os.Exit(5)
+			}
+		}
+		os.Exit(1)
+	}
+}
+
+func rootCommand() *cobra.Command {
+	c := &client{http: &http.Client{Timeout: 45 * time.Second, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}}
+	root := &cobra.Command{Use: "fleet", Short: "Operate ZeloDroid Android profiles", SilenceUsage: true, SilenceErrors: true, Version: "0.1.0"}
+	root.PersistentFlags().StringVar(&c.base, "url", envOr("FLEET_API_URL", "http://127.0.0.1:8080"), "Control plane URL")
+	root.PersistentFlags().StringVar(&c.format, "format", "table", "Output format: table, json, yaml")
+	root.PersistentFlags().BoolVar(&c.quiet, "quiet", false, "Suppress output")
+	root.PersistentPreRunE = func(_ *cobra.Command, _ []string) error {
+		u, err := url.Parse(c.base)
+		if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Scheme != "https" && !(u.Scheme == "http" && (u.Hostname() == "127.0.0.1" || u.Hostname() == "localhost" || u.Hostname() == "::1"))) {
+			return fmt.Errorf("API URL must use HTTPS or local loopback HTTP")
+		}
+		if c.format != "table" && c.format != "json" && c.format != "yaml" {
+			return fmt.Errorf("unknown output format %q", c.format)
+		}
+		return nil
+	}
+	root.AddCommand(c.authCommands(), c.deviceCommands(), c.appCommands(), c.serviceCommands())
+	return root
+}
+
+func envOr(name, fallback string) string {
+	if value := os.Getenv(name); value != "" {
+		return value
+	}
+	return fallback
+}
+func (c *client) stored() (credential, error) {
+	var value credential
+	raw, err := keyring.Get("ZeloDroid Fleet", c.base)
+	if err != nil {
+		return value, fmt.Errorf("no saved CLI session: run fleet auth login or set FLEET_API_KEY")
+	}
+	err = json.Unmarshal([]byte(raw), &value)
+	return value, err
+}
+func (c *client) save(value credential) error {
+	value.ExpiresAt = time.Now().Add(time.Duration(value.ExpiresIn) * time.Second)
+	raw, err := json.Marshal(value)
+	if err != nil {
+		return err
+	}
+	if err := keyring.Set("ZeloDroid Fleet", c.base, string(raw)); err != nil {
+		return fmt.Errorf("store CLI session in OS credential manager: %w", err)
+	}
+	c.session = value
+	return nil
+}
+func (c *client) token(ctx context.Context) (string, error) {
+	if value := os.Getenv("FLEET_API_KEY"); value != "" {
+		return value, nil
+	}
+	if value := os.Getenv("FLEET_ACCESS_TOKEN"); value != "" {
+		return value, nil
+	}
+	if c.session.Access == "" {
+		value, err := c.stored()
+		if err != nil {
+			return "", err
+		}
+		c.session = value
+	}
+	if time.Until(c.session.ExpiresAt) < time.Minute {
+		if err := c.refresh(ctx); err != nil {
+			return "", err
+		}
+	}
+	return c.session.Access, nil
+}
+func (c *client) refresh(ctx context.Context) error {
+	value := c.session
+	if value.Refresh == "" {
+		var err error
+		value, err = c.stored()
+		if err != nil {
+			return err
+		}
+	}
+	var updated credential
+	err := c.request(ctx, "POST", "/auth/refresh", map[string]string{"refresh_token": value.Refresh}, false, &updated)
+	if err != nil {
+		return err
+	}
+	return c.save(updated)
+}
+func (c *client) request(ctx context.Context, method, path string, body any, authenticated bool, out any) error {
+	var reader io.Reader
+	contentType := "application/json"
+	if apk, ok := body.([]byte); ok {
+		reader = bytes.NewReader(apk)
+		contentType = "application/vnd.android.package-archive"
+	} else if body != nil {
+		raw, err := json.Marshal(body)
+		if err != nil {
+			return err
+		}
+		reader = bytes.NewReader(raw)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, strings.TrimRight(c.base, "/")+"/v1"+path, reader)
+	if err != nil {
+		return err
+	}
+	if authenticated {
+		token, err := c.token(ctx)
+		if err != nil {
+			return err
+		}
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	if activation := os.Getenv("FLEET_ACTIVATION"); activation != "" {
+		req.Header.Set("X-ZeloDroid-Activation", activation)
+	}
+	if activation := os.Getenv("FLEET_ADMIN_ACTIVATION"); activation != "" {
+		req.Header.Set("X-ZeloDroid-Admin-Activation", activation)
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", contentType)
+	}
+	if method == "POST" || method == "DELETE" {
+		req.Header.Set("Idempotency-Key", uuid.NewString())
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		var detail struct {
+			Error struct {
+				Message string `json:"message"`
+			} `json:"error"`
+		}
+		_ = json.NewDecoder(resp.Body).Decode(&detail)
+		return responseError{resp.StatusCode, detail.Error.Message}
+	}
+	if out == nil || resp.StatusCode == http.StatusNoContent {
+		return nil
+	}
+	return json.NewDecoder(resp.Body).Decode(out)
+}
+func (c *client) emit(value any) error {
+	if c.quiet {
+		return nil
+	}
+	switch c.format {
+	case "json":
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		return enc.Encode(value)
+	case "yaml":
+		return yaml.NewEncoder(os.Stdout).Encode(value)
+	default:
+		if object, ok := value.(map[string]any); ok {
+			keys := make([]string, 0, len(object))
+			for key := range object {
+				keys = append(keys, key)
+			}
+			sort.Strings(keys)
+			for _, key := range keys {
+				fmt.Printf("%-20s %v\n", key, object[key])
+			}
+			return nil
+		}
+		fmt.Fprintln(os.Stdout, value)
+		return nil
+	}
+}
+func (c *client) call(cmd *cobra.Command, method, path string, body any) error {
+	var value any
+	if err := c.request(cmd.Context(), method, path, body, true, &value); err != nil {
+		return err
+	}
+	return c.emit(value)
+}
+func (c *client) endpoint(use, method string, path func([]string) string, args cobra.PositionalArgs) *cobra.Command {
+	return &cobra.Command{Use: use, Args: args, RunE: func(cmd *cobra.Command, args []string) error { return c.call(cmd, method, path(args), nil) }}
+}
+func fixed(path string) func([]string) string { return func(_ []string) string { return path } }
+func devicePath(args []string) string         { return "/devices/" + url.PathEscape(args[0]) }
+
+func (c *client) authCommands() *cobra.Command {
+	group := &cobra.Command{Use: "auth"}
+	group.AddCommand(c.endpoint("whoami", "GET", fixed("/auth/me"), cobra.NoArgs))
+	login := &cobra.Command{Use: "login", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
+		idToken := os.Getenv("FLEET_FIREBASE_ID_TOKEN")
+		if idToken == "" {
+			return errors.New("FLEET_FIREBASE_ID_TOKEN is required")
+		}
+		var value credential
+		if err := c.request(cmd.Context(), "POST", "/auth/firebase/exchange", map[string]string{"id_token": idToken, "tenant_id": os.Getenv("FLEET_TENANT_ID"), "mfa_code": os.Getenv("FLEET_MFA_CODE")}, false, &value); err != nil {
+			return err
+		}
+		if err := c.save(value); err != nil {
+			return err
+		}
+		return c.emit(map[string]any{"signed_in": true})
+	}}
+	logout := &cobra.Command{Use: "logout", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
+		value, err := c.stored()
+		if err != nil {
+			return err
+		}
+		c.session = value
+		if err := c.request(cmd.Context(), "POST", "/auth/logout", map[string]string{"refresh_token": value.Refresh}, true, nil); err != nil {
+			return err
+		}
+		if err := keyring.Delete("ZeloDroid Fleet", c.base); err != nil {
+			return err
+		}
+		return c.emit(map[string]any{"signed_out": true})
+	}}
+	tokens := &cobra.Command{Use: "token"}
+	tokens.AddCommand(&cobra.Command{Use: "refresh", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
+		if err := c.refresh(cmd.Context()); err != nil {
+			return err
+		}
+		return c.emit(map[string]any{"refreshed": true})
+	}})
+	group.AddCommand(login, logout, tokens)
+	return group
+}
+func (c *client) deviceCommands() *cobra.Command {
+	group := &cobra.Command{Use: "device"}
+	group.AddCommand(c.endpoint("list", "GET", fixed("/devices"), cobra.NoArgs), c.endpoint("show <profile-id>", "GET", devicePath, cobra.ExactArgs(1)))
+	for _, action := range []string{"start", "stop", "restart"} {
+		group.AddCommand(c.endpoint(action+" <profile-id>", "POST", func(args []string) string { return devicePath(args) + "/" + action }, cobra.ExactArgs(1)))
+	}
+	group.AddCommand(c.endpoint("destroy <profile-id>", "DELETE", devicePath, cobra.ExactArgs(1)))
+	var name string
+	var android int
+	create := &cobra.Command{Use: "create", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
+		return c.call(cmd, "POST", "/devices", map[string]any{"name": name, "android_version": android, "execution_backend": "redroid-arm"})
+	}}
+	create.Flags().StringVar(&name, "name", "", "Profile name")
+	_ = create.MarkFlagRequired("name")
+	create.Flags().IntVar(&android, "android", 14, "Android version")
+	group.AddCommand(create)
+	return group
+}
+func (c *client) appCommands() *cobra.Command {
+	group := &cobra.Command{Use: "app"}
+	var profile string
+	var custom bool
+	list := &cobra.Command{Use: "list", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
+		if profile != "" {
+			return c.call(cmd, "GET", "/devices/"+url.PathEscape(profile)+"/apps", nil)
+		}
+		if custom {
+			return c.call(cmd, "GET", "/apps/custom", nil)
+		}
+		return c.call(cmd, "GET", "/apps", nil)
+	}}
+	list.Flags().StringVar(&profile, "profile", "", "List installed apps for this profile")
+	list.Flags().BoolVar(&custom, "custom", false, "List the tenant custom app library")
+	group.AddCommand(list)
+	upload := &cobra.Command{Use: "upload <file.apk>", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
+		data, err := os.ReadFile(args[0])
+		if err != nil {
+			return err
+		}
+		return c.call(cmd, "POST", "/apps/custom", data)
+	}}
+	group.AddCommand(upload)
+	var appID, customFile, packageName string
+	install := &cobra.Command{Use: "install <profile-id>", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
+		if (appID == "") == (customFile == "") {
+			return errors.New("choose exactly one of --app or --custom-file")
+		}
+		if customFile != "" {
+			data, err := os.ReadFile(customFile)
+			if err != nil {
+				return err
+			}
+			var upload struct {
+				App struct {
+					ID string `json:"id"`
+				} `json:"app"`
+			}
+			if err = c.request(cmd.Context(), "POST", "/apps/custom", data, true, &upload); err != nil {
+				return err
+			}
+			appID = upload.App.ID
+		}
+		return c.appOperation(cmd, devicePath(args), "POST", "/install", map[string]string{"app_id": appID})
+	}}
+	install.Flags().StringVar(&appID, "app", "", "Catalog or custom app ID")
+	install.Flags().StringVar(&customFile, "custom-file", "", "Upload and install a signed APK")
+	uninstall := &cobra.Command{Use: "uninstall <profile-id>", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
+		return c.appOperation(cmd, devicePath(args), "DELETE", "/"+url.PathEscape(packageName), nil)
+	}}
+	uninstall.Flags().StringVar(&packageName, "app", "", "Installed package name")
+	_ = uninstall.MarkFlagRequired("app")
+	group.AddCommand(install, uninstall, c.endpoint("delete <app-id>", "DELETE", func(args []string) string { return "/apps/custom/" + url.PathEscape(args[0]) }, cobra.ExactArgs(1)))
+	return group
+}
+func (c *client) appOperation(cmd *cobra.Command, device, method, suffix string, body any) error {
+	var queued struct {
+		ID string `json:"command_id"`
+	}
+	if err := c.request(cmd.Context(), method, device+"/apps"+suffix, body, true, &queued); err != nil {
+		return err
+	}
+	for deadline := time.Now().Add(60 * time.Second); time.Now().Before(deadline); {
+		var status map[string]any
+		if err := c.request(cmd.Context(), "GET", device+"/apps/commands/"+url.PathEscape(queued.ID), nil, true, &status); err != nil {
+			return err
+		}
+		if status["state"] == "succeeded" {
+			return c.emit(status)
+		}
+		if status["state"] == "failed" || status["state"] == "expired" {
+			return fmt.Errorf("app command %s %v", queued.ID, status["state"])
+		}
+		select {
+		case <-cmd.Context().Done():
+			return cmd.Context().Err()
+		case <-time.After(500 * time.Millisecond):
+		}
+	}
+	return fmt.Errorf("app command %s is pending", queued.ID)
+}
+func (c *client) serviceCommands() *cobra.Command {
+	group := &cobra.Command{Use: "sa"}
+	group.AddCommand(c.endpoint("list", "GET", fixed("/auth/service-accounts"), cobra.NoArgs), c.endpoint("revoke <sa-id>", "DELETE", func(args []string) string { return "/auth/service-accounts/" + url.PathEscape(args[0]) }, cobra.ExactArgs(1)), c.endpoint("rotate <sa-id>", "POST", func(args []string) string { return "/auth/service-accounts/" + url.PathEscape(args[0]) + "/rotate" }, cobra.ExactArgs(1)))
+	var name string
+	var scopes []string
+	create := &cobra.Command{Use: "create", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
+		return c.call(cmd, "POST", "/auth/service-accounts", map[string]any{"name": name, "scopes": scopes})
+	}}
+	create.Flags().StringVar(&name, "name", "", "Service-account name")
+	create.Flags().StringSliceVar(&scopes, "scope", nil, "Scopes")
+	_ = create.MarkFlagRequired("name")
+	_ = create.MarkFlagRequired("scope")
+	group.AddCommand(create)
+	return group
+}

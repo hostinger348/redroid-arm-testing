@@ -28,6 +28,11 @@ func TestAppsE2E(t *testing.T) {
 	we := setupWorkerEnvironment(t)
 	admin := we.env.seedIdentity(t, "apps-admin", "admin")
 	other := we.env.seedIdentity(t, "apps-other", "admin")
+	catalog := we.env.request(t, http.MethodGet, "/v1/apps", admin.Token, nil, nil)
+	requireStatus(t, catalog, 200)
+	if entries := decodeBody(t, catalog.Body)["apps"].([]any); len(entries) != 57 {
+		t.Fatalf("expected 57 catalog entries, got %d", len(entries))
+	}
 	request, err := http.NewRequest(http.MethodPost, we.env.server.URL+"/v1/apps/custom", bytes.NewReader(data))
 	if err != nil {
 		t.Fatal(err)
@@ -133,6 +138,24 @@ func TestAppsE2E(t *testing.T) {
 	}
 	if !slices.Contains(list.Packages, packageName) {
 		t.Fatal("APK not present after install")
+	}
+	if fleet := os.Getenv("ZELODROID_E2E_FLEET_BINARY"); fleet != "" {
+		command := exec.Command(fleet, "app", "list", "--profile", deviceID, "--format", "json", "--url", we.env.server.URL)
+		command.Env = append(os.Environ(), "FLEET_ACCESS_TOKEN="+admin.Token, "FLEET_ACTIVATION="+admin.Certificate)
+		output, err := command.Output()
+		if err != nil {
+			t.Fatal("Fleet CLI failed to list installed apps")
+		}
+		var cliList struct {
+			Packages []string `json:"packages"`
+		}
+		if err := json.Unmarshal(output, &cliList); err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(list.Packages, cliList.Packages) {
+			t.Fatal("CLI and REST app inventories differ")
+		}
+		t.Log("CLI and REST installed app lists match")
 	}
 	t.Logf("installed APK confirmed in %.2fs", time.Since(installStart).Seconds())
 	unauthorized := we.env.request(t, http.MethodGet, base+"/apps", other.Token, nil, nil)
