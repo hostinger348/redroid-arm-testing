@@ -17,20 +17,22 @@ import (
 )
 
 type workflowAssignment struct {
-	ProfileID    uuid.UUID `json:"profile_id"`
-	WorkflowYAML string    `json:"workflow_yaml"`
-	EvidenceMode string    `json:"evidence_mode,omitempty"`
-	Capture      string    `json:"capture,omitempty"`
+	ProfileID     uuid.UUID `json:"profile_id"`
+	WorkflowYAML  string    `json:"workflow_yaml"`
+	EvidenceMode  string    `json:"evidence_mode,omitempty"`
+	Capture       string    `json:"capture,omitempty"`
+	RetentionDays *int      `json:"retention_days,omitempty"`
 }
 
 type startWorkflowRequest struct {
-	WorkflowYAML string               `json:"workflow_yaml"`
-	Profiles     []uuid.UUID          `json:"profiles"`
-	Assignments  []workflowAssignment `json:"assignments"`
-	EvidenceMode string               `json:"evidence_mode"`
-	Capture      string               `json:"capture"`
-	Selector     string               `json:"selector"`
-	Parallel     int                  `json:"parallel"`
+	WorkflowYAML  string               `json:"workflow_yaml"`
+	Profiles      []uuid.UUID          `json:"profiles"`
+	Assignments   []workflowAssignment `json:"assignments"`
+	EvidenceMode  string               `json:"evidence_mode"`
+	Capture       string               `json:"capture"`
+	Selector      string               `json:"selector"`
+	Parallel      int                  `json:"parallel"`
+	RetentionDays *int                 `json:"retention_days,omitempty"`
 }
 
 type sessionSummary struct {
@@ -132,7 +134,7 @@ func (a *API) startWorkflow(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(request.Assignments) == 0 {
 		for _, id := range request.Profiles {
-			request.Assignments = append(request.Assignments, workflowAssignment{ProfileID: id, WorkflowYAML: request.WorkflowYAML, EvidenceMode: request.EvidenceMode, Capture: request.Capture})
+			request.Assignments = append(request.Assignments, workflowAssignment{ProfileID: id, WorkflowYAML: request.WorkflowYAML, EvidenceMode: request.EvidenceMode, Capture: request.Capture, RetentionDays: request.RetentionDays})
 		}
 	}
 	if len(request.Assignments) == 0 || len(request.Assignments) > 10 {
@@ -196,6 +198,18 @@ func (a *API) startWorkflow(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, r, http.StatusConflict, "concurrency_limit", "Tenant workflow concurrency is exhausted.")
 		return
 	}
+	var tenantRetention int
+	var allowRetention bool
+	if err := tx.QueryRow(ctx, `SELECT artifact_retention_days,allow_session_retention FROM tenants WHERE id=$1`, principal.TenantID).Scan(&tenantRetention, &allowRetention); err != nil {
+		a.mapError(w, r, err)
+		return
+	}
+	for _, item := range assignments {
+		if item.RetentionDays != nil && (!allowRetention || *item.RetentionDays < 7 || *item.RetentionDays > tenantRetention) {
+			httpx.Fail(w, r, http.StatusUnprocessableEntity, "invalid_retention", "Session retention must be permitted and cannot exceed the tenant policy.")
+			return
+		}
+	}
 	workers := make(map[uuid.UUID]bool)
 	for i := range assignments {
 		item := &assignments[i]
@@ -254,7 +268,7 @@ func (a *API) startWorkflow(w http.ResponseWriter, r *http.Request) {
 			a.mapError(w, r, err)
 			return
 		}
-		_, err = tx.Exec(ctx, `INSERT INTO workflow_sessions(id,run_id,profile_id,worker_id,command_id,workflow,evidence_mode) VALUES($1,$2,$3,$4,$5,$6,$7)`, item.SessionID, runID, item.ProfileID, item.WorkerID, command.ID, workflowJSON, item.EvidenceMode)
+		_, err = tx.Exec(ctx, `INSERT INTO workflow_sessions(id,run_id,profile_id,worker_id,command_id,workflow,evidence_mode,retention_days) VALUES($1,$2,$3,$4,$5,$6,$7,$8)`, item.SessionID, runID, item.ProfileID, item.WorkerID, command.ID, workflowJSON, item.EvidenceMode, item.RetentionDays)
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
 			httpx.Fail(w, r, http.StatusConflict, "profile_busy", "A profile already has a workflow.")

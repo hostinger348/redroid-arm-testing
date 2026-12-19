@@ -196,6 +196,7 @@ func TestAppsE2E(t *testing.T) {
 	if time.Since(installStart) > 30*time.Second {
 		t.Fatal("APK installation exceeded 30 seconds")
 	}
+	requireStatus(t, we.env.request(t, http.MethodGet, base+"/logs", admin.Token, nil, nil), 200)
 	if os.Getenv("ZELODROID_E2E_WORKFLOW") == "1" {
 		client, err := minio.New("127.0.0.1:9000", &minio.Options{Creds: credentials.NewStaticV4(os.Getenv("ZELODROID_ARTIFACT_S3_ACCESS_KEY"), os.Getenv("ZELODROID_ARTIFACT_S3_SECRET_KEY"), ""), Secure: false})
 		if err != nil {
@@ -272,6 +273,42 @@ steps:
 		if objects < len(entries) {
 			t.Fatalf("S3 expected %d stored artifacts; got %d", len(entries), objects)
 		}
+		var retentionDays float64
+		var objectKey string
+		firstArtifact := entries[0].(map[string]any)["id"].(string)
+		if err := we.env.pool.QueryRow(context.Background(), `SELECT EXTRACT(EPOCH FROM expires_at-created_at)/86400,storage_key FROM workflow_artifacts WHERE id=$1`, firstArtifact).Scan(&retentionDays, &objectKey); err != nil {
+			t.Fatal(err)
+		}
+		if retentionDays != 30 {
+			t.Fatalf("artifact retention = %f days", retentionDays)
+		}
+		blockedRetention := we.env.request(t, http.MethodPost, "/v1/tests/run", admin.Token, map[string]any{"workflow_yaml": yaml, "profiles": []string{deviceID}, "retention_days": 7}, nil)
+		requireStatus(t, blockedRetention, 422)
+		if _, err := we.env.pool.Exec(context.Background(), `UPDATE workflow_artifacts SET expires_at=now()-interval '1 second' WHERE id=$1`, firstArtifact); err != nil {
+			t.Fatal(err)
+		}
+		requireStatus(t, we.env.request(t, http.MethodGet, "/v1/runs/"+runID+"/artifacts/"+firstArtifact, admin.Token, nil, nil), 404)
+		pruneCtx, pruneCancel := context.WithCancel(context.Background())
+		defer pruneCancel()
+		go we.api.MaintainArtifactRetention(pruneCtx)
+		for deadline := time.Now().Add(20 * time.Second); ; {
+			var count int
+			if err := we.env.pool.QueryRow(context.Background(), `SELECT count(*) FROM workflow_artifacts WHERE id=$1`, firstArtifact).Scan(&count); err != nil {
+				t.Fatal(err)
+			}
+			if count == 0 {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("expired artifact was not pruned")
+			}
+			time.Sleep(250 * time.Millisecond)
+		}
+		pruneCancel()
+		if _, err := client.StatObject(context.Background(), bucket, objectKey, minio.StatObjectOptions{}); err == nil {
+			t.Fatal("expired S3 object still exists")
+		}
+		t.Log("30-day evidence policy and expired object cleanup verified")
 		t.Logf("Appium workflow passed: %d tenant-scoped S3 artifacts, JSON/JUnit and screenshots", objects)
 		for _, scenario := range []struct {
 			Mode, Workflow, Expected string
@@ -298,9 +335,25 @@ steps:
     text: deliberately incorrect
 `, "failed", true},
 		} {
-			queued := we.env.request(t, http.MethodPost, "/v1/tests/run", admin.Token, map[string]any{"workflow_yaml": scenario.Workflow, "profiles": []string{deviceID}, "evidence_mode": scenario.Mode}, nil)
-			requireStatus(t, queued, 202)
-			id := nestedID(t, queued.Body, "run_id")
+			var id string
+			if fleet := os.Getenv("ZELODROID_E2E_FLEET_BINARY"); fleet != "" && scenario.Mode == "logs-only" {
+				path := filepath.Join(t.TempDir(), "workflow.yaml")
+				if err := os.WriteFile(path, []byte(scenario.Workflow), 0600); err != nil {
+					t.Fatal(err)
+				}
+				command := exec.Command(fleet, "test", "run", path, "--profile", deviceID, "--evidence-mode", scenario.Mode, "--format", "json", "--url", we.env.server.URL)
+				command.Env = append(os.Environ(), "FLEET_ACCESS_TOKEN="+admin.Token, "FLEET_ACTIVATION="+admin.Certificate)
+				output, err := command.Output()
+				if err != nil {
+					t.Fatalf("CLI workflow execution failed: %v", err)
+				}
+				id = nestedID(t, output, "run_id")
+				t.Log("Fleet CLI workflow run and REST result matched")
+			} else {
+				queued := we.env.request(t, http.MethodPost, "/v1/tests/run", admin.Token, map[string]any{"workflow_yaml": scenario.Workflow, "profiles": []string{deviceID}, "evidence_mode": scenario.Mode}, nil)
+				requireStatus(t, queued, 202)
+				id = nestedID(t, queued.Body, "run_id")
+			}
 			for deadline := time.Now().Add(120 * time.Second); ; {
 				result := we.env.request(t, http.MethodGet, "/v1/tests/runs/"+id, admin.Token, nil, nil)
 				requireStatus(t, result, 200)

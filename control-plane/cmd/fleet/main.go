@@ -504,7 +504,11 @@ func (c *client) testCommands() *cobra.Command {
 
 func (c *client) logCommand() *cobra.Command {
 	var kind, exportDir string
-	command := &cobra.Command{Use: "logs <run-id>", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
+	var follow, profile bool
+	command := &cobra.Command{Use: "logs <profile-or-run-id>", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
+		if profile || follow {
+			return c.profileLogs(cmd.Context(), args[0], follow, exportDir)
+		}
 		base := "/runs/" + url.PathEscape(args[0]) + "/artifacts"
 		var list struct {
 			Artifacts []struct {
@@ -515,6 +519,10 @@ func (c *client) logCommand() *cobra.Command {
 			} `json:"artifacts"`
 		}
 		if err := c.request(cmd.Context(), "GET", base, nil, true, &list); err != nil {
+			var status responseError
+			if errors.As(err, &status) && status.Status == 404 {
+				return c.profileLogs(cmd.Context(), args[0], false, exportDir)
+			}
 			return err
 		}
 		if exportDir != "" {
@@ -544,7 +552,60 @@ func (c *client) logCommand() *cobra.Command {
 	}}
 	command.Flags().StringVar(&kind, "type", "", "appium or logcat")
 	command.Flags().StringVar(&exportDir, "export", "", "Directory for log files")
+	command.Flags().BoolVar(&follow, "follow", false, "Follow a running profile's logcat")
+	command.Flags().BoolVar(&profile, "profile", false, "Treat the ID as a profile")
 	return command
+}
+
+func (c *client) profileLogs(ctx context.Context, id string, follow bool, exportDir string) error {
+	if _, err := uuid.Parse(id); err != nil {
+		return fmt.Errorf("invalid profile ID")
+	}
+	var writer io.Writer = os.Stdout
+	if c.quiet {
+		writer = io.Discard
+	}
+	if exportDir != "" {
+		if err := os.MkdirAll(exportDir, 0700); err != nil {
+			return err
+		}
+		file, err := os.OpenFile(filepath.Join(exportDir, id+"-logcat.log"), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0600)
+		if err != nil {
+			return err
+		}
+		defer file.Close()
+		writer = file
+	}
+	last := ""
+	for {
+		var result struct {
+			Text string `json:"text"`
+		}
+		if err := c.request(ctx, "GET", "/devices/"+url.PathEscape(id)+"/logs", nil, true, &result); err != nil {
+			return err
+		}
+		fresh := result.Text
+		if last != "" {
+			if position := strings.LastIndex(fresh, last); position >= 0 {
+				fresh = fresh[position+len(last):]
+			}
+		}
+		if _, err := io.WriteString(writer, fresh); err != nil {
+			return err
+		}
+		if !follow {
+			return nil
+		}
+		last = strings.TrimRight(result.Text, "\r\n")
+		if offset := strings.LastIndex(last, "\n"); offset >= 0 {
+			last = last[offset+1:]
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(2 * time.Second):
+		}
+	}
 }
 
 func (c *client) download(ctx context.Context, path string) ([]byte, error) {

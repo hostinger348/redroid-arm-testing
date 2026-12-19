@@ -360,6 +360,9 @@
     "/v1/devices/{id}/apps/install": {
       "post": { "summary": "Queue catalog or custom APK installation", "operationId": "installDeviceApp", "security": [{ "bearerAuth": [] }], "parameters": [{ "$ref": "#/components/parameters/IdPath" }, { "$ref": "#/components/parameters/ActivationHeader" }], "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["app_id"], "properties": { "app_id": { "type": "string" } } } } } }, "responses": { "202": { "description": "Install queued" }, "404": { "$ref": "#/components/responses/Error" } } }
     },
+    "/v1/devices/{id}/logs": {
+      "get": { "summary": "Get a bounded redacted Android logcat window", "operationId": "deviceLogs", "security": [{ "bearerAuth": [] }], "parameters": [{ "$ref": "#/components/parameters/IdPath" }], "responses": { "200": { "description": "Redacted log text" }, "502": { "$ref": "#/components/responses/Error" } } }
+    },
     "/v1/devices/{id}/screen/frame": {
       "get": { "summary": "Capture device screen", "operationId": "screenFrame", "security": [{ "bearerAuth": [] }], "parameters": [{ "$ref": "#/components/parameters/IdPath" }, { "$ref": "#/components/parameters/ActivationHeader" }], "responses": { "200": { "description": "PNG frame encoded in base64" }, "502": { "$ref": "#/components/responses/Error" }, "504": { "$ref": "#/components/responses/Error" } } }
     },

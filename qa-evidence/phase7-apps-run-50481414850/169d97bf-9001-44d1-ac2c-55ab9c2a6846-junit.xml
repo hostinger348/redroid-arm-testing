@@ -1,0 +1,6 @@
+<testsuite name="82e62895-ac74-4e00-a2c3-442cae9f459f" tests="4" failures="0">
+  <testcase name="15aba692-23a2-4569-800d-320362508b79 / 1 wait" time="0.500"></testcase>
+  <testcase name="15aba692-23a2-4569-800d-320362508b79 / 2 assert" time="0.030"></testcase>
+  <testcase name="15aba692-23a2-4569-800d-320362508b79 / 3 type" time="0.028"></testcase>
+  <testcase name="15aba692-23a2-4569-800d-320362508b79 / 4 assert" time="0.304"></testcase>
+</testsuite>

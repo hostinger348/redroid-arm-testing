@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -50,16 +51,35 @@ func storeWorkflowArtifact(ctx context.Context, conn db.Connection, runID uuid.U
 	digest := sha256.Sum256(data)
 	sha := hex.EncodeToString(digest[:])
 	size := len(data)
+	artifactIdentity := runID.String() + ":" + name
+	if sessionID != nil {
+		artifactIdentity += ":" + sessionID.String()
+	}
+	if _, err := conn.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`, artifactIdentity); err != nil {
+		return err
+	}
+	var existing string
+	err := conn.QueryRow(ctx, `SELECT sha256 FROM workflow_artifacts WHERE run_id=$1 AND session_id IS NOT DISTINCT FROM $2 AND name=$3`, runID, sessionID, name).Scan(&existing)
+	if err == nil {
+		if existing != sha {
+			return fmt.Errorf("artifact name already contains different evidence")
+		}
+		return nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return err
+	}
 	var key *string
+	var tenantID uuid.UUID
+	var retention int
+	if err := conn.QueryRow(ctx, `SELECT r.tenant_id,LEAST(30,t.artifact_retention_days,COALESCE(s.retention_days,(SELECT min(child.retention_days) FROM workflow_sessions child WHERE child.run_id=r.id AND $2 IS NULL),30)) FROM workflow_runs r JOIN tenants t ON t.id=r.tenant_id LEFT JOIN workflow_sessions s ON s.id=$2 AND s.run_id=r.id WHERE r.id=$1`, runID, sessionID).Scan(&tenantID, &retention); err != nil {
+		return err
+	}
 	store, err := configuredArtifactStore()
 	if err != nil {
 		return err
 	}
 	if store != nil {
-		var tenantID uuid.UUID
-		if err := conn.QueryRow(ctx, `SELECT tenant_id FROM workflow_runs WHERE id=$1`, runID).Scan(&tenantID); err != nil {
-			return err
-		}
 		prefix := tenantID.String() + "/" + runID.String() + "/"
 		if sessionID != nil {
 			prefix += sessionID.String() + "/"
@@ -71,7 +91,7 @@ func storeWorkflowArtifact(ctx context.Context, conn db.Connection, runID uuid.U
 		key = &object
 		data = nil
 	}
-	_, err = conn.Exec(ctx, `INSERT INTO workflow_artifacts(run_id,session_id,name,content_type,content,storage_key,size_bytes,sha256) VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT(run_id,session_id,name) DO UPDATE SET content_type=excluded.content_type,content=excluded.content,storage_key=excluded.storage_key,size_bytes=excluded.size_bytes,sha256=excluded.sha256`, runID, sessionID, name, contentType, data, key, size, sha)
+	_, err = conn.Exec(ctx, `INSERT INTO workflow_artifacts(run_id,session_id,name,content_type,content,storage_key,size_bytes,sha256,expires_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,now()+$9::int*interval '1 day')`, runID, sessionID, name, contentType, data, key, size, sha, retention)
 	return err
 }
 
@@ -294,7 +314,17 @@ func (a *API) workerWorkflowArtifact(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, r, http.StatusBadRequest, "invalid_request", "Invalid artifact body.")
 		return
 	}
-	if err := storeWorkflowArtifact(r.Context(), a.pool, runID, &sessionID, name, contentType, data); err != nil {
+	tx, err := a.pool.Begin(r.Context())
+	if err != nil {
+		a.mapError(w, r, err)
+		return
+	}
+	defer tx.Rollback(r.Context())
+	if err := storeWorkflowArtifact(r.Context(), tx, runID, &sessionID, name, contentType, data); err != nil {
+		a.mapError(w, r, err)
+		return
+	}
+	if err := tx.Commit(r.Context()); err != nil {
 		a.mapError(w, r, err)
 		return
 	}
@@ -308,7 +338,16 @@ func (a *API) listRunArtifacts(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, r, http.StatusBadRequest, "invalid_request", err.Error())
 		return
 	}
-	rows, err := a.pool.Query(r.Context(), `SELECT a.id,a.session_id,a.name,a.content_type,a.sha256,a.size_bytes FROM workflow_artifacts a JOIN workflow_runs r ON r.id=a.run_id WHERE a.run_id=$1 AND r.tenant_id=$2 ORDER BY a.name,a.id`, id, principal.TenantID)
+	var exists bool
+	if err := a.pool.QueryRow(r.Context(), `SELECT EXISTS(SELECT 1 FROM workflow_runs WHERE id=$1 AND tenant_id=$2)`, id, principal.TenantID).Scan(&exists); err != nil {
+		a.mapError(w, r, err)
+		return
+	}
+	if !exists {
+		httpx.Fail(w, r, http.StatusNotFound, "not_found", "Workflow run not found.")
+		return
+	}
+	rows, err := a.pool.Query(r.Context(), `SELECT a.id,a.session_id,a.name,a.content_type,a.sha256,a.size_bytes,a.expires_at FROM workflow_artifacts a JOIN workflow_runs r ON r.id=a.run_id WHERE a.run_id=$1 AND r.tenant_id=$2 AND a.expires_at>now() ORDER BY a.name,a.id`, id, principal.TenantID)
 	if err != nil {
 		a.mapError(w, r, err)
 		return
@@ -320,11 +359,12 @@ func (a *API) listRunArtifacts(w http.ResponseWriter, r *http.Request) {
 		var sid *uuid.UUID
 		var name, kind, digest string
 		var size int
-		if err := rows.Scan(&aid, &sid, &name, &kind, &digest, &size); err != nil {
+		var expires time.Time
+		if err := rows.Scan(&aid, &sid, &name, &kind, &digest, &size, &expires); err != nil {
 			a.mapError(w, r, err)
 			return
 		}
-		items = append(items, map[string]any{"id": aid, "session_id": sid, "name": name, "content_type": kind, "sha256": digest, "size_bytes": size})
+		items = append(items, map[string]any{"id": aid, "session_id": sid, "name": name, "content_type": kind, "sha256": digest, "size_bytes": size, "expires_at": expires})
 	}
 	if err := rows.Err(); err != nil {
 		a.mapError(w, r, err)
@@ -348,7 +388,7 @@ func (a *API) downloadRunArtifact(w http.ResponseWriter, r *http.Request) {
 	var name, kind, digest string
 	var data []byte
 	var key *string
-	err = a.pool.QueryRow(r.Context(), `SELECT a.name,a.content_type,a.content,a.storage_key,a.sha256 FROM workflow_artifacts a JOIN workflow_runs r ON r.id=a.run_id WHERE a.run_id=$1 AND r.tenant_id=$2 AND a.id=$3`, runID, principal.TenantID, artifactID).Scan(&name, &kind, &data, &key, &digest)
+	err = a.pool.QueryRow(r.Context(), `SELECT a.name,a.content_type,a.content,a.storage_key,a.sha256 FROM workflow_artifacts a JOIN workflow_runs r ON r.id=a.run_id WHERE a.run_id=$1 AND r.tenant_id=$2 AND a.id=$3 AND a.expires_at>now()`, runID, principal.TenantID, artifactID).Scan(&name, &kind, &data, &key, &digest)
 	if errors.Is(err, pgx.ErrNoRows) {
 		httpx.Fail(w, r, http.StatusNotFound, "not_found", "Artifact not found.")
 		return

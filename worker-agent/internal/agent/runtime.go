@@ -65,6 +65,25 @@ func RegisterRuntime(a *Agent, cfg RuntimeConfig) {
 	}
 	registerAppExecutors(a, cfg, adb)
 	registerWorkflowExecutor(a, cfg, adb)
+	a.RegisterExecutor("device.logs", func(ctx context.Context, command Command) (map[string]any, error) {
+		var payload struct {
+			DeviceID string `json:"device_id"`
+		}
+		if err := json.Unmarshal(command.Payload, &payload); err != nil {
+			return nil, err
+		}
+		if err := checkRuntimeTarget(ctx, cfg, payload.DeviceID); err != nil {
+			return nil, err
+		}
+		out, err := adb(ctx, "logcat", "-d", "-t", "100", "-v", "threadtime")
+		if err != nil {
+			return nil, err
+		}
+		if len(out) > 128<<10 {
+			out = out[len(out)-(128<<10):]
+		}
+		return map[string]any{"text": string(sensitiveLogValue.ReplaceAll(out, []byte("$1=[REDACTED]")))}, nil
+	})
 
 	a.RegisterExecutor("device.start", func(ctx context.Context, command Command) (map[string]any, error) {
 		var payload struct {

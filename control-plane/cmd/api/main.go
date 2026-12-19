@@ -79,6 +79,7 @@ func run() error {
 			slog.String("hint", "set ZELODROID_WORKER_CA_CERT_FILE and ZELODROID_WORKER_CA_KEY_FILE to persist it"))
 	}
 	api.SetWorkerCA(workerCA)
+	go api.MaintainArtifactRetention(rootCtx)
 
 	server := &http.Server{
 		Addr:    cfg.HTTPAddr,
