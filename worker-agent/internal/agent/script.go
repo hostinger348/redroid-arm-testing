@@ -96,7 +96,9 @@ func registerScriptExecutor(a *Agent, cfg RuntimeConfig, adb func(context.Contex
 				_, _ = adb(recordCtx, "shell", "screenrecord", "--time-limit", "180", remoteVideo)
 			}()
 		}
-		cmd := exec.CommandContext(ctx, interpreter, file)
+		processCtx, stopProcess := context.WithCancel(ctx)
+		defer stopProcess()
+		cmd := exec.CommandContext(processCtx, interpreter, file)
 		cmd.Env = append(os.Environ(), "ZELODROID_DEVICE_ID="+payload.DeviceID, "ZELODROID_ADB_SERIAL="+cfg.ADBSerial)
 		var stderr bytes.Buffer
 		cmd.Stderr = &stderr
@@ -107,6 +109,24 @@ func registerScriptExecutor(a *Agent, cfg RuntimeConfig, adb func(context.Contex
 		if err := cmd.Start(); err != nil {
 			return nil, err
 		}
+		cancelledByOwner := make(chan bool, 1)
+		go func() {
+			ticker := time.NewTicker(time.Second)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-processCtx.Done():
+					cancelledByOwner <- false
+					return
+				case <-ticker.C:
+					if cancelled, err := a.workflowCancelled(processCtx, command.ID); err == nil && cancelled {
+						stopProcess()
+						cancelledByOwner <- true
+						return
+					}
+				}
+			}
+		}()
 		fmt.Fprintf(os.Stderr, "[script] interpreter started pid=%d\n", cmd.Process.Pid)
 		results := make([]stepResult, 0)
 		var stdoutLog strings.Builder
@@ -143,6 +163,12 @@ func registerScriptExecutor(a *Agent, cfg RuntimeConfig, adb func(context.Contex
 			}
 			results = append(results, result)
 		}
+		if scanErr := scanner.Err(); scanErr != nil {
+			state = "failed"
+			results = append(results, stepResult{Index: len(results) + 1, Action: "stdout", Status: "failed", Error: fmt.Sprintf("script output read failed: %v", scanErr)})
+			stopProcess()
+			_ = stdout.Close()
+		}
 		fmt.Fprintf(os.Stderr, "[script] stdout drained steps=%d state=%s\n", len(results), state)
 		if waitErr := cmd.Wait(); waitErr != nil {
 			state = "failed"
@@ -152,7 +178,12 @@ func registerScriptExecutor(a *Agent, cfg RuntimeConfig, adb func(context.Contex
 			}
 			results = append(results, stepResult{Index: len(results) + 1, Action: "exit", Status: "failed", Error: fmt.Sprintf("script exited with code %d", code)})
 		}
+		stopProcess()
+		ownerCancelled := <-cancelledByOwner
 		if cancelled, err := a.workflowCancelled(ctx, command.ID); err == nil && cancelled {
+			ownerCancelled = true
+		}
+		if ownerCancelled {
 			state = "cancelled"
 		}
 		if video {
@@ -186,6 +217,9 @@ func registerScriptExecutor(a *Agent, cfg RuntimeConfig, adb func(context.Contex
 			if err := uploadLog("logcat.log", log); err != nil {
 				state = "failed"
 			}
+		}
+		if ownerCancelled {
+			state = "cancelled"
 		}
 		fmt.Fprintf(os.Stderr, "[script] done state=%s steps=%d\n", state, len(results))
 		return map[string]any{"state": state, "steps": results}, nil

@@ -7,12 +7,14 @@ import (
 	"net/http/httptest"
 	"os/exec"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 )
 
 // scriptHarness stubs the host commands and the control-plane side channel so
 // the script executor can run a real interpreter without a device.
-func scriptHarness(t *testing.T) (*Agent, *[]string, *[]string) {
+func scriptHarness(t *testing.T, cancellation ...func() bool) (*Agent, *[]string, *[]string) {
 	t.Helper()
 	previous := runCommand
 	t.Cleanup(func() { runCommand = previous })
@@ -35,7 +37,8 @@ func scriptHarness(t *testing.T) (*Agent, *[]string, *[]string) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/workflow") {
 			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"cancelled":false}`))
+			cancelled := len(cancellation) > 0 && cancellation[0]()
+			_ = json.NewEncoder(w).Encode(map[string]bool{"cancelled": cancelled})
 			return
 		}
 		if strings.HasSuffix(r.URL.Path, "/artifacts") {
@@ -56,6 +59,39 @@ func scriptHarness(t *testing.T) (*Agent, *[]string, *[]string) {
 		}
 	})
 	return a, &calls, &uploaded
+}
+
+func TestScriptExecutorCancelsRunningScript(t *testing.T) {
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("node interpreter required")
+	}
+	var polls atomic.Int32
+	a, _, _ := scriptHarness(t, func() bool { return polls.Add(1) > 1 })
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	payload, _ := json.Marshal(map[string]any{"device_id": "d1439398-d3f3-426f-a4e9-43c65994d43c", "evidence_mode": "logs-only", "script": map[string]string{"name": "cancel.js", "language": "javascript", "source": `setInterval(() => {}, 1000);`}})
+	result, err := a.executors.Execute(ctx, Command{Type: "script.run", Payload: payload})
+	if err != nil || result["state"] != "cancelled" || ctx.Err() != nil {
+		t.Fatalf("running script cancellation: %v, %v, context: %v", result, err, ctx.Err())
+	}
+}
+
+func TestScriptExecutorFailsOnOversizedOutputLine(t *testing.T) {
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("node interpreter required")
+	}
+	a, _, _ := scriptHarness(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	payload, _ := json.Marshal(map[string]any{"device_id": "d1439398-d3f3-426f-a4e9-43c65994d43c", "evidence_mode": "logs-only", "script": map[string]string{"name": "oversized.js", "language": "javascript", "source": `console.log('x'.repeat(2 * 1024 * 1024));`}})
+	result, err := a.executors.Execute(ctx, Command{Type: "script.run", Payload: payload})
+	if err != nil || result["state"] != "failed" || ctx.Err() != nil {
+		t.Fatalf("oversized output: %v, %v, context: %v", result, err, ctx.Err())
+	}
+	steps := result["steps"].([]stepResult)
+	if len(steps) == 0 || steps[0].Action != "stdout" {
+		t.Fatalf("missing output failure: %+v", steps)
+	}
 }
 
 func TestScriptExecutorPassed(t *testing.T) {
