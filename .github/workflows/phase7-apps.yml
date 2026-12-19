@@ -129,9 +129,10 @@ jobs:
           npm install -g appium@2.19.0
           appium driver install uiautomator2@4.2.1
           nohup appium --address 127.0.0.1 --port 4723 --log-level warn > "$RUNNER_TEMP/appium.log" 2>&1 &
-          docker run -d --name phase7-minio -p 127.0.0.1:9000:9000 -e MINIO_ROOT_USER="$ZELODROID_ARTIFACT_S3_ACCESS_KEY" -e MINIO_ROOT_PASSWORD="$ZELODROID_ARTIFACT_S3_SECRET_KEY" quay.io/minio/minio:RELEASE.2025-04-22T22-12-26Z server /data
+          printf '{"identities":[{"name":"lab","credentials":[{"accessKey":"%s","secretKey":"%s"}],"actions":["Admin","Read","Write","List","Tagging"]}]}' "$ZELODROID_ARTIFACT_S3_ACCESS_KEY" "$ZELODROID_ARTIFACT_S3_SECRET_KEY" > "$RUNNER_TEMP/s3.json"
+          docker run -d --name phase7-s3 -p 127.0.0.1:9000:9000 -v "$RUNNER_TEMP/s3.json:/etc/seaweedfs/s3.json:ro" chrislusf/seaweedfs@sha256:e4e570cd727558979068815dab8ab2a21c125d7f84aa5c90500f279735ee0674 server -s3 -filer -s3.port=9000 -ip.bind=0.0.0.0 -dir=/data -s3.config=/etc/seaweedfs/s3.json
           for attempt in $(seq 1 30); do
-            if curl -fsS http://127.0.0.1:4723/status >/dev/null && curl -fsS http://127.0.0.1:9000/minio/health/ready >/dev/null; then exit 0; fi
+            if curl -fsS http://127.0.0.1:4723/status >/dev/null && curl -sS http://127.0.0.1:9000/ >/dev/null; then exit 0; fi
             sleep 2
           done
           exit 1
@@ -162,7 +163,8 @@ jobs:
             docker logs --tail 100 "$container" || true
             docker rm -f "$container" || true
           done
-          docker rm -f phase7-minio >/dev/null 2>&1 || true
+          docker logs --tail 100 phase7-s3 || true
+          docker rm -f phase7-s3 >/dev/null 2>&1 || true
           if [ -f "$RUNNER_TEMP/appium.log" ]; then tail -100 "$RUNNER_TEMP/appium.log"; fi
       - uses: actions/upload-artifact@v4
         if: always()
