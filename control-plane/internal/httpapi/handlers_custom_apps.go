@@ -22,15 +22,16 @@ import (
 const appColumns = `id, package_name, display_name, version, min_android, signature_sha256, file_sha256, file_size_bytes, uploaded_at`
 
 type customApp struct {
-	ID              uuid.UUID `json:"id"`
-	PackageName     string    `json:"package_name"`
-	DisplayName     string    `json:"display_name"`
-	Version         string    `json:"version"`
-	MinAndroid      int       `json:"min_android_sdk"`
-	SignatureSHA256 string    `json:"signature_sha256"`
-	FileSHA256      string    `json:"file_sha256"`
-	FileSize        int64     `json:"file_size_bytes"`
-	UploadedAt      time.Time `json:"uploaded_at"`
+	ID                uuid.UUID `json:"id"`
+	PackageName       string    `json:"package_name"`
+	DisplayName       string    `json:"display_name"`
+	Version           string    `json:"version"`
+	MinAndroid        int       `json:"min_android_sdk"`
+	SignatureSHA256   string    `json:"signature_sha256"`
+	FileSHA256        string    `json:"file_sha256"`
+	FileSize          int64     `json:"file_size_bytes"`
+	UploadedAt        time.Time `json:"uploaded_at"`
+	SignatureMismatch bool      `json:"signature_mismatch"`
 }
 
 func scanCustomApp(row pgx.Row) (customApp, error) {
@@ -61,6 +62,21 @@ func (a *API) listCustomApps(w http.ResponseWriter, r *http.Request) {
 		a.mapError(w, r, err)
 		return
 	}
+	// A package/version can have more than one verified signer. Surface this
+	// explicitly in the library so operators can select the intended build.
+	type packageVersion struct{ Package, Version string }
+	signatures := make(map[packageVersion]string)
+	mismatches := make(map[packageVersion]bool)
+	for _, app := range apps {
+		key := packageVersion{app.PackageName, app.Version}
+		if first, ok := signatures[key]; ok && first != app.SignatureSHA256 {
+			mismatches[key] = true
+		}
+		signatures[key] = app.SignatureSHA256
+	}
+	for i := range apps {
+		apps[i].SignatureMismatch = mismatches[packageVersion{apps[i].PackageName, apps[i].Version}]
+	}
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"apps": apps})
 }
 
@@ -87,7 +103,17 @@ func (a *API) uploadCustomApp(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	digest := sha256.Sum256(data)
-	app, err := scanCustomApp(a.pool.QueryRow(r.Context(), `INSERT INTO custom_apps (tenant_id,uploaded_by,uploader_kind,package_name,display_name,version,min_android,signature_sha256,file_sha256,file_size_bytes,apk)
+	tx, err := a.pool.Begin(r.Context())
+	if err != nil {
+		a.mapError(w, r, err)
+		return
+	}
+	defer tx.Rollback(r.Context())
+	if _, err := tx.Exec(r.Context(), `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`, principal.TenantID.String()+":"+metadata.PackageName+":"+metadata.Version); err != nil {
+		a.mapError(w, r, err)
+		return
+	}
+	app, err := scanCustomApp(tx.QueryRow(r.Context(), `INSERT INTO custom_apps (tenant_id,uploaded_by,uploader_kind,package_name,display_name,version,min_android,signature_sha256,file_sha256,file_size_bytes,apk)
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING `+appColumns,
 		principal.TenantID, principal.SubjectID, string(principal.Kind), metadata.PackageName, metadata.DisplayName, metadata.Version, metadata.MinAndroid, metadata.SignatureSHA256, hex.EncodeToString(digest[:]), len(data), data))
 	var pgErr *pgconn.PgError
@@ -96,6 +122,14 @@ func (a *API) uploadCustomApp(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
+		a.mapError(w, r, err)
+		return
+	}
+	if err := tx.QueryRow(r.Context(), `SELECT EXISTS(SELECT 1 FROM custom_apps WHERE tenant_id=$1 AND package_name=$2 AND version=$3 AND signature_sha256<>$4)`, principal.TenantID, app.PackageName, app.Version, app.SignatureSHA256).Scan(&app.SignatureMismatch); err != nil {
+		a.mapError(w, r, err)
+		return
+	}
+	if err := tx.Commit(r.Context()); err != nil {
 		a.mapError(w, r, err)
 		return
 	}

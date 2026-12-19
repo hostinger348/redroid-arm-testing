@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"crypto/sha256"
+	_ "embed"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -27,18 +28,8 @@ type catalogEntry struct {
 	file            string
 }
 
-// These are the 57 catalog titles from the Apps and Automation Addendum. A
-// deployment owner supplies independently approved and pinned APK metadata.
-var catalogGroups = []struct {
-	Category string
-	Names    []string
-}{
-	{"social_messaging", []string{"Facebook", "Facebook Messenger", "Instagram", "WhatsApp", "Telegram", "Snapchat", "Twitter / X", "Threads", "Signal", "Discord", "Reddit", "LinkedIn", "Pinterest", "WeChat", "Line", "Viber", "Skype", "Tinder", "Bumble"}},
-	{"content_entertainment", []string{"YouTube", "YouTube Studio", "TikTok", "Netflix", "Spotify", "SoundCloud", "Twitch", "Vimeo", "Deezer", "Amazon Prime Video", "Disney+", "Hulu"}},
-	{"business_commerce", []string{"Shopify", "Amazon Seller", "eBay", "Etsy Seller", "AliExpress Seller", "Wish", "Walmart Seller", "Facebook Business Suite", "LinkedIn Sales Navigator"}},
-	{"productivity_utilities", []string{"Gmail", "Google Calendar", "Google Drive", "Google Maps", "Google Photos", "Google Play Services", "Google Play Store", "Microsoft Outlook", "Notion", "Slack", "Trello", "Asana", "Zoom", "Google Authenticator"}},
-	{"payment_wallet", []string{"Google Wallet", "PayPal", "Stripe Dashboard"}},
-}
+//go:embed catalog_manifest.json
+var catalogManifest []byte
 
 type approvedAPK struct {
 	PackageName     string `json:"package_name"`
@@ -46,10 +37,6 @@ type approvedAPK struct {
 	SignatureSHA256 string `json:"signature_sha256"`
 	FileSHA256      string `json:"file_sha256"`
 	File            string `json:"file"`
-}
-
-func catalogID(name string) string {
-	return strings.Trim(strings.NewReplacer(" / ", "-", " ", "-", "+", "-plus").Replace(strings.ToLower(name)), "-")
 }
 
 func readCatalog() ([]catalogEntry, error) {
@@ -64,26 +51,33 @@ func readCatalog() ([]catalogEntry, error) {
 			return nil, err
 		}
 	}
-	entries := make([]catalogEntry, 0, 57)
-	for _, group := range catalogGroups {
-		for _, name := range group.Names {
-			entry := catalogEntry{ID: catalogID(name), Name: name, Category: group.Category}
-			if asset, ok := approved[entry.ID]; ok {
-				entry.PackageName = asset.PackageName
-				entry.Version = asset.Version
-				entry.SignatureSHA256 = strings.ToLower(asset.SignatureSHA256)
-				entry.FileSHA256 = strings.ToLower(asset.FileSHA256)
-				if !appPackagePattern.MatchString(asset.PackageName) || asset.Version == "" || !validCatalogHash(entry.FileSHA256) || !validCatalogHash(entry.SignatureSHA256) || asset.File == "" {
-					return nil, fmt.Errorf("invalid pinned catalog asset %s", entry.ID)
-				}
-				entry.file = asset.File
-				if !filepath.IsAbs(entry.file) {
-					entry.file = filepath.Join(filepath.Dir(manifest), asset.File)
-				}
-				info, err := os.Stat(entry.file)
-				entry.Available = err == nil && info.Mode().IsRegular() && info.Size() > 0 && info.Size() <= maxAPKBytes
+	var defaults struct {
+		Version int            `json:"version"`
+		Apps    []catalogEntry `json:"apps"`
+	}
+	if err := json.Unmarshal(catalogManifest, &defaults); err != nil {
+		return nil, err
+	}
+	if defaults.Version != 1 || len(defaults.Apps) != 57 {
+		return nil, fmt.Errorf("invalid embedded catalog manifest")
+	}
+	entries := defaults.Apps
+	for i := range entries {
+		entry := &entries[i]
+		if asset, ok := approved[entry.ID]; ok {
+			entry.PackageName = asset.PackageName
+			entry.Version = asset.Version
+			entry.SignatureSHA256 = strings.ToLower(asset.SignatureSHA256)
+			entry.FileSHA256 = strings.ToLower(asset.FileSHA256)
+			if !appPackagePattern.MatchString(asset.PackageName) || asset.Version == "" || !validCatalogHash(entry.FileSHA256) || !validCatalogHash(entry.SignatureSHA256) || asset.File == "" {
+				return nil, fmt.Errorf("invalid pinned catalog asset %s", entry.ID)
 			}
-			entries = append(entries, entry)
+			entry.file = asset.File
+			if !filepath.IsAbs(entry.file) {
+				entry.file = filepath.Join(filepath.Dir(manifest), asset.File)
+			}
+			info, err := os.Stat(entry.file)
+			entry.Available = err == nil && info.Mode().IsRegular() && info.Size() > 0 && info.Size() <= maxAPKBytes
 		}
 	}
 	return entries, nil

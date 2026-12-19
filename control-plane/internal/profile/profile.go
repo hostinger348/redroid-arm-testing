@@ -408,6 +408,9 @@ func (s *Service) Destroy(ctx context.Context, tenantID, profileID uuid.UUID) (P
 	if err != nil {
 		return Profile{}, fmt.Errorf("mark profile destroyed: %w", err)
 	}
+	if _, err := tx.Exec(ctx, `DELETE FROM profile_account_bindings WHERE profile_id=$1 AND tenant_id=$2`, profileID, tenantID); err != nil {
+		return Profile{}, fmt.Errorf("release account binding: %w", err)
+	}
 	if _, err := events.Publish(ctx, tx, tenantID, "device.destroyed", map[string]any{
 		"device_id": item.ID,
 		"name":      item.Name,

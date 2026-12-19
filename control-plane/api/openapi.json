@@ -297,6 +297,14 @@
           "409": { "$ref": "#/components/responses/Error" }
         } }
     },
+    "/v1/accounts": {
+      "get": { "summary": "List tenant account bindings", "operationId": "listAccounts", "security": [{ "bearerAuth": [] }], "responses": { "200": { "description": "Account bindings" } } }
+    },
+    "/v1/devices/{id}/account": {
+      "get": { "summary": "Get profile account binding", "operationId": "getAccountBinding", "security": [{ "bearerAuth": [] }], "parameters": [{ "$ref": "#/components/parameters/IdPath" }], "responses": { "200": { "description": "Account binding" } } },
+      "post": { "summary": "Bind an account to a profile", "operationId": "bindAccount", "security": [{ "bearerAuth": [] }], "parameters": [{ "$ref": "#/components/parameters/IdPath" }], "responses": { "201": { "description": "Binding created" }, "409": { "$ref": "#/components/responses/Error" } } },
+      "delete": { "summary": "Remove profile account binding", "operationId": "unbindAccount", "security": [{ "bearerAuth": [] }], "parameters": [{ "$ref": "#/components/parameters/IdPath" }], "responses": { "200": { "description": "Binding removed" } } }
+    },
     "/v1/apps": {
       "get": { "summary": "List curated catalog entries and approved APK availability", "operationId": "listCatalogApps", "security": [{ "bearerAuth": [] }], "responses": { "200": { "description": "Catalog apps" }, "503": { "$ref": "#/components/responses/Error" } } }
     },

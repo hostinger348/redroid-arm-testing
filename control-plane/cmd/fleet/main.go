@@ -75,7 +75,7 @@ func rootCommand() *cobra.Command {
 		}
 		return nil
 	}
-	root.AddCommand(c.authCommands(), c.deviceCommands(), c.appCommands(), c.serviceCommands())
+	root.AddCommand(c.authCommands(), c.deviceCommands(), c.appCommands(), c.serviceCommands(), c.accountCommands())
 	return root
 }
 
@@ -392,5 +392,22 @@ func (c *client) serviceCommands() *cobra.Command {
 	_ = create.MarkFlagRequired("name")
 	_ = create.MarkFlagRequired("scope")
 	group.AddCommand(create)
+	return group
+}
+
+func (c *client) accountCommands() *cobra.Command {
+	group := &cobra.Command{Use: "account"}
+	path := func(args []string) string { return devicePath(args) + "/account" }
+	group.AddCommand(c.endpoint("list", "GET", fixed("/accounts"), cobra.NoArgs), c.endpoint("status <profile-id>", "GET", path, cobra.ExactArgs(1)), c.endpoint("unbind <profile-id>", "DELETE", path, cobra.ExactArgs(1)))
+	var account, label string
+	var confirm bool
+	bind := &cobra.Command{Use: "bind <profile-id>", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
+		return c.call(cmd, "POST", path(args), map[string]any{"account_id": account, "account_label": label, "confirm_shared": confirm})
+	}}
+	bind.Flags().StringVar(&account, "account", "", "Customer-owned account ID")
+	_ = bind.MarkFlagRequired("account")
+	bind.Flags().StringVar(&label, "label", "", "Account label")
+	bind.Flags().BoolVar(&confirm, "confirm-shared", false, "Confirm an existing account binding may be shared")
+	group.AddCommand(bind)
 	return group
 }

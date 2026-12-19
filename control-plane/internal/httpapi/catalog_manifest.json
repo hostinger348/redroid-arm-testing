@@ -1,0 +1,347 @@
+{
+  "version": 1,
+  "apps": [
+    {
+      "app_id": "facebook",
+      "display_name": "Facebook",
+      "category": "social_messaging",
+      "available": false
+    },
+    {
+      "app_id": "facebook-messenger",
+      "display_name": "Facebook Messenger",
+      "category": "social_messaging",
+      "available": false
+    },
+    {
+      "app_id": "instagram",
+      "display_name": "Instagram",
+      "category": "social_messaging",
+      "available": false
+    },
+    {
+      "app_id": "whatsapp",
+      "display_name": "WhatsApp",
+      "category": "social_messaging",
+      "available": false
+    },
+    {
+      "app_id": "telegram",
+      "display_name": "Telegram",
+      "category": "social_messaging",
+      "available": false
+    },
+    {
+      "app_id": "snapchat",
+      "display_name": "Snapchat",
+      "category": "social_messaging",
+      "available": false
+    },
+    {
+      "app_id": "twitter-x",
+      "display_name": "Twitter / X",
+      "category": "social_messaging",
+      "available": false
+    },
+    {
+      "app_id": "threads",
+      "display_name": "Threads",
+      "category": "social_messaging",
+      "available": false
+    },
+    {
+      "app_id": "signal",
+      "display_name": "Signal",
+      "category": "social_messaging",
+      "available": false
+    },
+    {
+      "app_id": "discord",
+      "display_name": "Discord",
+      "category": "social_messaging",
+      "available": false
+    },
+    {
+      "app_id": "reddit",
+      "display_name": "Reddit",
+      "category": "social_messaging",
+      "available": false
+    },
+    {
+      "app_id": "linkedin",
+      "display_name": "LinkedIn",
+      "category": "social_messaging",
+      "available": false
+    },
+    {
+      "app_id": "pinterest",
+      "display_name": "Pinterest",
+      "category": "social_messaging",
+      "available": false
+    },
+    {
+      "app_id": "wechat",
+      "display_name": "WeChat",
+      "category": "social_messaging",
+      "available": false
+    },
+    {
+      "app_id": "line",
+      "display_name": "Line",
+      "category": "social_messaging",
+      "available": false
+    },
+    {
+      "app_id": "viber",
+      "display_name": "Viber",
+      "category": "social_messaging",
+      "available": false
+    },
+    {
+      "app_id": "skype",
+      "display_name": "Skype",
+      "category": "social_messaging",
+      "available": false
+    },
+    {
+      "app_id": "tinder",
+      "display_name": "Tinder",
+      "category": "social_messaging",
+      "available": false
+    },
+    {
+      "app_id": "bumble",
+      "display_name": "Bumble",
+      "category": "social_messaging",
+      "available": false
+    },
+    {
+      "app_id": "youtube",
+      "display_name": "YouTube",
+      "category": "content_entertainment",
+      "available": false
+    },
+    {
+      "app_id": "youtube-studio",
+      "display_name": "YouTube Studio",
+      "category": "content_entertainment",
+      "available": false
+    },
+    {
+      "app_id": "tiktok",
+      "display_name": "TikTok",
+      "category": "content_entertainment",
+      "available": false
+    },
+    {
+      "app_id": "netflix",
+      "display_name": "Netflix",
+      "category": "content_entertainment",
+      "available": false
+    },
+    {
+      "app_id": "spotify",
+      "display_name": "Spotify",
+      "category": "content_entertainment",
+      "available": false
+    },
+    {
+      "app_id": "soundcloud",
+      "display_name": "SoundCloud",
+      "category": "content_entertainment",
+      "available": false
+    },
+    {
+      "app_id": "twitch",
+      "display_name": "Twitch",
+      "category": "content_entertainment",
+      "available": false
+    },
+    {
+      "app_id": "vimeo",
+      "display_name": "Vimeo",
+      "category": "content_entertainment",
+      "available": false
+    },
+    {
+      "app_id": "deezer",
+      "display_name": "Deezer",
+      "category": "content_entertainment",
+      "available": false
+    },
+    {
+      "app_id": "amazon-prime-video",
+      "display_name": "Amazon Prime Video",
+      "category": "content_entertainment",
+      "available": false
+    },
+    {
+      "app_id": "disney-plus",
+      "display_name": "Disney+",
+      "category": "content_entertainment",
+      "available": false
+    },
+    {
+      "app_id": "hulu",
+      "display_name": "Hulu",
+      "category": "content_entertainment",
+      "available": false
+    },
+    {
+      "app_id": "shopify",
+      "display_name": "Shopify",
+      "category": "business_commerce",
+      "available": false
+    },
+    {
+      "app_id": "amazon-seller",
+      "display_name": "Amazon Seller",
+      "category": "business_commerce",
+      "available": false
+    },
+    {
+      "app_id": "ebay",
+      "display_name": "eBay",
+      "category": "business_commerce",
+      "available": false
+    },
+    {
+      "app_id": "etsy-seller",
+      "display_name": "Etsy Seller",
+      "category": "business_commerce",
+      "available": false
+    },
+    {
+      "app_id": "aliexpress-seller",
+      "display_name": "AliExpress Seller",
+      "category": "business_commerce",
+      "available": false
+    },
+    {
+      "app_id": "wish",
+      "display_name": "Wish",
+      "category": "business_commerce",
+      "available": false
+    },
+    {
+      "app_id": "walmart-seller",
+      "display_name": "Walmart Seller",
+      "category": "business_commerce",
+      "available": false
+    },
+    {
+      "app_id": "facebook-business-suite",
+      "display_name": "Facebook Business Suite",
+      "category": "business_commerce",
+      "available": false
+    },
+    {
+      "app_id": "linkedin-sales-navigator",
+      "display_name": "LinkedIn Sales Navigator",
+      "category": "business_commerce",
+      "available": false
+    },
+    {
+      "app_id": "gmail",
+      "display_name": "Gmail",
+      "category": "productivity_utilities",
+      "available": false
+    },
+    {
+      "app_id": "google-calendar",
+      "display_name": "Google Calendar",
+      "category": "productivity_utilities",
+      "available": false
+    },
+    {
+      "app_id": "google-drive",
+      "display_name": "Google Drive",
+      "category": "productivity_utilities",
+      "available": false
+    },
+    {
+      "app_id": "google-maps",
+      "display_name": "Google Maps",
+      "category": "productivity_utilities",
+      "available": false
+    },
+    {
+      "app_id": "google-photos",
+      "display_name": "Google Photos",
+      "category": "productivity_utilities",
+      "available": false
+    },
+    {
+      "app_id": "google-play-services",
+      "display_name": "Google Play Services",
+      "category": "productivity_utilities",
+      "available": false
+    },
+    {
+      "app_id": "google-play-store",
+      "display_name": "Google Play Store",
+      "category": "productivity_utilities",
+      "available": false
+    },
+    {
+      "app_id": "microsoft-outlook",
+      "display_name": "Microsoft Outlook",
+      "category": "productivity_utilities",
+      "available": false
+    },
+    {
+      "app_id": "notion",
+      "display_name": "Notion",
+      "category": "productivity_utilities",
+      "available": false
+    },
+    {
+      "app_id": "slack",
+      "display_name": "Slack",
+      "category": "productivity_utilities",
+      "available": false
+    },
+    {
+      "app_id": "trello",
+      "display_name": "Trello",
+      "category": "productivity_utilities",
+      "available": false
+    },
+    {
+      "app_id": "asana",
+      "display_name": "Asana",
+      "category": "productivity_utilities",
+      "available": false
+    },
+    {
+      "app_id": "zoom",
+      "display_name": "Zoom",
+      "category": "productivity_utilities",
+      "available": false
+    },
+    {
+      "app_id": "google-authenticator",
+      "display_name": "Google Authenticator",
+      "category": "productivity_utilities",
+      "available": false
+    },
+    {
+      "app_id": "google-wallet",
+      "display_name": "Google Wallet",
+      "category": "payment_wallet",
+      "available": false
+    },
+    {
+      "app_id": "paypal",
+      "display_name": "PayPal",
+      "category": "payment_wallet",
+      "available": false
+    },
+    {
+      "app_id": "stripe-dashboard",
+      "display_name": "Stripe Dashboard",
+      "category": "payment_wallet",
+      "available": false
+    }
+  ]
+}

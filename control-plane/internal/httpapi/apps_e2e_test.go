@@ -96,6 +96,18 @@ func TestAppsE2E(t *testing.T) {
 	requireStatus(t, device, 201)
 	deviceID := nestedID(t, device.Body, "device", "id")
 	base := "/v1/devices/" + deviceID
+	second := we.env.request(t, http.MethodPost, "/v1/devices", admin.Token, map[string]any{"name": "phase7-binding-e2e"}, nil)
+	requireStatus(t, second, 201)
+	secondBase := "/v1/devices/" + nestedID(t, second.Body, "device", "id")
+	account := map[string]any{"account_id": "qa-account", "account_label": "Lab fixture account"}
+	requireStatus(t, we.env.request(t, http.MethodPost, base+"/account", admin.Token, account, nil), 201)
+	requireStatus(t, we.env.request(t, http.MethodPost, secondBase+"/account", admin.Token, account, nil), 409)
+	account["confirm_shared"] = true
+	requireStatus(t, we.env.request(t, http.MethodPost, secondBase+"/account", admin.Token, account, nil), 201)
+	requireStatus(t, we.env.request(t, http.MethodGet, base+"/account", other.Token, nil, nil), 404)
+	requireStatus(t, we.env.request(t, http.MethodDelete, secondBase+"/account", admin.Token, nil, nil), 200)
+	requireStatus(t, we.env.request(t, http.MethodDelete, base+"/account", admin.Token, nil, nil), 200)
+	t.Log("account binding, duplicate confirmation and tenant isolation passed")
 	requireStatus(t, we.env.request(t, http.MethodPost, base+"/start", admin.Token, nil, nil), 200)
 	defer func() { _ = we.env.request(t, http.MethodPost, base+"/stop", admin.Token, nil, nil) }()
 	for deadline := time.Now().Add(150 * time.Second); ; {
