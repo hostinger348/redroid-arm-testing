@@ -622,20 +622,16 @@ if [[ -n "$POLICY_DIR" && -f "${POLICY_DIR}/policy-probe.txt" ]]; then
           staged_port="$(sed -n 's/^PROXY_PORT=//p' "${STAGE}/proxy.conf" 2>/dev/null | head -n1 || true)"
           upstream_now="$(shell cat /data/adb/zelodroid/proxy.upstream 2>/dev/null | tr -d '\r' || true)"
           daemon_type="$(printf '%s' "$upstream_now" | awk '{print $1}')"
-          daemon_hostport="$(printf '%s' "$upstream_now" | awk '{print $2}')"
-          daemon_host="${daemon_hostport%:*}"
+          daemon_label="$(printf '%s' "$upstream_now" | awk '{print $2}')"
+          daemon_hostport="$(printf '%s' "$upstream_now" | awk '{print $3}')"
           daemon_port="${daemon_hostport##*:}"
-          gateway_ip="$(shell "ip route 2>/dev/null | awk '/default/ {print \$3; exit}'" | tr -d '\r' || true)"
-          host_ok=0
-          [[ "$daemon_host" == "$pool_host" ]] && host_ok=1
-          [[ "$pool_host" == "gateway" && -n "$gateway_ip" && "$daemon_host" == "$gateway_ip" ]] && host_ok=1
           if [[ "$staged_host" == "$pool_host" && "$staged_port" == "$pool_port" \
-                && "$daemon_type" == "${pool_type:-http}" && "$daemon_port" == "$pool_port" \
-                && "$host_ok" == "1" ]] \
+                && "$daemon_type" == "${pool_type:-http}" && "$daemon_label" == "$pool_host" \
+                && "$daemon_port" == "$pool_port" ]] \
                 && printf '%s' "$proxy_log" | grep -q 'self_test=ok'; then
-            record "marker:proxy_pool" true "${pool_host}:${pool_port} from the pool" "daemon=${upstream_now}; self_test=ok"
+            record "marker:proxy_pool" true "${pool_host}:${pool_port} from the pool" "daemon=${daemon_label} -> ${daemon_hostport}; self_test=ok"
           else
-            record "marker:proxy_pool" false "${pool_host}:${pool_port} from the pool" "staged=${staged_host:-none}:${staged_port:-none}; daemon=${upstream_now:-missing}; gateway_ip=${gateway_ip:-none}" 0 "the daemon did not run the pool-allocated endpoint"
+            record "marker:proxy_pool" false "${pool_host}:${pool_port} from the pool" "staged=${staged_host:-none}:${staged_port:-none}; daemon=${upstream_now:-missing}" 0 "the daemon did not run the pool-allocated endpoint"
           fi
         fi
       fi

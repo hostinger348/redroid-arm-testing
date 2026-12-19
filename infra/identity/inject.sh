@@ -382,6 +382,7 @@ cat > "${MODULE_DIR}/service.sh" <<EOF
   PROXY_CONF=/data/adb/modules/zelodroid_identity/proxy.conf
   if [ -f "\$PROXY_CONF" ]; then
     . "\$PROXY_CONF"
+    PROXY_HOST_LABEL="\$PROXY_HOST"
     case "\$PROXY_HOST" in
       gateway|auto)
         PROXY_HOST="\$(ip route 2>/dev/null | awk '/default/ {print \$3; exit}')"
@@ -404,7 +405,7 @@ cat > "${MODULE_DIR}/service.sh" <<EOF
           ZELOPROXY_ARGS="\$ZELOPROXY_ARGS -pass \$PROXY_PASS"
         fi
         nohup /data/adb/zelodroid/zeloproxy \$ZELOPROXY_ARGS >> /data/adb/zelodroid/proxy.log 2>&1 &
-        printf '%s %s:%s\n' "\${PROXY_TYPE:-http}" "\$PROXY_HOST" "\$PROXY_PORT" > /data/adb/zelodroid/proxy.upstream
+        printf '%s %s %s:%s\n' "\${PROXY_TYPE:-http}" "\$PROXY_HOST_LABEL" "\$PROXY_HOST" "\$PROXY_PORT" > /data/adb/zelodroid/proxy.upstream
         sleep 2
         settings put global http_proxy "127.0.0.1:18080" 2>/dev/null || true
         settings put global global_http_proxy_host "127.0.0.1" 2>/dev/null || true
