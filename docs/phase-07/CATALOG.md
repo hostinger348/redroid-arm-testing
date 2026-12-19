@@ -28,8 +28,9 @@ publisher APK *binaries* are deployment assets supplied by the operator (see
 
 - `TestCatalogInstallE2E` (lab, ARM64) pins a signed laboratory fixture in the
   deployment catalog, verifies its metadata and publisher-signer field, and
-  proves the catalog installation path on a running Redroid profile. Actual
-  publisher APKs are supplied by the operator under the accepted scope.
+  proves the catalog installation path on a running Redroid profile. Run
+  `50513615608` confirmed the install in 1.918 seconds after device readiness.
+  Actual publisher APKs are supplied by the operator under the accepted scope.
 - `TestAppsE2E` proves custom APK upload, metadata extraction, install,
   uninstall and per-profile app state on a real device.
 - `TestBundleInstallUsesInstallMultiple` (worker unit) proves split-bundle

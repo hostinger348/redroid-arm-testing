@@ -128,6 +128,8 @@ A note about this phase: the community modules are all public and maintained, so
 ### Phase 7 — Apps Tab, CLI, and REST API
 The team builds the Apps Tab user interface, the social media library, the custom app upload area, Appium execution, evidence modes, the CLI with eight command groups, the REST API with nine endpoint groups, service-account key management, and structured reports. This phase needs File 4 (all eleven parts). It is built through AI-assisted generation. The estimated time is ten to twelve days.
 
+**Implementation status (2026-12-19):** Phase 7 is complete for the owner-agreed scope. It includes the 57-title catalog with split-bundle install, signed APK/AAB upload, per-profile app state, Appium workflows and evidence modes, Python/JS script runs, snapshot export, eight-group Fleet CLI, REST parity (76 operations / 65 paths), JSON/JUnit reports, tenant-scoped S3 artifacts, and Windows Apps/Workflows tabs. Live native Windows end-to-end verification passed 9/9. Final ARM64 close-out run `50513615608` (commit `ce5bb9e`) passed all 13 tests, including AAB conversion, script execution and signed-fixture catalog install. The 57 publisher APK binaries remain operator-supplied deployment assets (owner-accepted 2026-12-19). See [Phase 7 status](docs/phase-07/STATUS.md) and [catalog sourcing](docs/phase-07/CATALOG.md).
+
 ### Phase 8 — Fleet Orchestration
 The team builds the rolling batch scheduler, the warm pool strategy, snapshot creation and restore, the retry policy with geo re-validation, the watchdog, the two-layer fail-closed model, Prometheus metrics, and SLO alerts. This phase needs File 5 (Parts 6, 10, 12, and 13). It is built through AI-assisted generation. The estimated time is ten to twelve days.
 

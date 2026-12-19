@@ -9,9 +9,9 @@ Date: 2026-12-19. Lab repo: `hostinger348/redroid-arm-testing`, branch
 |---|---|---|---|
 | 1 | App catalog (57 titles, 5 categories) + custom APK/AAB library + per-profile app state | Done | `catalog_manifest.json`, `handlers_custom_apps.go`, `profile_apps.go`, worker `apps.go`; CI `TestAppsE2E`; live Windows e2e |
 | 2 | Split-bundle catalog install (`adb install-multiple`) | Done | worker `apps.go` bundle branch; `TestBundleInstallUsesInstallMultiple`; `TestCatalogInstallE2E` |
-| 3 | AAB upload → universal APK via bundletool | Done (code) | `aab.go`; `TestAABUploadConverts` (CI, Java 21) |
+| 3 | AAB upload → universal APK via bundletool | Done | `aab.go`; `TestAABUploadConverts`, ARM64 run 50513615608 |
 | 4 | Appium YAML workflows, 3 parallel levels, 3 evidence modes | Done | CI `TestWorkflowParallel`, `TestAppsE2E` evidence-policy assertions |
-| 5 | Developer script runs (Python/JS), same lease/evidence/retention | Done (code+unit) | worker `script.go`; `TestScriptExecutor*`; `TestScriptRunContract`; `TestScriptE2E` (CI) |
+| 5 | Developer script runs (Python/JS), same lease/evidence/retention | Done | worker `script.go`; `TestScriptExecutor*`; `TestScriptRunContract`; `TestScriptE2E`, ARM64 run 50513615608 |
 | 6 | Fleet CLI: 8 groups, ~32 commands incl. `snapshot export`, `script run`, `logs --type`, `app update` alias | Done | `cmd/fleet/main.go`; live Windows e2e drives the compiled CLI |
 | 7 | REST parity: 9 endpoint groups, 76 operations / 65 paths | Done | `TestOpenAPIRouterDrift`, `TestOpenAPISchemaConformance` |
 | 8 | JSON + JUnit reports, tenant-scoped S3 artifacts, retention | Done | `workflow_results.go`, `artifact_storage.go`, migration 00015; CI evidence artifacts |
@@ -50,7 +50,7 @@ scheduler/warm pool, full snapshot lifecycle.
   apps-e2e (apps, workflows, script, AAB, catalog install, snapshot export).
   Green anchor runs: 50477874720, 50478836409, 50479274849, 50480900823,
   50481414850, 50482043429; Phase 5 regression 50482529339.
-- Final close-out run: 50510584338 (commit 5d3dc93).
+- Final close-out run: [50513615608](https://github.com/hostinger348/redroid-arm-testing/actions/runs/50513615608), commit `ce5bb9e` — success, 13 test passes, zero test failures or skips. The optional catalog sourcing job was skipped in accordance with the owner-accepted deployment boundary. Evidence is in `qa-evidence/phase7-apps-run-50513615608/phase7-apps.jsonl`.
 
 ## Close-out verification (2026-12-19)
 
@@ -74,9 +74,34 @@ The three failures in run `50510584338` were traced to two concrete causes.
    releasing the fixed ADB port. Script stdout is retained even when it
    contains only structured steps, and the CLI test uses fixture authentication.
 
-The targeted changes await one final ARM64 close-out run. Local verification
-passed both Go suites against PostgreSQL migration 00016, the downloaded AAB
-fixture conversion (JDK 21, explicit Windows AAPT2), and desktop vitest 144/144.
+Fix commit `f96da84` and earlier status commit `b10bb72` were pushed. Run
+`50513118815` stopped at setup because a 63-character transcription of the
+pinned SHA-256 was rejected. The exact 64-character checksum was set directly
+from the independently downloaded artifact in commit `ce5bb9e`; the owner
+approved one further CI run.
+
+The approved run `50513615608` completed successfully. The final evidence
+contains the following real end-to-end results:
+
+| Test | Result |
+|---|---|
+| `TestAABUploadConverts` | PASS, 1.05s |
+| `TestScriptE2E` | PASS, 10.22s; REST and CLI script executions passed, each with two steps including an actual ADB boot-state check |
+| `TestCatalogInstallE2E` | PASS, 9.18s overall; signed fixture catalog installation confirmed in 1.918s after the device was ready |
+
+Local verification passed both Go suites against PostgreSQL migration 00016,
+the downloaded AAB fixture conversion (JDK 21, explicit Windows AAPT2), and
+desktop vitest 144/144. The final ARM64 run also retained the 76-operation /
+65-path OpenAPI parity, Appium evidence policies, S3 artifact retention,
+snapshot export, two-worker dispatch contract, and service-account lifecycle.
+
+## Completion mark (2026-12-19)
+
+**Phase 7 is complete for the owner-agreed scope.** All three deferred
+real-device close-out tests are green in run `50513615608`, and there are zero
+pending Phase 7 close-out E2E tests. Publisher APK assets remain an
+owner-accepted deployment responsibility. Phase 8 work remains in Phase 8,
+and generated SDK publication remains in the Phase 10 release pipeline.
 
 Owner-accepted limit: the 57 publisher APK binaries are operator-supplied
 deployment assets (see CATALOG.md).

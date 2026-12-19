@@ -1,0 +1,6 @@
+<testsuite name="93ccd6ed-fa66-4af2-b992-1d6e71db2a07" tests="4" failures="0">
+  <testcase name="cf438425-ab42-4d84-b757-85d1dd552d54 / 1 wait" time="0.500"></testcase>
+  <testcase name="cf438425-ab42-4d84-b757-85d1dd552d54 / 2 assert" time="0.017"></testcase>
+  <testcase name="cf438425-ab42-4d84-b757-85d1dd552d54 / 3 type" time="0.014"></testcase>
+  <testcase name="cf438425-ab42-4d84-b757-85d1dd552d54 / 4 assert" time="0.354"></testcase>
+</testsuite>
