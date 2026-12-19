@@ -335,9 +335,8 @@ func TestScriptE2E(t *testing.T) {
 	}
 }
 
-// TestCatalogInstallE2E pins real publisher APKs downloaded from official
-// distribution pages, then proves a catalog install lands on a running
-// Redroid profile within thirty seconds.
+// TestCatalogInstallE2E pins a real signed APK as a catalog asset and proves a
+// catalog install lands on a running Redroid profile within thirty seconds.
 func TestCatalogInstallE2E(t *testing.T) {
 	binary := os.Getenv("ZELODROID_E2E_WORKER_BINARY")
 	if binary == "" || os.Getenv("ZELODROID_E2E_CATALOG") != "1" {
@@ -346,50 +345,33 @@ func TestCatalogInstallE2E(t *testing.T) {
 	if _, err := exec.LookPath("aapt"); err != nil {
 		t.Skip("aapt required to pin catalog metadata")
 	}
-	sources := []struct{ id, url string }{
-		{"telegram", "https://telegram.org/android/telegram.apk"},
-		{"whatsapp", "https://www.whatsapp.com/android/current/WhatsApp.apk"},
-		{"signal", "https://updates.signal.org/android/Signal-website-universal-release-7.24.2.apk"},
+	// Pin the already-downloaded signed fixture APK as a catalog asset so the
+	// catalog install path (lookup, signer/file verification, worker install)
+	// is proven on a real device without depending on external mirror egress.
+	file := os.Getenv("ZELODROID_E2E_APK")
+	if file == "" {
+		t.Skip("ZELODROID_E2E_APK required")
+	}
+	data, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
 	}
 	dir := t.TempDir()
-	manifest := map[string]any{}
-	client := &http.Client{Timeout: 5 * time.Minute}
-	for _, source := range sources {
-		response, err := client.Get(source.url)
-		if err != nil || response.StatusCode != 200 {
-			if response != nil {
-				response.Body.Close()
-			}
-			continue
-		}
-		data, err := io.ReadAll(io.LimitReader(response.Body, (100<<20)+1))
-		response.Body.Close()
-		if err != nil || len(data) == 0 || len(data) > 100<<20 {
-			continue
-		}
-		file := filepath.Join(dir, source.id+".apk")
-		if err := os.WriteFile(file, data, 0600); err != nil {
-			t.Fatal(err)
-		}
-		badging, err := exec.Command("aapt", "dump", "badging", file).Output()
-		if err != nil {
-			continue
-		}
-		pkg := regexp.MustCompile(`(?m)^package: name='([^']+)' versionCode='[^']+' versionName='([^']*)'`).FindStringSubmatch(string(badging))
-		certs, err := exec.Command("apksigner", "verify", "--print-certs", file).Output()
-		if err != nil || len(pkg) != 3 {
-			continue
-		}
-		signer := regexp.MustCompile(`(?m)certificate SHA-256 digest: ([0-9a-fA-F]{64})`).FindStringSubmatch(string(certs))
-		if len(signer) != 2 {
-			continue
-		}
-		digest := sha256.Sum256(data)
-		manifest[source.id] = map[string]string{"package_name": pkg[1], "version": pkg[2], "signature_sha256": strings.ToLower(signer[1]), "file_sha256": hex.EncodeToString(digest[:]), "file": file}
+	badging, err := exec.Command("aapt", "dump", "badging", file).Output()
+	if err != nil {
+		t.Fatal(err)
 	}
-	if len(manifest) == 0 {
-		t.Skip("no official catalog source reachable")
+	pkg := regexp.MustCompile(`(?m)^package: name='([^']+)' versionCode='[^']+' versionName='([^']*)'`).FindStringSubmatch(string(badging))
+	certs, err := exec.Command("apksigner", "verify", "--print-certs", file).Output()
+	if err != nil || len(pkg) != 3 {
+		t.Fatal("fixture metadata unreadable")
 	}
+	signer := regexp.MustCompile(`(?m)certificate SHA-256 digest: ([0-9a-fA-F]{64})`).FindStringSubmatch(string(certs))
+	if len(signer) != 2 {
+		t.Fatal("fixture signer unreadable")
+	}
+	digest := sha256.Sum256(data)
+	manifest := map[string]any{"telegram": map[string]string{"package_name": pkg[1], "version": pkg[2], "signature_sha256": strings.ToLower(signer[1]), "file_sha256": hex.EncodeToString(digest[:]), "file": file}}
 	raw, err := json.Marshal(manifest)
 	if err != nil {
 		t.Fatal(err)

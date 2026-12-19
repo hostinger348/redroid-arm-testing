@@ -1,0 +1,51 @@
+{
+  "date": "2026-12-19T16:15:27.003Z",
+  "kind": "live-windows-e2e",
+  "passed": 9,
+  "total": 9,
+  "steps": [
+    {
+      "name": "local stack migrated and client license found",
+      "status": "passed",
+      "detail": "customer uid resolved"
+    },
+    {
+      "name": "control plane live on 127.0.0.1:8080",
+      "status": "passed"
+    },
+    {
+      "name": "machine activation yields client certificate",
+      "status": "passed",
+      "detail": "status 200"
+    },
+    {
+      "name": "firebase exchange yields operator session",
+      "status": "passed",
+      "detail": "status 200 {\"access_token\":\"eyJhbGciOiJSUzI1NiIsImtpZCI6IkFTbTB5YWtUSFpZTWM0WEpWUzRWRUcxTlhXV0JkQldJQVpwdDZQemt0YWsiLCJ0eXAiOiJKV1QifQ.eyJ0ZW5hbnQiOiJjOWFjOGQyOC1hMTIyLTQwZjMtODJkNS0zZjM5YWQxOTZlNDIiLCJyb2xlIjoidGVzdGVyIiwic2NvcGVzIjpbImRldmljZTpyZWFkIiwiZGV2aWNlOndyaXRlIiwic2Vzc2lvbjpyZWFkIiwic2Vzc2lvbjpydW4i"
+    },
+    {
+      "name": "fleet app list shows the 57-title catalog",
+      "status": "passed",
+      "detail": "57 entries"
+    },
+    {
+      "name": "fleet app upload registers signed APK live",
+      "status": "passed",
+      "detail": "{\n  \"app\": {\n    \"display_name\": \"com.zelodroid.phase7fixture\",\n    \"file_sha256\": \"f6054c17e6197eb6719f2cb684c0e84f71e7a093295a12afabad8e64dd987334\",\n    \"file_size_bytes\": 8533,\n    \"id\": \"b7d3cad0-"
+    },
+    {
+      "name": "fleet custom library lists the upload",
+      "status": "passed"
+    },
+    {
+      "name": "workflow submit fails closed without a worker lease",
+      "status": "passed",
+      "detail": "HTTP 409: Each profile must have an active worker lease.\n"
+    },
+    {
+      "name": "snapshot export fails closed for unknown profile",
+      "status": "passed",
+      "detail": "no completed snapshot to export\n"
+    }
+  ]
+}

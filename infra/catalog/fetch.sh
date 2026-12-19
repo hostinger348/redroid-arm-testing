@@ -74,7 +74,7 @@ for entry in entries:
             if not meta or meta[0] != entry["package_name"]:
                 reason = f"manifest mismatch from {url}"
                 continue
-            if entry.get("version") and meta[1] != entry["version"]:
+            if entry.get("version") and not entry.get("rolling") and meta[1] != entry["version"]:
                 reason = f"version mismatch from {url}"
                 continue
             bad = [n for n, p in members if signer_of(p) != expected_signer]

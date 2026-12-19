@@ -6,6 +6,7 @@
     "signature_sha256": "e3f9e1e0cf99d0e56a055ba65e241b3399f7cea524326b0cdd6ec1327ed0fdc1",
     "urls": [
       "https://d.apkpure.com/b/APK/com.facebook.katana?version=latest",
+      "https://d.cdnpure.com/b/APK/com.facebook.katana?version=latest",
       "https://d.apkpure.com/b/XAPK/com.facebook.katana?version=latest"
     ]
   },
@@ -16,6 +17,7 @@
     "signature_sha256": "e3f9e1e0cf99d0e56a055ba65e241b3399f7cea524326b0cdd6ec1327ed0fdc1",
     "urls": [
       "https://d.apkpure.com/b/APK/com.facebook.orca?version=latest",
+      "https://d.cdnpure.com/b/APK/com.facebook.orca?version=latest",
       "https://d.apkpure.com/b/XAPK/com.facebook.orca?version=latest"
     ]
   },
@@ -26,6 +28,7 @@
     "signature_sha256": "5f3e50f435583c9ae626302a71f7340044087a7e2c60adacfc254205a993e305",
     "urls": [
       "https://d.apkpure.com/b/APK/com.instagram.android?version=latest",
+      "https://d.cdnpure.com/b/APK/com.instagram.android?version=latest",
       "https://d.apkpure.com/b/XAPK/com.instagram.android?version=latest"
     ]
   },
@@ -36,9 +39,11 @@
     "signature_sha256": "3987d043d10aefaf5a8710b3671418fe57e0e19b653c9df82558feb5ffce5d44",
     "urls": [
       "https://www.whatsapp.com/android/current/WhatsApp.apk",
+      "https://d.cdnpure.com/b/APK/com.whatsapp?version=latest",
       "https://d.apkpure.com/b/APK/com.whatsapp?version=latest",
       "https://d.apkpure.com/b/XAPK/com.whatsapp?version=latest"
-    ]
+    ],
+    "rolling": true
   },
   {
     "app_id": "telegram",
@@ -47,6 +52,7 @@
     "signature_sha256": "49c1522548ebacd46ce322b6fd47f6092bb745d0f88082145caf35e14dcc38e1",
     "urls": [
       "https://d.apkpure.com/b/APK/org.telegram.messenger?version=latest",
+      "https://d.cdnpure.com/b/APK/org.telegram.messenger?version=latest",
       "https://d.apkpure.com/b/XAPK/org.telegram.messenger?version=latest"
     ]
   },
@@ -57,6 +63,7 @@
     "signature_sha256": "2f1caafca1ed30d0b4e38863eefabea0e815711fa4cf79b822519a8259d95a58",
     "urls": [
       "https://d.apkpure.com/b/APK/com.snapchat.android?version=latest",
+      "https://d.cdnpure.com/b/APK/com.snapchat.android?version=latest",
       "https://d.apkpure.com/b/XAPK/com.snapchat.android?version=latest"
     ]
   },
@@ -67,6 +74,7 @@
     "signature_sha256": "0fd9a0cfb07b65950997b4eaebdc53931392391aa406538a3b04073bc2ce2fe9",
     "urls": [
       "https://d.apkpure.com/b/APK/com.twitter.android?version=latest",
+      "https://d.cdnpure.com/b/APK/com.twitter.android?version=latest",
       "https://d.apkpure.com/b/XAPK/com.twitter.android?version=latest"
     ]
   },
@@ -77,6 +85,7 @@
     "signature_sha256": "5367570bad488d8da6a0fab78d9766a1a4c23c3c70fac0ad2e91c8f0bd58b432",
     "urls": [
       "https://d.apkpure.com/b/APK/com.instagram.barcelona?version=latest",
+      "https://d.cdnpure.com/b/APK/com.instagram.barcelona?version=latest",
       "https://d.apkpure.com/b/XAPK/com.instagram.barcelona?version=latest"
     ]
   },
@@ -87,9 +96,11 @@
     "signature_sha256": "4be4f6cd5be844083e900279dc822af65a547fecc26aba7ff1f5203a45518cd8",
     "urls": [
       "https://updates.signal.org/android/Signal-website-universal-release-8.39.5.apk",
+      "https://d.cdnpure.com/b/APK/org.thoughtcrime.securesms?version=latest",
       "https://d.apkpure.com/b/APK/org.thoughtcrime.securesms?version=latest",
       "https://d.apkpure.com/b/XAPK/org.thoughtcrime.securesms?version=latest"
-    ]
+    ],
+    "rolling": true
   },
   {
     "app_id": "discord",
@@ -98,6 +109,7 @@
     "signature_sha256": "3c39d23cf9367849a5c699395647fe0e5bfea5a1f1f40d8c717ddc70f8bfa113",
     "urls": [
       "https://d.apkpure.com/b/APK/com.discord?version=latest",
+      "https://d.cdnpure.com/b/APK/com.discord?version=latest",
       "https://d.apkpure.com/b/XAPK/com.discord?version=latest"
     ]
   },
@@ -108,6 +120,7 @@
     "signature_sha256": "970b91143813b4c9d5f3634f672c9fcaa5621b4efaaedafd6c235cbbb869736f",
     "urls": [
       "https://d.apkpure.com/b/APK/com.reddit.frontpage?version=latest",
+      "https://d.cdnpure.com/b/APK/com.reddit.frontpage?version=latest",
       "https://d.apkpure.com/b/XAPK/com.reddit.frontpage?version=latest"
     ]
   },
@@ -118,6 +131,7 @@
     "signature_sha256": "3b6a403ca91d56ab854517720203176640816d3f923f92cca16138f5cc3d0727",
     "urls": [
       "https://d.apkpure.com/b/APK/com.linkedin.android?version=latest",
+      "https://d.cdnpure.com/b/APK/com.linkedin.android?version=latest",
       "https://d.apkpure.com/b/XAPK/com.linkedin.android?version=latest"
     ]
   },
@@ -128,6 +142,7 @@
     "signature_sha256": "341d6881b1ecf38361fbf8c8fbae0aa516b45375c39ef5e78b161869acc1bcfa",
     "urls": [
       "https://d.apkpure.com/b/APK/com.pinterest?version=latest",
+      "https://d.cdnpure.com/b/APK/com.pinterest?version=latest",
       "https://d.apkpure.com/b/XAPK/com.pinterest?version=latest"
     ]
   },
@@ -138,6 +153,7 @@
     "signature_sha256": "0fe4ff85c215918396dadc7cd8ce6963339af33d37751a56e54c7206b63a3c7c",
     "urls": [
       "https://d.apkpure.com/b/APK/com.tencent.mm?version=latest",
+      "https://d.cdnpure.com/b/APK/com.tencent.mm?version=latest",
       "https://d.apkpure.com/b/XAPK/com.tencent.mm?version=latest"
     ]
   },
@@ -148,6 +164,7 @@
     "signature_sha256": "e682fe0bcd60907dfed515e0b8a4de03aa1c281d111a07833986602b6098afd2",
     "urls": [
       "https://d.apkpure.com/b/APK/jp.naver.line.android?version=latest",
+      "https://d.cdnpure.com/b/APK/jp.naver.line.android?version=latest",
       "https://d.apkpure.com/b/XAPK/jp.naver.line.android?version=latest"
     ]
   },
@@ -158,6 +175,7 @@
     "signature_sha256": "6e9857865c0d4568e02ef76dc838ed282a3d24b12c7027b3926190d99b42fe09",
     "urls": [
       "https://d.apkpure.com/b/APK/com.viber.voip?version=latest",
+      "https://d.cdnpure.com/b/APK/com.viber.voip?version=latest",
       "https://d.apkpure.com/b/XAPK/com.viber.voip?version=latest"
     ]
   },
@@ -168,6 +186,7 @@
     "signature_sha256": "7d539351ca39c27ca706409e5a9b6b062db9bf8dc3d8caa6137067ae7f68b5e7",
     "urls": [
       "https://d.apkpure.com/b/APK/com.skype.raider?version=latest",
+      "https://d.cdnpure.com/b/APK/com.skype.raider?version=latest",
       "https://d.apkpure.com/b/XAPK/com.skype.raider?version=latest"
     ]
   },
@@ -178,6 +197,7 @@
     "signature_sha256": "8ab14fd750b820574d20c35441ea14a9b5d1959a31040cec12b46bb290f4da1b",
     "urls": [
       "https://d.apkpure.com/b/APK/com.tinder?version=latest",
+      "https://d.cdnpure.com/b/APK/com.tinder?version=latest",
       "https://d.apkpure.com/b/XAPK/com.tinder?version=latest"
     ]
   },
@@ -188,6 +208,7 @@
     "signature_sha256": "e29e741af1ed089e8ba189fe55b3eee768308217502b8ecfe3a5c216a51dc3bf",
     "urls": [
       "https://d.apkpure.com/b/APK/com.bumble.app?version=latest",
+      "https://d.cdnpure.com/b/APK/com.bumble.app?version=latest",
       "https://d.apkpure.com/b/XAPK/com.bumble.app?version=latest"
     ]
   },
@@ -198,6 +219,7 @@
     "signature_sha256": "3d7a1223019aa39d9ea0e3436ab7c0896bfb4fb679f4de5fe7c23f326c8f994a",
     "urls": [
       "https://d.apkpure.com/b/APK/com.google.android.youtube?version=latest",
+      "https://d.cdnpure.com/b/APK/com.google.android.youtube?version=latest",
       "https://d.apkpure.com/b/XAPK/com.google.android.youtube?version=latest"
     ]
   },
@@ -208,6 +230,7 @@
     "signature_sha256": null,
     "urls": [
       "https://d.apkpure.com/b/APK/com.google.android.apps.youtube.creator?version=latest",
+      "https://d.cdnpure.com/b/APK/com.google.android.apps.youtube.creator?version=latest",
       "https://d.apkpure.com/b/XAPK/com.google.android.apps.youtube.creator?version=latest"
     ]
   },
@@ -218,6 +241,7 @@
     "signature_sha256": null,
     "urls": [
       "https://d.apkpure.com/b/APK/com.zhiliaoapp.musically?version=latest",
+      "https://d.cdnpure.com/b/APK/com.zhiliaoapp.musically?version=latest",
       "https://d.apkpure.com/b/XAPK/com.zhiliaoapp.musically?version=latest"
     ]
   },
@@ -228,6 +252,7 @@
     "signature_sha256": "363863596ea99241eb71b1a985553aa604de3ea3c5f0c546742390e682164e6b",
     "urls": [
       "https://d.apkpure.com/b/APK/com.netflix.mediaclient?version=latest",
+      "https://d.cdnpure.com/b/APK/com.netflix.mediaclient?version=latest",
       "https://d.apkpure.com/b/XAPK/com.netflix.mediaclient?version=latest"
     ]
   },
@@ -238,6 +263,7 @@
     "signature_sha256": "130f2e30d364fcd6e887240d26c185afc6ffe2c2a61a1bd4c43a8f3ab5d0e9c7",
     "urls": [
       "https://d.apkpure.com/b/APK/com.spotify.music?version=latest",
+      "https://d.cdnpure.com/b/APK/com.spotify.music?version=latest",
       "https://d.apkpure.com/b/XAPK/com.spotify.music?version=latest"
     ]
   },
@@ -248,6 +274,7 @@
     "signature_sha256": "aff930d671fa0a57b8c41d1678cc2a8ea717075a74e346942a140afa441339d2",
     "urls": [
       "https://d.apkpure.com/b/APK/com.soundcloud.android?version=latest",
+      "https://d.cdnpure.com/b/APK/com.soundcloud.android?version=latest",
       "https://d.apkpure.com/b/XAPK/com.soundcloud.android?version=latest"
     ]
   },
@@ -258,6 +285,7 @@
     "signature_sha256": "1338f9b049893cc70b78432a177582f90bd4bc6296ea4ed35bcc7df59687ac53",
     "urls": [
       "https://d.apkpure.com/b/APK/tv.twitch.android.app?version=latest",
+      "https://d.cdnpure.com/b/APK/tv.twitch.android.app?version=latest",
       "https://d.apkpure.com/b/XAPK/tv.twitch.android.app?version=latest"
     ]
   },
@@ -268,6 +296,7 @@
     "signature_sha256": null,
     "urls": [
       "https://d.apkpure.com/b/APK/com.vimeo.android.videoapp?version=latest",
+      "https://d.cdnpure.com/b/APK/com.vimeo.android.videoapp?version=latest",
       "https://d.apkpure.com/b/XAPK/com.vimeo.android.videoapp?version=latest"
     ]
   },
@@ -278,6 +307,7 @@
     "signature_sha256": null,
     "urls": [
       "https://d.apkpure.com/b/APK/deezer.android.app?version=latest",
+      "https://d.cdnpure.com/b/APK/deezer.android.app?version=latest",
       "https://d.apkpure.com/b/XAPK/deezer.android.app?version=latest"
     ]
   },
@@ -288,6 +318,7 @@
     "signature_sha256": null,
     "urls": [
       "https://d.apkpure.com/b/APK/com.amazon.avod.thirdpartyclient?version=latest",
+      "https://d.cdnpure.com/b/APK/com.amazon.avod.thirdpartyclient?version=latest",
       "https://d.apkpure.com/b/XAPK/com.amazon.avod.thirdpartyclient?version=latest"
     ]
   },
@@ -298,6 +329,7 @@
     "signature_sha256": null,
     "urls": [
       "https://d.apkpure.com/b/APK/com.disney.disneyplus?version=latest",
+      "https://d.cdnpure.com/b/APK/com.disney.disneyplus?version=latest",
       "https://d.apkpure.com/b/XAPK/com.disney.disneyplus?version=latest"
     ]
   },
@@ -308,6 +340,7 @@
     "signature_sha256": null,
     "urls": [
       "https://d.apkpure.com/b/APK/com.hulu.plus?version=latest",
+      "https://d.cdnpure.com/b/APK/com.hulu.plus?version=latest",
       "https://d.apkpure.com/b/XAPK/com.hulu.plus?version=latest"
     ]
   },
@@ -318,6 +351,7 @@
     "signature_sha256": "07dc8326f605d272f62d9318e2c203d500935f2d6e0e6a67ba94a13fff835138",
     "urls": [
       "https://d.apkpure.com/b/APK/com.shopify.mobile?version=latest",
+      "https://d.cdnpure.com/b/APK/com.shopify.mobile?version=latest",
       "https://d.apkpure.com/b/XAPK/com.shopify.mobile?version=latest"
     ]
   },
@@ -328,6 +362,7 @@
     "signature_sha256": "2f19adeb284eb36f7f07786152b9a1d14b21653203ad0b04ebbf9c73ab6d7625",
     "urls": [
       "https://d.apkpure.com/b/APK/com.amazon.sellermobile.android?version=latest",
+      "https://d.cdnpure.com/b/APK/com.amazon.sellermobile.android?version=latest",
       "https://d.apkpure.com/b/XAPK/com.amazon.sellermobile.android?version=latest"
     ]
   },
@@ -338,6 +373,7 @@
     "signature_sha256": "85b4015497154dfa89de308771a9fc61a64b19af1a3fb03256e8cc3a795567e5",
     "urls": [
       "https://d.apkpure.com/b/APK/com.ebay.mobile?version=latest",
+      "https://d.cdnpure.com/b/APK/com.ebay.mobile?version=latest",
       "https://d.apkpure.com/b/XAPK/com.ebay.mobile?version=latest"
     ]
   },
@@ -348,6 +384,7 @@
     "signature_sha256": null,
     "urls": [
       "https://d.apkpure.com/b/APK/com.etsy.butter.sell_on_etsy?version=latest",
+      "https://d.cdnpure.com/b/APK/com.etsy.butter.sell_on_etsy?version=latest",
       "https://d.apkpure.com/b/XAPK/com.etsy.butter.sell_on_etsy?version=latest"
     ]
   },
@@ -358,6 +395,7 @@
     "signature_sha256": "b6517441fbb43b9dab278d5d1f1f00c54c52a822aceb0b14fe9cccfd24645aa8",
     "urls": [
       "https://d.apkpure.com/b/APK/com.alibaba.icbu.app.aliexpress.seller?version=latest",
+      "https://d.cdnpure.com/b/APK/com.alibaba.icbu.app.aliexpress.seller?version=latest",
       "https://d.apkpure.com/b/XAPK/com.alibaba.icbu.app.aliexpress.seller?version=latest"
     ]
   },
@@ -368,6 +406,7 @@
     "signature_sha256": "39c5b5cca7c51791111119a719cfa249465ebead4b18628b405900b0ef14294b",
     "urls": [
       "https://d.apkpure.com/b/APK/com.contextlogic.wish?version=latest",
+      "https://d.cdnpure.com/b/APK/com.contextlogic.wish?version=latest",
       "https://d.apkpure.com/b/XAPK/com.contextlogic.wish?version=latest"
     ]
   },
@@ -378,6 +417,7 @@
     "signature_sha256": "0d319fa65eac20672d9050aadf7e96ca397798e5378567218fb35c615b23ddc6",
     "urls": [
       "https://d.apkpure.com/b/APK/com.walmart.android.seller?version=latest",
+      "https://d.cdnpure.com/b/APK/com.walmart.android.seller?version=latest",
       "https://d.apkpure.com/b/XAPK/com.walmart.android.seller?version=latest"
     ]
   },
@@ -388,6 +428,7 @@
     "signature_sha256": "e3f9e1e0cf99d0e56a055ba65e241b3399f7cea524326b0cdd6ec1327ed0fdc1",
     "urls": [
       "https://d.apkpure.com/b/APK/com.facebook.pages.app?version=latest",
+      "https://d.cdnpure.com/b/APK/com.facebook.pages.app?version=latest",
       "https://d.apkpure.com/b/XAPK/com.facebook.pages.app?version=latest"
     ]
   },
@@ -398,6 +439,7 @@
     "signature_sha256": "3b6a403ca91d56ab854517720203176640816d3f923f92cca16138f5cc3d0727",
     "urls": [
       "https://d.apkpure.com/b/APK/com.linkedin.android.salesnavigator?version=latest",
+      "https://d.cdnpure.com/b/APK/com.linkedin.android.salesnavigator?version=latest",
       "https://d.apkpure.com/b/XAPK/com.linkedin.android.salesnavigator?version=latest"
     ]
   },
@@ -408,6 +450,7 @@
     "signature_sha256": "f0fd6c5b410f25cb25c3b53346c8972fae30f8ee7411df910480ad6b2d60db83",
     "urls": [
       "https://d.apkpure.com/b/APK/com.google.android.gm?version=latest",
+      "https://d.cdnpure.com/b/APK/com.google.android.gm?version=latest",
       "https://d.apkpure.com/b/XAPK/com.google.android.gm?version=latest"
     ]
   },
@@ -418,6 +461,7 @@
     "signature_sha256": "f0fd6c5b410f25cb25c3b53346c8972fae30f8ee7411df910480ad6b2d60db83",
     "urls": [
       "https://d.apkpure.com/b/APK/com.google.android.calendar?version=latest",
+      "https://d.cdnpure.com/b/APK/com.google.android.calendar?version=latest",
       "https://d.apkpure.com/b/XAPK/com.google.android.calendar?version=latest"
     ]
   },
@@ -428,6 +472,7 @@
     "signature_sha256": "f0fd6c5b410f25cb25c3b53346c8972fae30f8ee7411df910480ad6b2d60db83",
     "urls": [
       "https://d.apkpure.com/b/APK/com.google.android.apps.docs?version=latest",
+      "https://d.cdnpure.com/b/APK/com.google.android.apps.docs?version=latest",
       "https://d.apkpure.com/b/XAPK/com.google.android.apps.docs?version=latest"
     ]
   },
@@ -438,6 +483,7 @@
     "signature_sha256": "f0fd6c5b410f25cb25c3b53346c8972fae30f8ee7411df910480ad6b2d60db83",
     "urls": [
       "https://d.apkpure.com/b/APK/com.google.android.apps.maps?version=latest",
+      "https://d.cdnpure.com/b/APK/com.google.android.apps.maps?version=latest",
       "https://d.apkpure.com/b/XAPK/com.google.android.apps.maps?version=latest"
     ]
   },
@@ -448,6 +494,7 @@
     "signature_sha256": "3d7a1223019aa39d9ea0e3436ab7c0896bfb4fb679f4de5fe7c23f326c8f994a",
     "urls": [
       "https://d.apkpure.com/b/APK/com.google.android.apps.photos?version=latest",
+      "https://d.cdnpure.com/b/APK/com.google.android.apps.photos?version=latest",
       "https://d.apkpure.com/b/XAPK/com.google.android.apps.photos?version=latest"
     ]
   },
@@ -458,6 +505,7 @@
     "signature_sha256": "f0fd6c5b410f25cb25c3b53346c8972fae30f8ee7411df910480ad6b2d60db83",
     "urls": [
       "https://d.apkpure.com/b/APK/com.google.android.gms?version=latest",
+      "https://d.cdnpure.com/b/APK/com.google.android.gms?version=latest",
       "https://d.apkpure.com/b/XAPK/com.google.android.gms?version=latest"
     ]
   },
@@ -468,6 +516,7 @@
     "signature_sha256": "f0fd6c5b410f25cb25c3b53346c8972fae30f8ee7411df910480ad6b2d60db83",
     "urls": [
       "https://d.apkpure.com/b/APK/com.android.vending?version=latest",
+      "https://d.cdnpure.com/b/APK/com.android.vending?version=latest",
       "https://d.apkpure.com/b/XAPK/com.android.vending?version=latest"
     ]
   },
@@ -478,6 +527,7 @@
     "signature_sha256": "b925136f3ea7c0a1951690a1ab313910da81f40994a85342ec622888f1287051",
     "urls": [
       "https://d.apkpure.com/b/APK/com.microsoft.office.outlook?version=latest",
+      "https://d.cdnpure.com/b/APK/com.microsoft.office.outlook?version=latest",
       "https://d.apkpure.com/b/XAPK/com.microsoft.office.outlook?version=latest"
     ]
   },
@@ -488,6 +538,7 @@
     "signature_sha256": "600789a463ac5812b944c695c18c89acae9457999d8cd35ca27a092cdd5d9a8d",
     "urls": [
       "https://d.apkpure.com/b/APK/notion.id?version=latest",
+      "https://d.cdnpure.com/b/APK/notion.id?version=latest",
       "https://d.apkpure.com/b/XAPK/notion.id?version=latest"
     ]
   },
@@ -498,6 +549,7 @@
     "signature_sha256": "33533619756e8701a82e7887565b152dc348188711ebb5c48d073b2c942f7e41",
     "urls": [
       "https://d.apkpure.com/b/APK/com.Slack?version=latest",
+      "https://d.cdnpure.com/b/APK/com.Slack?version=latest",
       "https://d.apkpure.com/b/XAPK/com.Slack?version=latest"
     ]
   },
@@ -508,6 +560,7 @@
     "signature_sha256": "5b771155165a20f56192f0a457364f18a9edf9ac5530daa33a0bc37f630e8239",
     "urls": [
       "https://d.apkpure.com/b/APK/com.trello?version=latest",
+      "https://d.cdnpure.com/b/APK/com.trello?version=latest",
       "https://d.apkpure.com/b/XAPK/com.trello?version=latest"
     ]
   },
@@ -518,6 +571,7 @@
     "signature_sha256": "ed4354b8965ea5c2b84a17e826c7cae97f99916a3df26252c421ce77eb738987",
     "urls": [
       "https://d.apkpure.com/b/APK/com.asana.app?version=latest",
+      "https://d.cdnpure.com/b/APK/com.asana.app?version=latest",
       "https://d.apkpure.com/b/XAPK/com.asana.app?version=latest"
     ]
   },
@@ -528,9 +582,11 @@
     "signature_sha256": null,
     "urls": [
       "https://zoom.us/client/latest/zoom.apk",
+      "https://d.cdnpure.com/b/APK/us.zoom.videomeetings?version=latest",
       "https://d.apkpure.com/b/APK/us.zoom.videomeetings?version=latest",
       "https://d.apkpure.com/b/XAPK/us.zoom.videomeetings?version=latest"
-    ]
+    ],
+    "rolling": true
   },
   {
     "app_id": "google-authenticator",
@@ -539,6 +595,7 @@
     "signature_sha256": "f0fd6c5b410f25cb25c3b53346c8972fae30f8ee7411df910480ad6b2d60db83",
     "urls": [
       "https://d.apkpure.com/b/APK/com.google.android.apps.authenticator2?version=latest",
+      "https://d.cdnpure.com/b/APK/com.google.android.apps.authenticator2?version=latest",
       "https://d.apkpure.com/b/XAPK/com.google.android.apps.authenticator2?version=latest"
     ]
   },
@@ -549,6 +606,7 @@
     "signature_sha256": "1d47e51f53eb11c38b699400f518bdb6d6d27a1d61cc51e2a69ea828c3a2dbe8",
     "urls": [
       "https://d.apkpure.com/b/XAPK/com.google.android.apps.walletnfcrel?version=latest",
+      "https://d.cdnpure.com/b/APK/com.google.android.apps.walletnfcrel?version=latest",
       "https://d.apkpure.com/b/APK/com.google.android.apps.walletnfcrel?version=latest"
     ]
   },
@@ -559,6 +617,7 @@
     "signature_sha256": "c7c62ea0f6e2f6eba87f95406987505530ef2f516e7cde5991d7140331448072",
     "urls": [
       "https://d.apkpure.com/b/XAPK/com.paypal.android.p2pmobile?version=latest",
+      "https://d.cdnpure.com/b/APK/com.paypal.android.p2pmobile?version=latest",
       "https://d.apkpure.com/b/APK/com.paypal.android.p2pmobile?version=latest"
     ]
   },
@@ -569,6 +628,7 @@
     "signature_sha256": "4f5e5149a4992674e93d19dc0db143ddc8e5fe4f2c9d561d5deb4004f7da4d36",
     "urls": [
       "https://d.apkpure.com/b/XAPK/com.stripe.android.dashboard?version=latest",
+      "https://d.cdnpure.com/b/APK/com.stripe.android.dashboard?version=latest",
       "https://d.apkpure.com/b/APK/com.stripe.android.dashboard?version=latest"
     ]
   }

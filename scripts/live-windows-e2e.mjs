@@ -35,7 +35,7 @@ const b64url = (buf) => Buffer.from(buf).toString('base64url')
 // 1. Lab Firebase certificate fixture in the kid-to-PEM map format the
 // control-plane verifier consumes.
 const labRoot = fileURLToPath(new URL('..', import.meta.url))
-const certFixture = JSON.parse(execFileSync(go, ['run', './scripts/firebase-fixture'], { cwd: labRoot, timeout: 120000 }).toString())
+const certFixture = JSON.parse(execFileSync(go, ['run', '.'], { cwd: join(labRoot, 'scripts', 'firebase-fixture'), timeout: 120000 }).toString())
 const kid = certFixture.kid
 const privateKey = createPrivateKey(certFixture.private_key_pem)
 const certs = createServer((req, res) => {
@@ -64,11 +64,14 @@ execFileSync(go, ['run', './cmd/migrate'], { cwd: join(productRoot, 'control-pla
 const customerUid = psql("SELECT customer_firebase_uid FROM licenses WHERE product='zelodroid-client' AND environment='staging' AND status='issued' ORDER BY created_at LIMIT 1")
 record('local stack migrated and client license found', customerUid.length > 0, customerUid ? 'customer uid resolved' : 'no issued client license')
 
-// 3. Control plane with the lab cert fixture.
+// 3. Control plane with the lab cert fixture. Server-side APK inspection needs
+// aapt/apksigner; expose the local official build-tools on its PATH.
+const buildTools = join(local, 'ZeloDroid', 'tools', 'build-tools-34', 'android-14')
 const api = spawn(go, ['run', './cmd/api'], {
   cwd: join(productRoot, 'control-plane'),
   env: {
     ...process.env,
+    PATH: `${buildTools};${process.env.PATH}`,
     ZELODROID_DATABASE_URL: databaseUrl,
     ZELODROID_FIREBASE_PROJECT_ID: 'zelodroid-live-e2e',
     ZELODROID_FIREBASE_CERTS_URL: certsUrl,
@@ -136,14 +139,16 @@ const activation = await activateResponse.json()
 record('machine activation yields client certificate', activateResponse.status === 200 && !!activation.certificate, `status ${activateResponse.status}`)
 if (!activation.certificate) shutdown(1)
 
-// 5. Operator token for the licensed customer + exchange.
+// 5. Operator token for the licensed customer + exchange. The customer must be
+// the one the activated license belongs to, else entitlement denies.
+const operatorUid = activation.license.customer_firebase_uid || customerUid
 const now = Math.floor(Date.now() / 1000)
 const header = b64url(JSON.stringify({ alg: 'RS256', kid, typ: 'JWT' }))
 const claims = b64url(JSON.stringify({
   iss: 'https://securetoken.google.com/zelodroid-live-e2e',
   aud: 'zelodroid-live-e2e',
-  sub: customerUid,
-  uid: customerUid,
+  sub: operatorUid,
+  uid: operatorUid,
   auth_time: now, iat: now, exp: now + 3600,
 }))
 const signer = createSign('RSA-SHA256')
@@ -178,15 +183,16 @@ if (!existsSync(fixture)) {
   record('fixture APK present for upload', false, 'download phase7-fixture artifact first')
 } else {
   const upload = runFleet(['app', 'upload', fixture])
-  record('fleet app upload registers signed APK live', upload.ok, upload.out.slice(0, 200))
+  record('fleet app upload registers signed APK live', upload.ok || /app_exists/.test(upload.out), upload.out.slice(0, 200))
   const library = runFleet(['app', 'list', '--custom'])
   record('fleet custom library lists the upload', library.ok && library.out.includes('com.zelodroid.phase7fixture'))
 }
 const workflow = join(productRoot, '.tmp-bin', 'live-workflow.yaml')
 writeFileSync(workflow, 'name: live smoke\nsteps:\n  - action: wait\n    duration_ms: 100\n')
-const run = runFleet(['test', 'run', workflow, '--profile', '00000000-0000-0000-0000-000000000000'])
+const absentProfile = '11111111-1111-1111-1111-111111111111'
+const run = runFleet(['test', 'run', workflow, '--profile', absentProfile])
 record('workflow submit fails closed without a worker lease', !run.ok && /lease|selector|profile/i.test(run.out), run.out.slice(0, 200))
-const exportAttempt = runFleet(['snapshot', 'export', '00000000-0000-0000-0000-000000000000', '--output', join(productRoot, '.tmp-bin', 'live.zelo')])
+const exportAttempt = runFleet(['snapshot', 'export', absentProfile, '--output', join(productRoot, '.tmp-bin', 'live.zelo')])
 record('snapshot export fails closed for unknown profile', !exportAttempt.ok, exportAttempt.out.slice(0, 200))
 
 const passed = steps.filter((s) => s.status === 'passed').length

@@ -43,9 +43,12 @@ func registerScriptExecutor(a *Agent, cfg RuntimeConfig, adb func(context.Contex
 		if len(payload.Script.Source) == 0 || len(payload.Script.Source) > 128<<10 {
 			return nil, fmt.Errorf("invalid script source size")
 		}
+		fmt.Fprintf(os.Stderr, "[script] executor entered device=%s\n", payload.DeviceID)
 		if err := checkRuntimeTarget(parent, cfg, payload.DeviceID); err != nil {
+			fmt.Fprintf(os.Stderr, "[script] runtime target failed: %v\n", err)
 			return nil, err
 		}
+		fmt.Fprintf(os.Stderr, "[script] runtime target ok\n")
 		interpreter, suffix := "node", ".js"
 		if payload.Script.Language == "python" {
 			suffix = ".py"
