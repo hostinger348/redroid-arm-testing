@@ -2,7 +2,7 @@
 
 ## Step 1 — Isolated multi-profile runtime and scheduler foundation
 
-Status: implemented, pending ARM64 fleet verification. Baseline: Phase 7 audit
+Status: Step 1 verified and complete; full Phase 8 remains open. Baseline: Phase 7 audit
 run 50515096250, tested commit 9078af5, evidence commit a26362f. Phase 6 W-12
 proved five lab clones (50472732628, ad78b22); its 34s boot p95 is historical
 lab evidence, separate from verification of the product worker.
@@ -58,3 +58,20 @@ for profile persistence; snapshot/destroy retention and orphan-volume recovery
 are covered by the storage lifecycle task.
 
 The five-profile product gate must be green before the next implementation step.
+
+## Step 1 verification and completion (2026-12-19)
+
+**Step 1 passed** on [GitHub ARM64 run 50518533602](https://github.com/hostinger348/redroid-arm-testing/actions/runs/50518533602), tested commit `0f879bb`. Local PostgreSQL control-plane and worker suites passed, including the new contract and routing tests. Both CI fixture and fleet-e2e jobs passed.
+
+| Real-worker acceptance evidence | Result |
+|---|---|
+| Five-profile cold boot batch | 15.42s (batch completion, not a measured p95 distribution) |
+| Five isolated profile screen, input, and app checks | PASS |
+| Cross-profile app isolation and persistent marker | PASS |
+| Parallel developer scripts | 5/5 passed |
+| Same-worker parallel Appium sessions | 2/2 passed |
+| Rolling profile churn | 19 cycles, 10m10s |
+| Final active leases / live runtime containers | 0 / 0 |
+| `TestPhase8FiveProfileE2E` | PASS, 667.94s |
+
+Evidence is archived in the lab at `qa-evidence/phase8-fleet-run-50518533602/phase8-fleet.jsonl`. Product/lab comparison checked 15 changed implementation files with zero hash mismatches. This closes the initial runtime and scheduler foundation gate. Full Phase 8 remains open for the subsequent scope listed above.
