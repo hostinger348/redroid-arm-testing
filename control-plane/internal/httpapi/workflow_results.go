@@ -105,8 +105,8 @@ func (a *API) applyWorkflowResult(ctx context.Context, command worker.Command) e
 	}
 	defer tx.Rollback(ctx)
 	var sessionID, runID, profileID uuid.UUID
-	var prior string
-	err = tx.QueryRow(ctx, `SELECT id,run_id,profile_id,state FROM workflow_sessions WHERE command_id=$1 AND worker_id=$2 FOR UPDATE`, command.ID, command.WorkerID).Scan(&sessionID, &runID, &profileID, &prior)
+	var prior, workflowName, evidenceMode string
+	err = tx.QueryRow(ctx, `SELECT id,run_id,profile_id,state,workflow->>'name',evidence_mode FROM workflow_sessions WHERE command_id=$1 AND worker_id=$2 FOR UPDATE`, command.ID, command.WorkerID).Scan(&sessionID, &runID, &profileID, &prior, &workflowName, &evidenceMode)
 	if err != nil {
 		return err
 	}
@@ -125,7 +125,21 @@ func (a *API) applyWorkflowResult(ctx context.Context, command worker.Command) e
 	if prior == "cancel_requested" {
 		outcome.State = "cancelled"
 	}
-	report := map[string]any{"run_id": runID, "session_id": sessionID, "profile_id": profileID, "state": outcome.State, "steps": outcome.Steps, "completed_at": command.CompletedAt}
+	var artifacts json.RawMessage
+	if err := tx.QueryRow(ctx, `SELECT COALESCE(jsonb_agg(jsonb_build_object('artifact_id',id,'name',name,'content_type',content_type,'sha256',sha256) ORDER BY name),'[]'::jsonb) FROM workflow_artifacts WHERE session_id=$1`, sessionID).Scan(&artifacts); err != nil {
+		return err
+	}
+	exitCode := 0
+	if outcome.State == "failed" {
+		exitCode = 1
+	} else if outcome.State == "cancelled" {
+		exitCode = 2
+	}
+	started := command.CreatedAt
+	if command.DispatchedAt != nil {
+		started = *command.DispatchedAt
+	}
+	report := map[string]any{"run_id": runID, "session_id": sessionID, "profile_id": profileID, "workflow": workflowName, "evidence_mode": evidenceMode, "state": outcome.State, "exit_code": exitCode, "steps": outcome.Steps, "started_at": started, "completed_at": command.CompletedAt, "artifacts": artifacts}
 	raw, err := json.Marshal(report)
 	if err != nil {
 		return err
@@ -187,7 +201,11 @@ func (a *API) applyWorkflowResult(ctx context.Context, command worker.Command) e
 		if err := tx.QueryRow(ctx, `SELECT jsonb_agg(result ORDER BY id) FROM workflow_sessions WHERE run_id=$1`, runID).Scan(&reports); err != nil {
 			return err
 		}
-		aggregate, err := json.Marshal(map[string]any{"run_id": runID, "state": state, "sessions": reports})
+		var created, completed time.Time
+		if err := tx.QueryRow(ctx, `SELECT created_at,completed_at FROM workflow_runs WHERE id=$1`, runID).Scan(&created, &completed); err != nil {
+			return err
+		}
+		aggregate, err := json.Marshal(map[string]any{"run_id": runID, "state": state, "started_at": created, "completed_at": completed, "sessions": reports})
 		if err != nil {
 			return err
 		}

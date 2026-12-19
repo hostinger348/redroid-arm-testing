@@ -93,17 +93,31 @@ func TestScreenFrameAndInputE2E(t *testing.T) {
 		t.Fatalf("frame dimensions = %dx%d", frameOne.width, frameOne.height)
 	}
 
-	// POWER is a guaranteed visual change: the next screencap is the blank
-	// suspend frame, which proves the input command reached the device.
-	power := we.env.request(t, http.MethodPost, "/v1/devices/"+deviceID+"/input", admin.Token,
-		map[string]any{"type": "key", "keycode": 26}, map[string]string{"Idempotency-Key": uuid.NewString()})
-	requireStatus(t, power, 202)
+	// Establish a known visible fixture activity before testing BACK. POWER
+	// toggles a virtual display whose initial state varies across CI runners.
+	wake := we.env.request(t, http.MethodPost, "/v1/devices/"+deviceID+"/input", admin.Token,
+		map[string]any{"type": "key", "keycode": 224}, map[string]string{"Idempotency-Key": uuid.NewString()})
+	requireStatus(t, wake, 202)
 	time.Sleep(2 * time.Second)
-
-	second := we.env.request(t, http.MethodGet, "/v1/devices/"+deviceID+"/screen/frame", admin.Token, nil, nil)
-	requireStatus(t, second, 200)
-	if bytes.Equal(sha(frameOne.image), sha(frameFromBody(t, second.Body).image)) {
-		t.Fatal("screen did not change after POWER; input did not reach the device")
+	if output, err := exec.Command("adb", "-s", serial, "shell", "am", "start", "-W", "-a", "android.settings.SETTINGS").CombinedOutput(); err != nil {
+		t.Fatalf("prepare Settings fixture: %v (%s)", err, output)
+	}
+	awake := we.env.request(t, http.MethodGet, "/v1/devices/"+deviceID+"/screen/frame", admin.Token, nil, nil)
+	requireStatus(t, awake, 200)
+	frameOne = decodeFrame(t, awake.Body)
+	back := we.env.request(t, http.MethodPost, "/v1/devices/"+deviceID+"/input", admin.Token,
+		map[string]any{"type": "key", "keycode": 4}, map[string]string{"Idempotency-Key": uuid.NewString()})
+	requireStatus(t, back, 202)
+	for deadline := time.Now().Add(12 * time.Second); ; {
+		second := we.env.request(t, http.MethodGet, "/v1/devices/"+deviceID+"/screen/frame", admin.Token, nil, nil)
+		requireStatus(t, second, 200)
+		if !bytes.Equal(sha(frameOne.image), sha(frameFromBody(t, second.Body).image)) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("screen did not change after BACK input")
+		}
+		time.Sleep(500 * time.Millisecond)
 	}
 
 	stopped := we.env.request(t, http.MethodPost, "/v1/devices/"+deviceID+"/stop", admin.Token, nil, nil)

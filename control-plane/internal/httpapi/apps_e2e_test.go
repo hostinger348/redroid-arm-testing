@@ -254,6 +254,15 @@ steps:
 			if len(download.Body) == 0 {
 				t.Fatalf("empty artifact %s", name)
 			}
+			if name == "report.json" {
+				report := decodeBody(t, download.Body)
+				if report["started_at"] == nil || report["completed_at"] == nil {
+					t.Fatal("report timing metadata missing")
+				}
+				if report["session_id"] != nil && (report["exit_code"] == nil || report["workflow"] == nil || report["artifacts"] == nil) {
+					t.Fatal("child report metadata missing")
+				}
+			}
 			if dir := os.Getenv("ZELODROID_E2E_EVIDENCE_DIR"); dir != "" {
 				if err := os.WriteFile(filepath.Join(dir, artifact["id"].(string)+"-"+name), download.Body, 0600); err != nil {
 					t.Fatal(err)
