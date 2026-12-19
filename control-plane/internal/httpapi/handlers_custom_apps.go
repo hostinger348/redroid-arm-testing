@@ -100,7 +100,7 @@ func readVerifiedAPK(w http.ResponseWriter, r *http.Request) ([]byte, apkMetadat
 			return nil, empty, false
 		}
 		if convertErr != nil {
-			httpx.Fail(w, r, http.StatusUnprocessableEntity, "invalid_aab", "The AAB could not be converted to a universal APK.")
+			httpx.Fail(w, r, http.StatusUnprocessableEntity, "invalid_aab", "The AAB could not be converted to a universal APK: "+convertErr.Error())
 			return nil, empty, false
 		}
 		data = converted

@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"strings"
 	"time"
 )
 
@@ -58,7 +59,11 @@ func convertAAB(ctx context.Context, data []byte) ([]byte, error) {
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
-		return nil, fmt.Errorf("bundletool conversion failed")
+		detail := stderr.String()
+		if len(detail) > 400 {
+			detail = detail[len(detail)-400:]
+		}
+		return nil, fmt.Errorf("bundletool conversion failed: %s", strings.TrimSpace(detail))
 	}
 	reader, err := zip.OpenReader(apks)
 	if err != nil {
