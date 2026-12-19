@@ -780,6 +780,7 @@ jobs:
             --profile "$fleet_profile" \
             --data "$STAGE_DIR" \
             --stage "$fleet_stage" \
+            --module-dir "$fleet_stage/module" \
             --validator /tmp/profile-validate \
             --schema config/profile-schema.json
           SMS_BASE_URL=http://127.0.0.1:8899 infra/sms/allocate.sh \
