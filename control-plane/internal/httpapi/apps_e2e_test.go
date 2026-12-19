@@ -132,7 +132,7 @@ func TestAppsE2E(t *testing.T) {
 	requireStatus(t, we.env.request(t, http.MethodDelete, base+"/account", admin.Token, nil, nil), 200)
 	t.Log("account binding, duplicate confirmation and tenant isolation passed")
 	requireStatus(t, we.env.request(t, http.MethodPost, base+"/start", admin.Token, nil, nil), 200)
-	defer func() { _ = we.env.request(t, http.MethodPost, base+"/stop", admin.Token, nil, nil) }()
+	defer stopRealWorkerDevice(t, we, admin.Token, deviceID)
 	for deadline := time.Now().Add(150 * time.Second); ; {
 		listed := we.env.request(t, http.MethodGet, base+"/apps", admin.Token, nil, nil)
 		if listed.Status == 200 {

@@ -52,16 +52,28 @@ func convertAAB(ctx context.Context, data []byte) ([]byte, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "java", "-jar", jar, "build-apks",
-		"--bundle="+bundle, "--output="+apks, "--mode=universal",
-		"--ks="+keystore, "--ks-pass=pass:"+storePass,
-		"--ks-key-alias="+alias, "--key-pass=pass:"+keyPass)
+	args := []string{"-jar", jar, "build-apks",
+		"--bundle=" + bundle, "--output=" + apks, "--mode=universal",
+		"--ks=" + keystore, "--ks-pass=pass:" + storePass,
+		"--ks-key-alias=" + alias, "--key-pass=pass:" + keyPass}
+	// Older bundletool releases embed an x86-64 Linux aapt2 executable. Allow
+	// deployments on ARM64 to supply the matching native build explicitly.
+	if configured := os.Getenv("ZELODROID_AAB_AAPT2"); configured != "" {
+		aapt2, err := exec.LookPath(configured)
+		if err != nil {
+			return nil, fmt.Errorf("%w: configured aapt2 is unavailable", errAABNotConfigured)
+		}
+		args = append(args, "--aapt2="+aapt2)
+	}
+	cmd := exec.CommandContext(ctx, "java", args...)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
 		detail := strings.TrimSpace(stderr.String())
-		if len(detail) > 600 {
-			detail = detail[:600]
+		detail = strings.ReplaceAll(detail, storePass, "[REDACTED]")
+		detail = strings.ReplaceAll(detail, keyPass, "[REDACTED]")
+		if len(detail) > 1200 {
+			detail = detail[len(detail)-1200:]
 		}
 		return nil, fmt.Errorf("bundletool conversion failed: %s", detail)
 	}

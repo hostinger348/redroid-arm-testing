@@ -7,6 +7,7 @@ name: ZeloDroid Phase 5 — Worker agent + control plane mTLS on ARM64
 
 on:
   push:
+    branches-ignore: [phase7-apps]
     paths:
       - '.github/workflows/phase5-worker-e2e.yml'
       - 'control-plane/**'

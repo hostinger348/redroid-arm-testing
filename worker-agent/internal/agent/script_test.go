@@ -12,7 +12,7 @@ import (
 
 // scriptHarness stubs the host commands and the control-plane side channel so
 // the script executor can run a real interpreter without a device.
-func scriptHarness(t *testing.T) (*Agent, *[]string) {
+func scriptHarness(t *testing.T) (*Agent, *[]string, *[]string) {
 	t.Helper()
 	previous := runCommand
 	t.Cleanup(func() { runCommand = previous })
@@ -55,14 +55,14 @@ func scriptHarness(t *testing.T) (*Agent, *[]string) {
 			t.Log("no artifacts uploaded")
 		}
 	})
-	return a, &calls
+	return a, &calls, &uploaded
 }
 
 func TestScriptExecutorPassed(t *testing.T) {
 	if _, err := exec.LookPath("node"); err != nil {
 		t.Skip("node interpreter required")
 	}
-	a, _ := scriptHarness(t)
+	a, _, _ := scriptHarness(t)
 	source := `console.log(JSON.stringify({step:"boot",status:"passed"}));
 console.log("plain progress line");
 console.log(JSON.stringify({step:"check",status:"passed",message:"ok"}));`
@@ -80,11 +80,30 @@ console.log(JSON.stringify({step:"check",status:"passed",message:"ok"}));`
 	}
 }
 
+func TestScriptExecutorStructuredStdoutArtifact(t *testing.T) {
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("node interpreter required")
+	}
+	a, _, uploaded := scriptHarness(t)
+	source := `console.log(JSON.stringify({step:"check",status:"passed"}));`
+	payload, _ := json.Marshal(map[string]any{"device_id": "d1439398-d3f3-426f-a4e9-43c65994d43c", "evidence_mode": "logs-only", "script": map[string]string{"name": "structured.js", "language": "javascript", "source": source}})
+	result, err := a.executors.Execute(context.Background(), Command{Type: "script.run", Payload: payload})
+	if err != nil || result["state"] != "passed" {
+		t.Fatalf("script run: %v, %v", result, err)
+	}
+	for _, name := range *uploaded {
+		if name == "script-stdout.log" {
+			return
+		}
+	}
+	t.Fatal("structured-only stdout was not saved as a log artifact")
+}
+
 func TestScriptExecutorFailureAndExitCode(t *testing.T) {
 	if _, err := exec.LookPath("node"); err != nil {
 		t.Skip("node interpreter required")
 	}
-	a, _ := scriptHarness(t)
+	a, _, _ := scriptHarness(t)
 	source := `console.log(JSON.stringify({step:"login",status:"failed",message:"wrong password"}));
 process.exitCode = 3;`
 	payload, _ := json.Marshal(map[string]any{"device_id": "d1439398-d3f3-426f-a4e9-43c65994d43c", "evidence_mode": "failure-capture", "script": map[string]string{"name": "fail.js", "language": "javascript", "source": source}})
@@ -102,7 +121,7 @@ process.exitCode = 3;`
 }
 
 func TestScriptExecutorRejectsUnknownLanguage(t *testing.T) {
-	a, _ := scriptHarness(t)
+	a, _, _ := scriptHarness(t)
 	payload, _ := json.Marshal(map[string]any{"device_id": "d1439398-d3f3-426f-a4e9-43c65994d43c", "script": map[string]string{"name": "x.rb", "language": "ruby", "source": "puts 1"}})
 	if _, err := a.executors.Execute(context.Background(), Command{Type: "script.run", Payload: payload}); err == nil {
 		t.Fatal("unknown language accepted")

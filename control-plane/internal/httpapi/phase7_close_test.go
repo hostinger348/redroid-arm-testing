@@ -7,6 +7,7 @@ import (
 	"crypto/tls"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -104,7 +105,7 @@ func TestSnapshotExportRoundTrip(t *testing.T) {
 		ref = "s3://" + bucket + "/" + key
 	}
 	complete := we.mtlsRequest(t, workerClient, http.MethodPost, "/v1/workers/"+workerID+"/commands/"+commandID+"/result", map[string]any{
-		"state": "succeeded",
+		"state":  "succeeded",
 		"result": map[string]any{"marker": marker, "marker_verified": true, "storage_ref": ref, "size_bytes": len(data), "sha256": sha},
 	})
 	requireStatus(t, complete, 200)
@@ -245,15 +246,23 @@ func realWorkerDevice(t *testing.T, we *workerEnvironment, adminToken, name stri
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	t.Cleanup(cancel)
 	binary := os.Getenv("ZELODROID_E2E_WORKER_BINARY")
 	worker := exec.CommandContext(ctx, binary, "--control-plane", we.mtls.URL, "--enroll-code", code, "--ca-cert", caPath, "--state-dir", stateDir, "--heartbeat-interval", "1s")
 	worker.Stdout, worker.Stderr = os.Stdout, os.Stderr
 	if err := worker.Start(); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { cancel(); _ = worker.Wait() })
+	workerDone := make(chan struct{})
+	var workerErr error
+	go func() { workerErr = worker.Wait(); close(workerDone) }()
+	t.Cleanup(func() { cancel(); <-workerDone })
 	for deadline := time.Now().Add(30 * time.Second); ; {
+		select {
+		case <-workerDone:
+			t.Fatalf("worker exited before enrollment: %v", workerErr)
+		default:
+		}
 		var online int
 		if err := we.env.pool.QueryRow(context.Background(), `SELECT count(*) FROM workers WHERE name=$1 AND status='online'`, name+"-worker").Scan(&online); err != nil {
 			t.Fatal(err)
@@ -270,7 +279,61 @@ func realWorkerDevice(t *testing.T, we *workerEnvironment, adminToken, name stri
 	requireStatus(t, device, 201)
 	deviceID := nestedID(t, device.Body, "device", "id")
 	requireStatus(t, we.env.request(t, http.MethodPost, "/v1/devices/"+deviceID+"/start", adminToken, nil, nil), 200)
+	t.Cleanup(func() { stopRealWorkerDevice(t, we, adminToken, deviceID) })
+	if err := waitDeviceCommand(t, we, deviceID, "device.start", 150*time.Second, workerDone); err != nil {
+		t.Fatal(err)
+	}
 	return deviceID
+}
+
+// Wait for the worker's actual command result rather than the control plane's
+// optimistic profile state. This also keeps boot time outside install timings.
+func waitDeviceCommand(t *testing.T, we *workerEnvironment, deviceID, kind string, timeout time.Duration, workerDone <-chan struct{}) error {
+	t.Helper()
+	deadline := time.Now().Add(timeout)
+	for {
+		select {
+		case <-workerDone:
+			return fmt.Errorf("worker exited before completing %s", kind)
+		default:
+		}
+		var state, detail string
+		err := we.env.pool.QueryRow(context.Background(), `SELECT state, COALESCE(last_error,'') FROM worker_commands WHERE payload->>'device_id'=$1 AND type=$2 ORDER BY created_at DESC LIMIT 1`, deviceID, kind).Scan(&state, &detail)
+		if err != nil {
+			return err
+		}
+		switch state {
+		case "succeeded":
+			return nil
+		case "failed", "expired":
+			return fmt.Errorf("%s %s: %s", kind, state, detail)
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("%s remained %s after %s", kind, state, timeout)
+		}
+		time.Sleep(250 * time.Millisecond)
+	}
+}
+
+// Each test owns one container on the single fixed ADB port. Complete its stop
+// before killing the agent or starting the next test's worker.
+func stopRealWorkerDevice(t *testing.T, we *workerEnvironment, adminToken, deviceID string) {
+	t.Helper()
+	result, err := we.env.doRequest(http.MethodPost, "/v1/devices/"+deviceID+"/stop", adminToken, nil, nil)
+	if err == nil && result.Status == http.StatusOK {
+		err = waitDeviceCommand(t, we, deviceID, "device.stop", 20*time.Second, nil)
+	} else if err == nil {
+		err = fmt.Errorf("stop returned HTTP %d", result.Status)
+	}
+	if err == nil {
+		return
+	}
+	t.Errorf("could not stop fixture %s through worker: %v", deviceID, err)
+	// Only remove this test's own container so a failed test cannot poison the
+	// next one. The test still fails if the normal stop command failed.
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	_ = exec.CommandContext(ctx, "docker", "rm", "-f", "zelodroid-"+deviceID[:12]).Run()
 }
 
 // TestScriptE2E drives a real Python script through the compiled worker on a
@@ -286,7 +349,7 @@ func TestScriptE2E(t *testing.T) {
 	we := setupWorkerEnvironment(t)
 	admin := we.env.seedIdentity(t, "script-e2e-admin", "admin")
 	deviceID := realWorkerDevice(t, we, admin.Token, "script-e2e")
-	source := "import json, os\nprint(json.dumps({'step':'env','status':'passed','message':os.environ['ZELODROID_DEVICE_ID']}))\nprint(json.dumps({'step':'done','status':'passed'}))\n"
+	source := "import json, os, subprocess\nprint(json.dumps({'step':'env','status':'passed','message':os.environ['ZELODROID_DEVICE_ID']}))\nboot = subprocess.check_output(['adb','-s',os.environ['ZELODROID_ADB_SERIAL'],'shell','getprop','sys.boot_completed'], text=True, timeout=10).strip()\nassert boot == '1', 'device is not booted'\nprint(json.dumps({'step':'device-boot','status':'passed'}))\n"
 	queued := we.env.request(t, http.MethodPost, "/v1/tests/run", admin.Token, map[string]any{"script_name": "e2e.py", "script_language": "python", "script_source": source, "profiles": []string{deviceID}}, nil)
 	requireStatus(t, queued, 202)
 	runID := nestedID(t, queued.Body, "run_id")
@@ -321,7 +384,9 @@ func TestScriptE2E(t *testing.T) {
 		if err := os.WriteFile(scriptPath, []byte(source), 0600); err != nil {
 			t.Fatal(err)
 		}
-		out, err := exec.Command(fleet, "script", "run", scriptPath, "--profile", deviceID, "--format", "json").CombinedOutput()
+		command := exec.Command(fleet, "script", "run", scriptPath, "--profile", deviceID, "--format", "json", "--url", we.env.server.URL)
+		command.Env = append(os.Environ(), "FLEET_ACCESS_TOKEN="+admin.Token, "FLEET_ACTIVATION="+admin.Certificate)
+		out, err := command.CombinedOutput()
 		if err != nil {
 			t.Fatalf("fleet script run: %v: %s", err, out)
 		}
@@ -380,8 +445,7 @@ func TestCatalogInstallE2E(t *testing.T) {
 	if err := os.WriteFile(manifestPath, raw, 0600); err != nil {
 		t.Fatal(err)
 	}
-	os.Setenv("ZELODROID_CATALOG_MANIFEST", manifestPath)
-	t.Cleanup(func() { os.Unsetenv("ZELODROID_CATALOG_MANIFEST") })
+	t.Setenv("ZELODROID_CATALOG_MANIFEST", manifestPath)
 	we := setupWorkerEnvironment(t)
 	admin := we.env.seedIdentity(t, "catalog-e2e-admin", "admin")
 	deviceID := realWorkerDevice(t, we, admin.Token, "catalog-e2e")
@@ -404,6 +468,9 @@ func TestCatalogInstallE2E(t *testing.T) {
 	started := time.Now()
 	install := we.env.request(t, http.MethodPost, "/v1/devices/"+deviceID+"/apps/install", admin.Token, map[string]string{"app_id": appID}, nil)
 	requireStatus(t, install, 202)
+	if err := waitDeviceCommand(t, we, deviceID, "apps.install", 30*time.Second, nil); err != nil {
+		t.Fatal(err)
+	}
 	for {
 		apps := we.env.request(t, http.MethodGet, "/v1/devices/"+deviceID+"/apps", admin.Token, nil, nil)
 		requireStatus(t, apps, 200)

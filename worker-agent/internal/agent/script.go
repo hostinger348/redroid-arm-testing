@@ -109,17 +109,17 @@ func registerScriptExecutor(a *Agent, cfg RuntimeConfig, adb func(context.Contex
 		}
 		fmt.Fprintf(os.Stderr, "[script] interpreter started pid=%d\n", cmd.Process.Pid)
 		results := make([]stepResult, 0)
-		var plainLog strings.Builder
+		var stdoutLog strings.Builder
 		state := "passed"
 		last := time.Now()
 		scanner := bufio.NewScanner(stdout)
 		scanner.Buffer(make([]byte, 64<<10), 1<<20)
 		for scanner.Scan() {
 			line := scanner.Bytes()
+			stdoutLog.Write(line)
+			stdoutLog.WriteByte('\n')
 			var step scriptStepLine
 			if json.Unmarshal(line, &step) != nil || step.Step == "" || (step.Status != "passed" && step.Status != "failed") {
-				plainLog.Write(line)
-				plainLog.WriteByte('\n')
 				continue
 			}
 			result := stepResult{Index: len(results) + 1, Action: step.Step, Status: step.Status, DurationMS: time.Since(last).Milliseconds(), Error: step.Message}
@@ -176,7 +176,7 @@ func registerScriptExecutor(a *Agent, cfg RuntimeConfig, adb func(context.Contex
 			_, _ = adb(ctx, "shell", "rm", "-f", remoteVideo)
 		}
 		fmt.Fprintf(os.Stderr, "[script] uploading logs state=%s\n", state)
-		if err := uploadLog("script-stdout.log", []byte(plainLog.String())); err != nil {
+		if err := uploadLog("script-stdout.log", []byte(stdoutLog.String())); err != nil {
 			state = "failed"
 		}
 		if err := uploadLog("script-stderr.log", stderr.Bytes()); err != nil {

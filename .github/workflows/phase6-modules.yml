@@ -6,6 +6,7 @@ name: ZeloDroid Phase 6 — Module integration (ARM64)
 
 on:
   push:
+    branches-ignore: [phase7-apps]
     paths:
       - '.github/workflows/phase6-modules.yml'
       - 'infra/**'

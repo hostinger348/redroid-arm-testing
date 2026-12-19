@@ -52,25 +52,31 @@ scheduler/warm pool, full snapshot lifecycle.
   50481414850, 50482043429; Phase 5 regression 50482529339.
 - Final close-out run: 50510584338 (commit 5d3dc93).
 
-## Completion mark (2026-12-19, owner sleeping — no further runs)
+## Close-out verification (2026-12-19)
 
 Phase 7 **core is complete and verified**: local Go suites green (migrations to
 00016), client vitest 144/144, live native Windows e2e 9/9, and the earlier green
 ARM64 runs prove apps install/uninstall, workflows + parallel + evidence modes,
 snapshot export contract, script-run contract and OpenAPI/REST parity.
 
-Three *additional real-device* proofs remain open and are **deferred to the next
-working session** (owner forbade new runs tonight; these need non-trivial fixes):
+The three failures in run `50510584338` were traced to two concrete causes.
 
-1. `TestAABUploadConverts` — bundletool `build-apks` hits a `Stream closed`
-   UncheckedIOException in its external-command output capturer on the CI
-   runner (reproduces on Java 17 and 21; works on a local JDK 21 desktop).
-   AAB conversion code is correct locally; CI environment issue.
-2. `TestScriptE2E` — on-device script run never reaches the executor in CI
-   (no executor trace); needs worker-side investigation.
-3. `TestCatalogInstallE2E` — on-device catalog install list timed out (504);
-   catalog install mechanics are otherwise proven by `TestAppsE2E` custom
-   install and the worker bundle unit test.
+1. `TestAABUploadConverts` — the pinned bundletool 1.17.2 archive includes an
+   x86-64 Linux `aapt2` (ELF machine 62) while the runner is AArch64.
+   `ZELODROID_AAB_AAPT2` now allows an explicit native executable. CI uses the
+   official Google Maven `9.5.0-alpha08-16409357-linux_arm64` artifact, verified
+   as ELF machine 183 and SHA-256 pinned. The same override passed conversion
+   of the downloaded CI fixture on the local Windows JDK 21 host.
+2. `TestScriptE2E` and `TestCatalogInstallE2E` — the shared lab worker fixture
+   called `defer cancel()` inside the setup helper, terminating the worker as
+   soon as it returned. The fixture now owns the process until test cleanup,
+   waits for the actual start command result and completes its stop before
+   releasing the fixed ADB port. Script stdout is retained even when it
+   contains only structured steps, and the CLI test uses fixture authentication.
+
+The targeted changes await one final ARM64 close-out run. Local verification
+passed both Go suites against PostgreSQL migration 00016, the downloaded AAB
+fixture conversion (JDK 21, explicit Windows AAPT2), and desktop vitest 144/144.
 
 Owner-accepted limit: the 57 publisher APK binaries are operator-supplied
 deployment assets (see CATALOG.md).

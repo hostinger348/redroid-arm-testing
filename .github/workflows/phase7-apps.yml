@@ -2,6 +2,11 @@ name: ZeloDroid Phase 7 - Custom apps
 
 on:
   workflow_dispatch:
+    inputs:
+      source_catalog:
+        description: Run the optional publisher APK provenance sourcing job
+        type: boolean
+        default: false
   push:
     branches: [phase7-apps]
 
@@ -87,6 +92,7 @@ jobs:
             fixture.aab
 
   catalog-source:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.source_catalog }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -176,9 +182,18 @@ jobs:
         run: |
           set -euo pipefail
           curl -fsSL -o "$RUNNER_TEMP/bundletool.jar" https://github.com/google/bundletool/releases/download/1.17.2/bundletool-all-1.17.2.jar
+          # Bundletool 1.17.2 embeds an x86-64 aapt2 for Linux. Use the pinned
+          # official AArch64 build from Google Maven on this ARM64 runner.
+          curl -fsSL -o "$RUNNER_TEMP/aapt2-arm64.jar" https://dl.google.com/dl/android/maven2/com/android/tools/build/aapt2/9.5.0-alpha08-16409357/aapt2-9.5.0-alpha08-16409357-linux_arm64.jar
+          echo "235df12381c9038bc76ebcfded84f009834ba35298a35433c6fc2dac6a44fdb  $RUNNER_TEMP/aapt2-arm64.jar" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/aapt2-arm64"
+          unzip -q "$RUNNER_TEMP/aapt2-arm64.jar" -d "$RUNNER_TEMP/aapt2-arm64"
+          chmod +x "$RUNNER_TEMP/aapt2-arm64/aapt2"
+          "$RUNNER_TEMP/aapt2-arm64/aapt2" version
           keytool -genkeypair -keystore "$RUNNER_TEMP/aab.jks" -storepass fixture -keypass fixture -alias aab -keyalg RSA -keysize 2048 -validity 7 -dname 'CN=ZeloDroid lab AAB'
           {
             echo "ZELODROID_BUNDLETOOL_JAR=$RUNNER_TEMP/bundletool.jar"
+            echo "ZELODROID_AAB_AAPT2=$RUNNER_TEMP/aapt2-arm64/aapt2"
             echo "ZELODROID_AAB_KEYSTORE=$RUNNER_TEMP/aab.jks"
             echo "ZELODROID_AAB_KEYSTORE_PASSWORD=fixture"
             echo "ZELODROID_AAB_KEY_ALIAS=aab"

@@ -26,9 +26,10 @@ publisher APK *binaries* are deployment assets supplied by the operator (see
 
 ## Verification
 
-- `TestCatalogInstallE2E` (lab, ARM64) pins real publisher APKs downloaded from
-  official distribution pages at run time and proves a catalog install lands on
-  a running Redroid profile within thirty seconds.
+- `TestCatalogInstallE2E` (lab, ARM64) pins a signed laboratory fixture in the
+  deployment catalog, verifies its metadata and publisher-signer field, and
+  proves the catalog installation path on a running Redroid profile. Actual
+  publisher APKs are supplied by the operator under the accepted scope.
 - `TestAppsE2E` proves custom APK upload, metadata extraction, install,
   uninstall and per-profile app state on a real device.
 - `TestBundleInstallUsesInstallMultiple` (worker unit) proves split-bundle
@@ -39,8 +40,8 @@ publisher APK *binaries* are deployment assets supplied by the operator (see
 Mirror sites (APKMirror/APKPure/Uptodown) enforce bot protection, so automated
 bulk download of all 57 publisher APKs from CI is not reliable; the
 `catalog-source` CI job therefore reports per-app sourcing status rather than
-guaranteeing 57/57. The catalog install mechanics are proven with official
-direct-download APKs; the full 57-binary set is an operator deployment asset,
+guaranteeing 57/57. The catalog install mechanics use a signed laboratory
+fixture; the full 57-binary set is an operator deployment asset,
 exactly like the Phase 6 keybox material. An operator runs `fetch.sh` from a
 network the mirrors accept (or supplies approved APKs), verifies signatures, and
 points `ZELODROID_CATALOG_MANIFEST` at the resulting manifest. Until then the
