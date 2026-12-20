@@ -159,5 +159,8 @@ func TestPhase8SLOAndP0Contracts(t *testing.T) {
 	requireStatus(t, operator("POST", "/v1/operations/incidents/"+incidentID+"/regression", map[string]any{"sessions": 1000, "leaks": 0, "evidence_reference": "synthetic contract fixture"}), 409)
 	requireStatus(t, we.env.request(t, "POST", "/v1/operations/incidents/"+incidentID+"/triage", admin.Token, map[string]any{"postmortem": "fixture root cause", "prevention": "fixture regression", "tenant_notified": true}, nil), 200)
 	requireStatus(t, operator("POST", "/v1/operations/incidents/"+incidentID+"/regression", map[string]any{"sessions": 999, "leaks": 0, "evidence_reference": "synthetic contract fixture"}), 400)
+	requireStatus(t, operator("POST", "/v1/operations/incidents/"+incidentID+"/regression", map[string]any{"sessions": 1000, "leaks": 0, "evidence_reference": "synthetic contract fixture"}), 409)
+	requireStatus(t, operator("POST", "/v1/operations/deployments", map[string]any{"revision": "rollback-fixture", "completed_at": time.Now().Add(-time.Hour), "action": "rollback", "incident_id": incidentID}), 409)
+	requireStatus(t, operator("POST", "/v1/operations/deployments", map[string]any{"revision": "rollback-fixture", "completed_at": time.Now(), "action": "rollback", "incident_id": incidentID}), 201)
 	requireStatus(t, operator("POST", "/v1/operations/incidents/"+incidentID+"/regression", map[string]any{"sessions": 1000, "leaks": 0, "evidence_reference": "synthetic contract fixture only; no actual load claim"}), 200)
 }

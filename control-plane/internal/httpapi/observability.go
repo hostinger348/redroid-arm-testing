@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -66,7 +67,11 @@ func (a *API) recordHTTP(r *http.Request, status int, duration time.Duration) {
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), time.Second)
 	defer cancel()
-	_, err := a.pool.Exec(ctx, `INSERT INTO telemetry_http_minute(minute,method,route,status,bucket_ms,samples,duration_ms) VALUES(date_trunc('minute',now()),$1,$2,$3,$4,1,$5) ON CONFLICT(minute,method,route,status,bucket_ms) DO UPDATE SET samples=telemetry_http_minute.samples+1,duration_ms=telemetry_http_minute.duration_ms+EXCLUDED.duration_ms`, method, routePattern(r), status, latencyBucket(ms), ms)
+	violation := 0
+	if ms >= 500 {
+		violation = 1
+	}
+	_, err := a.pool.Exec(ctx, `INSERT INTO telemetry_http_minute(minute,method,route,status,bucket_ms,samples,duration_ms,threshold_violations_500) VALUES(date_trunc('minute',now()),$1,$2,$3,$4,1,$5,$6) ON CONFLICT(minute,method,route,status,bucket_ms) DO UPDATE SET samples=telemetry_http_minute.samples+1,duration_ms=telemetry_http_minute.duration_ms+EXCLUDED.duration_ms,threshold_violations_500=telemetry_http_minute.threshold_violations_500+EXCLUDED.threshold_violations_500`, method, routePattern(r), status, latencyBucket(ms), ms, violation)
 	if err != nil {
 		a.logger.Debug("request telemetry unavailable", "request_id", httpx.RequestIDFrom(r.Context()))
 	}
@@ -194,7 +199,60 @@ func (a *API) metrics(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
-	_, _ = w.Write(out.Bytes())
+	_, _ = w.Write(groupMetricFamilies(out.String()))
+}
+
+// Prometheus text exposition requires all samples of one family to be
+// contiguous, with its TYPE preceding the first sample.
+func groupMetricFamilies(raw string) []byte {
+	var order []string
+	families := map[string][]string{}
+	types := map[string]string{}
+	for _, line := range strings.Split(strings.TrimSuffix(raw, "\n"), "\n") {
+		if line == "" {
+			continue
+		}
+		if strings.HasPrefix(line, "# TYPE ") {
+			fields := strings.Fields(line)
+			if len(fields) == 4 {
+				types[fields[2]] = fields[3]
+			}
+			continue
+		}
+		name := line
+		if end := strings.IndexAny(line, "{ \t"); end >= 0 {
+			name = line[:end]
+		}
+		family := name
+		for _, suffix := range []string{"_bucket", "_count", "_sum"} {
+			if strings.HasSuffix(name, suffix) {
+				base := strings.TrimSuffix(name, suffix)
+				if types[base] == "histogram" {
+					family = base
+					break
+				}
+			}
+		}
+		if _, ok := families[family]; !ok {
+			order = append(order, family)
+		}
+		families[family] = append(families[family], line)
+	}
+	var out strings.Builder
+	for _, family := range order {
+		if kind := types[family]; kind != "" {
+			fmt.Fprintf(&out, "# TYPE %s %s\n", family, kind)
+		}
+		for _, line := range families[family] {
+			out.WriteString(line)
+			out.WriteByte('\n')
+		}
+	}
+	return []byte(out.String())
+}
+
+func prometheusLabel(value string) string {
+	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\n", `\n`).Replace(value) + `"`
 }
 
 func (a *API) writeMetrics(ctx context.Context, out *bytes.Buffer) error {
@@ -318,7 +376,7 @@ func (a *API) writeMetrics(ctx context.Context, out *bytes.Buffer) error {
 			rows.Close()
 			return err
 		}
-		labels := fmt.Sprintf("suite=%q", suite)
+		labels := "suite=" + prometheusLabel(suite)
 		if sessionH[labels] == nil {
 			sessionH[labels] = &histogram{}
 		}

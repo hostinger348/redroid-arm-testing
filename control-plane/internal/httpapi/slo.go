@@ -31,7 +31,13 @@ func evaluateSLO(name, dimension string, value, target float64, samples, violati
 	remaining := math.Max(0, 1-float64(violations)/float64(samples)/budget)
 	r.BudgetRemaining = &remaining
 	r.Status = "healthy"
-	if (less && value >= target) || (!less && value < target) || remaining <= 0 {
+	thresholdExceeded := less && value >= target
+	// The API percentile is an upper bucket bound. A bound of 500ms
+	// does not prove a violation; the exact threshold counter does.
+	if name == "api_latency_p99" && value == target {
+		thresholdExceeded = false
+	}
+	if thresholdExceeded || (!less && value < target) || remaining <= 0 {
 		r.Status = "breached"
 	}
 	return r
@@ -101,7 +107,7 @@ func (a *API) ComputeSLO(ctx context.Context) error {
 		}
 		results = append(results, evaluateSLO(boot.name, "", p95, boot.target, total, violations, .05, true))
 	}
-	rows, err := tx.Query(ctx, `SELECT method||' '||route,bucket_ms,sum(samples)::bigint FROM telemetry_http_minute WHERE minute>=now()-interval '7 days' AND status<>101 AND route NOT LIKE '%/health%' GROUP BY method,route,bucket_ms`)
+	rows, err := tx.Query(ctx, `SELECT method||' '||route,bucket_ms,sum(samples)::bigint,sum(GREATEST(threshold_violations_500,CASE WHEN bucket_ms=0 OR bucket_ms>500 THEN samples ELSE 0 END))::bigint FROM telemetry_http_minute WHERE minute>=now()-interval '7 days' AND status<>101 AND route NOT LIKE '%/health%' GROUP BY method,route,bucket_ms`)
 	if err != nil {
 		return err
 	}
@@ -113,8 +119,8 @@ func (a *API) ComputeSLO(ctx context.Context) error {
 	for rows.Next() {
 		var route string
 		var bucket int
-		var count int64
-		if err := rows.Scan(&route, &bucket, &count); err != nil {
+		var count, violations int64
+		if err := rows.Scan(&route, &bucket, &count, &violations); err != nil {
 			rows.Close()
 			return err
 		}
@@ -124,9 +130,7 @@ func (a *API) ComputeSLO(ctx context.Context) error {
 		d := endpoints[route]
 		d.counts[bucket] += count
 		d.total += count
-		if bucket == 0 || bucket > 500 {
-			d.violations += count
-		}
+		d.violations += violations
 	}
 	err = rows.Err()
 	rows.Close()

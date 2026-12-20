@@ -32,4 +32,21 @@ func TestSLOErrorBudgetAndEmptyWindow(t *testing.T) {
 	if result := percentageSLO("session", 99, 100, 99, .01); result.Status != "breached" || *result.BudgetRemaining != 0 {
 		t.Fatalf("exhausted budget: %+v", result)
 	}
+	if result := evaluateSLO("api_latency_p99", "GET /test", 500, 500, 100, 0, .01, true); result.Status != "healthy" {
+		t.Fatalf("500ms upper bound with no violations: %+v", result)
+	}
+	if result := evaluateSLO("api_latency_p99", "GET /test", 500, 500, 100, 1, .01, true); result.Status != "breached" {
+		t.Fatalf("exact threshold exhausts budget: %+v", result)
+	}
+}
+
+func TestMetricFamilyGroupingAndLabelEscaping(t *testing.T) {
+	raw := "# TYPE requests counter\n# TYPE latency histogram\nrequests{id=\"one\"} 1\nlatency_bucket{id=\"one\",le=\"1\"} 1\nrequests{id=\"two\"} 2\nlatency_count{id=\"one\"} 1\n"
+	want := "# TYPE requests counter\nrequests{id=\"one\"} 1\nrequests{id=\"two\"} 2\n# TYPE latency histogram\nlatency_bucket{id=\"one\",le=\"1\"} 1\nlatency_count{id=\"one\"} 1\n"
+	if got := string(groupMetricFamilies(raw)); got != want {
+		t.Fatalf("incorrect metric families:\n%s", got)
+	}
+	if got := prometheusLabel("a\tb\n\\\""); got != "\"a\tb\\n\\\\\\\"\"" {
+		t.Fatalf("incorrect Prometheus label escaping: %q", got)
+	}
 }

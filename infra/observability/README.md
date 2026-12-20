@@ -28,7 +28,7 @@ The control plane computes service objectives every minute. Session success,
 boot and API latency, and artifact upload success use seven-day windows.
 Uptime uses the current month, starting at the first recorded observation on
 a new installation; missing observed-period minutes count against uptime.
-The API p99 uses the upper boundary of the stored latency histogram bucket.
+The API p99 uses the upper boundary of the stored latency histogram bucket. The error budget counts requests at or above 500 ms exactly. Historical samples in the 500 ms bucket cannot distinguish exact-threshold requests from faster requests.
 The Windows Administration page displays measured values, sample counts,
 remaining error budget, open alerts and tenant-scoped incident records.
 
@@ -55,7 +55,6 @@ The incident decision is immediate rollback within 60 minutes, stack-overlap
 comparison from 60 to 180 minutes, and investigation beyond that window.
 The gate remains frozen during an open P0 or exhausted SLO budget. Incident
 triage records the decision, postmortem, prevention and actual customer
-disclosure; overdue disclosure queues another operator alert. Closing the
-incident requires trusted regression evidence for at least 1000 sessions with
+disclosure; overdue disclosure queues another operator alert. For rollback-required incidents, record the completed rollback through `POST /v1/operations/deployments` with `action: rollback`, the restored revision and `incident_id`. The completion timestamp must follow detection. Closing the incident requires trusted regression evidence for at least 1000 sessions with
 zero leaks. Actual rollback/deploy execution, live provider credentials and
 the final 1000-session acceptance belong to the later deployment/test steps.

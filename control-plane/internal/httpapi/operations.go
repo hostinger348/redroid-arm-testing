@@ -82,7 +82,7 @@ func (a *API) operationStatus(w http.ResponseWriter, r *http.Request) {
 		a.mapError(w, r, err)
 		return
 	}
-	if err := a.pool.QueryRow(ctx, `SELECT COALESCE(jsonb_agg(jsonb_build_object('id',id,'profile_id',profile_id,'egress_ip',host(egress_ip),'detected_at',detected_at,'rollback_decision',rollback_decision,'rationale',rationale,'postmortem',postmortem,'prevention',prevention,'tenant_notified_at',tenant_notified_at,'regression_sessions',regression_sessions,'regression_leaks',regression_leaks,'resolved_at',resolved_at) ORDER BY detected_at DESC),'[]'::jsonb) FROM (SELECT * FROM operations_incidents WHERE tenant_id=$1 ORDER BY detected_at DESC LIMIT 100) i`, principal.TenantID).Scan(&incidents); err != nil {
+	if err := a.pool.QueryRow(ctx, `SELECT COALESCE(jsonb_agg(jsonb_build_object('id',id,'profile_id',profile_id,'egress_ip',host(egress_ip),'detected_at',detected_at,'rollback_decision',rollback_decision,'rationale',rationale,'postmortem',postmortem,'prevention',prevention,'tenant_notified_at',tenant_notified_at,'regression_sessions',regression_sessions,'regression_leaks',regression_leaks,'resolved_at',resolved_at,'rollback_revision',rollback_revision,'rollback_completed_at',rollback_completed_at) ORDER BY detected_at DESC),'[]'::jsonb) FROM (SELECT * FROM operations_incidents WHERE tenant_id=$1 ORDER BY detected_at DESC LIMIT 100) i`, principal.TenantID).Scan(&incidents); err != nil {
 		a.mapError(w, r, err)
 		return
 	}
@@ -165,9 +165,10 @@ func (a *API) deploymentGate(w http.ResponseWriter, r *http.Request) {
 
 func (a *API) recordDeployment(w http.ResponseWriter, r *http.Request) {
 	var request struct {
-		Revision    string    `json:"revision"`
-		CompletedAt time.Time `json:"completed_at"`
-		Action      string    `json:"action"`
+		Revision    string     `json:"revision"`
+		CompletedAt time.Time  `json:"completed_at"`
+		Action      string     `json:"action"`
+		IncidentID  *uuid.UUID `json:"incident_id,omitempty"`
 	}
 	if err := httpx.DecodeJSON(w, r, &request); err != nil || strings.TrimSpace(request.Revision) == "" || len(request.Revision) > 128 || request.CompletedAt.IsZero() || request.CompletedAt.After(time.Now().Add(time.Minute)) || (request.Action != "deploy" && request.Action != "rollback" && request.Action != "critical") {
 		httpx.Fail(w, r, 400, "invalid_request", "Valid deployment revision, completion time and action required.")
@@ -182,7 +183,33 @@ func (a *API) recordDeployment(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, r, 409, "deployment_frozen", "Non-critical deployment is frozen.")
 		return
 	}
-	if _, err := a.pool.Exec(r.Context(), `INSERT INTO operations_deployments(revision,completed_at) VALUES($1,$2) ON CONFLICT(revision) DO UPDATE SET completed_at=GREATEST(operations_deployments.completed_at,EXCLUDED.completed_at)`, request.Revision, request.CompletedAt); err != nil {
+	if request.IncidentID != nil && (request.Action != "rollback" || *request.IncidentID == uuid.Nil) {
+		httpx.Fail(w, r, 400, "invalid_request", "Incident completion requires a rollback action.")
+		return
+	}
+	ctx := r.Context()
+	tx, err := a.pool.Begin(ctx)
+	if err != nil {
+		a.mapError(w, r, err)
+		return
+	}
+	defer tx.Rollback(ctx)
+	if request.IncidentID != nil {
+		result, err := tx.Exec(ctx, `UPDATE operations_incidents SET rollback_revision=$2,rollback_completed_at=$3 WHERE id=$1 AND resolved_at IS NULL AND rollback_decision='rollback' AND detected_at<=$3`, *request.IncidentID, request.Revision, request.CompletedAt)
+		if err != nil {
+			a.mapError(w, r, err)
+			return
+		}
+		if result.RowsAffected() == 0 {
+			httpx.Fail(w, r, 409, "rollback_unrecorded", "Open rollback-required incident and a completion time after detection are required.")
+			return
+		}
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO operations_deployments(revision,completed_at) VALUES($1,$2) ON CONFLICT(revision) DO UPDATE SET completed_at=GREATEST(operations_deployments.completed_at,EXCLUDED.completed_at)`, request.Revision, request.CompletedAt); err != nil {
+		a.mapError(w, r, err)
+		return
+	}
+	if err := tx.Commit(ctx); err != nil {
 		a.mapError(w, r, err)
 		return
 	}
@@ -204,13 +231,13 @@ func (a *API) incidentRegression(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, r, 400, "invalid_request", "A verified reference to at least 1000 zero-leak chaos sessions is required.")
 		return
 	}
-	result, err := a.pool.Exec(r.Context(), `UPDATE operations_incidents SET regression_sessions=$2,regression_leaks=$3,regression_reference=$4,resolved_at=now() WHERE id=$1 AND resolved_at IS NULL AND NULLIF(postmortem,'') IS NOT NULL AND NULLIF(prevention,'') IS NOT NULL AND tenant_notified_at IS NOT NULL AND rollback_decision<>'compare_pending'`, id, request.Sessions, request.Leaks, request.Evidence)
+	result, err := a.pool.Exec(r.Context(), `UPDATE operations_incidents SET regression_sessions=$2,regression_leaks=$3,regression_reference=$4,resolved_at=now() WHERE id=$1 AND resolved_at IS NULL AND NULLIF(postmortem,'') IS NOT NULL AND NULLIF(prevention,'') IS NOT NULL AND tenant_notified_at IS NOT NULL AND rollback_decision<>'compare_pending' AND (rollback_decision<>'rollback' OR rollback_completed_at IS NOT NULL)`, id, request.Sessions, request.Leaks, request.Evidence)
 	if err != nil {
 		a.mapError(w, r, err)
 		return
 	}
 	if result.RowsAffected() == 0 {
-		httpx.Fail(w, r, 409, "incident_unresolved", "Incident triage, postmortem, prevention and tenant disclosure must be recorded.")
+		httpx.Fail(w, r, 409, "incident_unresolved", "Incident triage, postmortem, prevention, tenant disclosure and any required rollback completion must be recorded.")
 		return
 	}
 	httpx.WriteJSON(w, 200, map[string]bool{"resolved": true})
