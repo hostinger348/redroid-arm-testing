@@ -107,7 +107,7 @@ execution, a due warm health check and confirmed cleanup.
 
 ## Step 3 — Snapshot creation, restore and storage lifecycle
 
-Implemented; real ARM64 acceptance pending. Native isolated workers opt in with
+Implemented and real ARM64 acceptance passed. Native isolated workers opt in with
 `--snapshot-registry 127.0.0.1:5000`. Provision the local registry with
 `infra/provision/snapshot-registry.sh`. The control plane requires a configured
 S3 artifact store and `ZELODROID_SNAPSHOT_KEY_FILE` pointing to a protected
@@ -143,3 +143,43 @@ capture/CLI export, local restore, corruption rejection, portable restore using
 a fresh worker identity and cleared fixture cache on the runner, expiry and
 profile purge. A physical multi-host performance distribution and the 15s
 snapshot boot p95 SLO remain part of the final load acceptance gate.
+
+### Step 3 verification and completion (2026-12-20)
+
+**Step 3 verified complete for the snapshot and storage lifecycle** on [ARM64 run 50600796754](https://github.com/hostinger348/redroid-arm-testing/actions/runs/50600796754), tested commit `6af6ab6`. Both CI jobs and registry layer GC passed. The same run reverified Step 2 (3/3 real sessions, one execution slot and one warm slot, zero remaining leases, 78.39s).
+
+| Check | Observed evidence |
+|---|---|
+| Docker/OCI and independent `/data` capture | PASS, 53.66s |
+| Encrypted S3 artifact verified by CLI export | 665,297,893 bytes, matching SHA-256 |
+| Local authenticated cached restore | PASS, 5.06s end-to-end; 3.14s worker; 2.74s boot |
+| Portable restore with fresh worker and empty fixture image/volume cache | PASS, 23.32s end-to-end; 22.47s worker; 2.76s boot |
+| Corrupt canonical object, wrong-tenant export, running-profile restore | Rejected; previous profile storage preserved |
+| Snapshot expiry, encrypted object and cache deletion | PASS |
+| Profile storage purge and offline registry GC | PASS |
+| `TestPhase8SnapshotLifecycleE2E` | PASS, 105.94s |
+
+The authenticated worker-local data checkpoint cache binds its encryption key to
+the canonical snapshot digest, confirms the artifact remains available, and
+reuses the verified local OCI image. An absent or invalid local cache uses the
+full canonical S3 archive. Cache artifacts are removed with the snapshot.
+
+Prior attempts are retained as historical evidence: run `50576126242` failed
+before snapshot execution because the lab S3 image digest was transcribed
+incorrectly, corrected in `343f170`. Run `50576720112` captured 665,499,542 bytes
+in 61.50s and restored successfully in 21.88s before encountering an invalid
+fixture drain URL (404). The test was corrected to use the real worker drain
+service and the local encrypted data cache was implemented and verified in
+`6af6ab6`.
+
+Lab evidence: `qa-evidence/phase8-snapshot-run-50600796754/phase8-snapshot.jsonl`
+and `phase8-rolling.jsonl`. Product/lab hash comparison: 27 implementation files
+and four desktop files, zero mismatches. Local Go suites and Windows typecheck
+plus 144/144 vitest passed. REST/OpenAPI parity: 77 operations / 66 paths.
+
+The portable test cleared the fixture's local image and volume and restored via
+a separate enrolled worker and state directory on the same ARM64 runner. A
+physical cross-host run and a statistically measured boot/restore p95 remain
+for the final cluster/load verification. The observed cached local restore met
+the single-sample 15-second target. Steps 1–3 are complete; Step 4 gateway
+network isolation and two-layer fail-closed enforcement is the next phase block.
