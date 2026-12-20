@@ -183,3 +183,33 @@ physical cross-host run and a statistically measured boot/restore p95 remain
 for the final cluster/load verification. The observed cached local restore met
 the single-sample 15-second target. Steps 1–3 are complete; Step 4 gateway
 network isolation and two-layer fail-closed enforcement is the next phase block.
+
+### Final Step 2 / Step 3 product audit (2026-12-20)
+
+Reviewed the Fleet Engineering Addendum, rolling scheduler and warm-pool
+contracts, snapshot capture/restore/retention and product/lab parity against
+run 50600796754. Confirmed and fixed three defects in `1c01aa0`:
+
+- Snapshot deletion and automatic expiry now lock the backup row and recheck
+  running restore reservations in a fresh statement. Pruning also checks
+  active restores before object removal.
+- A bounded cleanup batch skips snapshots waiting on worker cleanup or with
+  exhausted cleanup attempts, so older stalled rows cannot starve new deletes.
+- Pre-dispatch rolling cancellation now records exit code 2 and generates child
+  JUnit evidence as well as JSON. A session row lock preserves terminal results.
+
+Focused PostgreSQL regressions passed (concurrent delete/restore reservation,
+30 stalled retention entries, three cancelled child reports). The full local
+control-plane and worker suites, desktop typecheck and 144/144 vitest passed.
+Implementation parity: 27 changed product/lab paths and four desktop files,
+zero mismatches.
+
+**Final ARM64 audit run [50602270329](https://github.com/hostinger348/redroid-arm-testing/actions/runs/50602270329) passed**, tested commit `1c01aa0`.
+Rolling batch 3/3, one active slot and one warm replacement, zero active leases
+(77.92s). Snapshot capture 54.18s, encrypted artifact 665,486,442 bytes; cached
+local restore 4.27s, fresh-worker cache-miss restore 24.27s; corrupted artifact
+rejection, retention and volume purge passed. Snapshot E2E 107.33s. Evidence:
+`qa-evidence/phase8-audit-run-50602270329/`.
+
+Final audit complete for Steps 2 and 3. Physical multi-host and p95 distribution
+verification remain recorded in the final Phase 8 cluster/load acceptance.
