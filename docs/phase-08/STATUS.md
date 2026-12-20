@@ -2,7 +2,7 @@
 
 **Current status (2026-12-20): Steps 1–5 verified complete for the Phase 8
 runtime implementation.** Final gateway and recovery acceptance passed ARM64
-run `50630224439` (`dc1eb87`). Steps 6–10 and the final production-provider
+audit run `50632252862` (`6d6c30d`). Steps 6–10 and the final production-provider
 and multi-host load acceptance remain open.
 
 ## Step 1 — Isolated multi-profile runtime and scheduler foundation
@@ -383,3 +383,31 @@ exercises the actual TLS-over-SOCKS and country comparison using deterministic
 fixtures. The default retry limit is one; configurable tenant retry policy
 belongs to Policy Center. Physical multi-host scale and fleet SLO distribution
 remain part of final acceptance. Next: Step 6, observability and metrics.
+
+### Final Step 4 / Step 5 audit (2026-12-20)
+
+Reviewed the Fleet Engineering Addendum network, two-layer fail-closed,
+watchdog and retry contracts against the implemented runtime and the prior
+green acceptance. Fixed three concrete edge cases in `6d6c30d`:
+
+- A stalled gateway probe cannot preserve a healthy status indefinitely.
+  Health requires a successful probe in the last ten seconds, including DNS
+  and application transport checks.
+- The watchdog can replace an obsolete journal when worker-owned Docker
+  inventory identifies a new lease. An interrupted retry's actual mounted
+  volume identifies attempt two for cleanup even before readiness was saved.
+- Expiring a snapshot capture or restore command during confirmed runtime
+  removal also marks its running database job failed atomically. Late results
+  remain fenced.
+
+Both local Go suites passed, including the replacement-lease/retry-volume and
+interrupted-snapshot regressions. **ARM64 audit run
+[50632252862](https://github.com/hostinger348/redroid-arm-testing/actions/runs/50632252862)
+passed** with the stale-heartbeat assertion, gateway/watchdog/retry E2E
+(189.76s), rolling batch (79.83s), encrypted snapshot lifecycle (106.98s) and
+registry GC. Cached local restore 4.39s, fresh-worker restore 25.51s. Evidence:
+`qa-evidence/phase8-step4-5-audit-run-50632252862/`.
+
+Final audit complete for Steps 4 and 5. Production provider configuration,
+tenant policy and physical multi-host load acceptance remain in their planned
+scope. No change to the existing five-step completion count.
