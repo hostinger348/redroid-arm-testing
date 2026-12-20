@@ -2,7 +2,7 @@
 
 **Current status (2026-12-20): Steps 1–7 verified complete for the Phase 8
 runtime implementation.** Gateway, recovery, observability and P0 acceptance
-passed ARM64 run `50637812425` (`a1da21b`). Steps 8–10 and the final production-provider
+passed ARM64 run `50663790706` (`d2c8335`). Steps 8–10 and the final production-provider
 and multi-host load acceptance remain open.
 
 ## Step 1 — Isolated multi-profile runtime and scheduler foundation
@@ -496,3 +496,15 @@ deployment integration; no production deployment or customer notification was
 sent during the lab tests.
 
 Steps 6 and 7 complete. Next: Step 8, Policy Center.
+
+### Final Step 6 / Step 7 audit (2026-12-20)
+
+Final audit verified complete in [ARM64 run 50663790706](https://github.com/hostinger348/redroid-arm-testing/actions/runs/50663790706), tested commit `d2c8335`. Both CI jobs passed. Three defects were corrected:
+
+- Prometheus metric samples are grouped by metric family and labels use valid exposition escaping.
+- API latency error budgets now record actual requests at or above 500 ms; the 500 ms histogram upper boundary alone no longer causes a false breach. Historical exact-boundary samples cannot be reconstructed from old aggregate buckets.
+- Rollback-required P0 incidents require a recorded incident-linked rollback completion after detection before regression checks can close the incident. The Windows operations panel displays the rollback status.
+
+Local control-plane database and worker Go suites passed. Windows typecheck and all 145 client tests passed. ARM64 evidence confirms live per-device metrics and correlated OTLP, P0 session failure and 24-hour egress quarantine with reuse denied, rolling session success 100%, cold boot p95 3.53s and snapshot boot p95 3.28s in the lab. Evidence is stored in `qa-evidence/phase8-step6-7-audit-run-50663790706/`.
+
+Steps 1–7 remain verified complete. Production provider observations, deployment automation and actual 1000-session acceptance remain in their planned later scope. Next: Step 8, Policy Center.
