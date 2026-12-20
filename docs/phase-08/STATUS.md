@@ -1,8 +1,8 @@
 # Phase 8 — Fleet orchestration
 
-**Current status (2026-12-20): Steps 1–6 verified complete for the Phase 8
-runtime implementation.** Gateway, recovery and observability acceptance passed ARM64
-run `50634901577` (`42842c4`). Steps 7–10 and the final production-provider
+**Current status (2026-12-20): Steps 1–7 verified complete for the Phase 8
+runtime implementation.** Gateway, recovery, observability and P0 acceptance
+passed ARM64 run `50637812425` (`a1da21b`). Steps 8–10 and the final production-provider
 and multi-host load acceptance remain open.
 
 ## Step 1 — Isolated multi-profile runtime and scheduler foundation
@@ -464,3 +464,35 @@ Local worker/control-plane and Windows typecheck/vitest tests passed, including
 SLO calculations, budget freeze, local webhook delivery, rollback-window rules,
 P0 lease fencing, tenant isolation, quarantine and regression closeout contracts.
 The final real ARM64 live mismatch and measured-SLO tests remain pending.
+
+### Step 7 verification and completion (2026-12-20)
+
+**Step 7 verified complete for the implemented operations workflow** on
+[ARM64 run 50637812425](https://github.com/hostinger348/redroid-arm-testing/actions/runs/50637812425),
+tested commit `a1da21b`. Both jobs passed, including control-plane/worker Go
+regression, real Redroid lifecycle tests and registry GC.
+
+| Check | Observed result |
+|---|---|
+| Live running HTTPS identity mismatch | P0 recorded, affected session failed, 24h egress quarantine and reuse rejected |
+| SLO contract, error-budget freeze, deduplicated notifications, local webhook, tenant isolation, rollback window decisions and regression gate | PASS |
+| Gateway/recovery/P0 E2E | PASS, 237.72s |
+| Rolling batch, live telemetry, correlated OTLP and measured SLO | PASS, 83.29s |
+| Session success in rolling fixture | 100% (3/3) |
+| Cold boot p95 in rolling fixture | 6.97s |
+| Snapshot lifecycle and measured SLO | PASS, 122.18s |
+| Snapshot boot p95 in fixture | 6.34s |
+| Local control-plane and worker Go suites | PASS |
+| Windows client typecheck and vitest | PASS, 145/145, including operations dashboard |
+
+Evidence: `qa-evidence/phase8-operations-run-50637812425/`.
+These p95 values are measured laboratory samples; seven-day production SLI
+windows, production provider observations, month-long uptime and physical
+multi-host scale still require their planned operational/acceptance evidence.
+The 1000-session zero-leak regression gate was verified using a synthetic
+contract fixture. Actual 1000-session acceptance remains Step 10. External
+on-call webhook and release automation are configured by the operator in the
+deployment integration; no production deployment or customer notification was
+sent during the lab tests.
+
+Steps 6 and 7 complete. Next: Step 8, Policy Center.
