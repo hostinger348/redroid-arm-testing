@@ -1,8 +1,8 @@
 # Phase 8 — Fleet orchestration
 
-**Current status (2026-12-20): Steps 1–5 verified complete for the Phase 8
-runtime implementation.** Final gateway and recovery acceptance passed ARM64
-audit run `50632252862` (`6d6c30d`). Steps 6–10 and the final production-provider
+**Current status (2026-12-20): Steps 1–6 verified complete for the Phase 8
+runtime implementation.** Gateway, recovery and observability acceptance passed ARM64
+run `50634901577` (`42842c4`). Steps 7–10 and the final production-provider
 and multi-host load acceptance remain open.
 
 ## Step 1 — Isolated multi-profile runtime and scheduler foundation
@@ -423,3 +423,19 @@ the worker records spawn, boot, install, test and teardown stages. The worker
 and API structured logs include command/request and trace identifiers. The
 local Go suites are green, including metrics authorization and readiness.
 ARM64 live telemetry and OTLP collector acceptance is pending.
+
+### Step 6 verification and completion (2026-12-20)
+
+**Step 6 verified complete** on [ARM64 run 50634901577](https://github.com/hostinger348/redroid-arm-testing/actions/runs/50634901577), tested commit `42842c4`.
+Both jobs passed. The rolling batch actually sampled running phone CPU, memory
+and network interface counters, gateway upstream latency, queue and active
+worker metrics from the Prometheus endpoint. A fixture OTLP HTTP collector
+received correlated spawn, boot, install, test and teardown spans. Local Go
+suites passed including scrape-token and readiness contracts. Gateway and
+recovery E2E passed in 202.89s, rolling telemetry/trace E2E in 83.14s, snapshot
+lifecycle in 119.52s, and registry GC passed. Evidence:
+`qa-evidence/phase8-observability-run-50634901577/`.
+
+The production collector/scrape configuration is documented in
+`infra/observability/README.md`; deployed collector provisioning remains an
+operator/deployment dependency. Step 7 SLO, alerts and P0 incident system is next.
