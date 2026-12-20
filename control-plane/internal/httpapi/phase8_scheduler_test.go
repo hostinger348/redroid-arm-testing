@@ -42,6 +42,10 @@ func TestPhase8RollingQueueContract(t *testing.T) {
 	if decodeBody(t, status.Body)["state"] != "cancelled" {
 		t.Fatalf("cancelled queue did not reach terminal state: %s", status.Body)
 	}
+	var reports, junit int
+	if err := we.env.pool.QueryRow(context.Background(), `SELECT (SELECT count(*) FROM workflow_sessions WHERE run_id=$1 AND result->>'exit_code'='2'),(SELECT count(*) FROM workflow_artifacts WHERE run_id=$1 AND session_id IS NOT NULL AND name='junit.xml')`, runID).Scan(&reports, &junit); err != nil || reports != 3 || junit != 3 {
+		t.Fatalf("cancelled child reports or JUnit missing: %d %d %v", reports, junit, err)
+	}
 }
 
 func TestPhase8RollingFleetE2E(t *testing.T) {

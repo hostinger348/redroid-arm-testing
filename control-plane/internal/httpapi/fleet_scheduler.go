@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"encoding/xml"
 	"errors"
 	"fmt"
 	"time"
@@ -330,7 +331,21 @@ func (a *API) finishUndispatched(ctx context.Context, run rollingRun, item rolli
 		return err
 	}
 	defer tx.Rollback(ctx)
-	result, err := json.Marshal(map[string]any{"run_id": run.id, "session_id": item.id, "profile_id": item.profile, "state": state, "exit_code": 1, "steps": []any{}, "error": reason, "completed_at": time.Now().UTC()})
+	var current string
+	if err := tx.QueryRow(ctx, `SELECT state FROM workflow_sessions WHERE id=$1 FOR UPDATE`, item.id).Scan(&current); err != nil {
+		return err
+	}
+	if current == "passed" || current == "failed" || current == "cancelled" {
+		return nil
+	}
+	if current == "cancel_requested" {
+		state, reason = "cancelled", "batch cancelled before dispatch"
+	}
+	exitCode := 1
+	if state == "cancelled" {
+		exitCode = 2
+	}
+	result, err := json.Marshal(map[string]any{"run_id": run.id, "session_id": item.id, "profile_id": item.profile, "state": state, "exit_code": exitCode, "steps": []any{}, "error": reason, "completed_at": time.Now().UTC()})
 	if err != nil {
 		return err
 	}
@@ -339,6 +354,14 @@ func (a *API) finishUndispatched(ctx context.Context, run rollingRun, item rolli
 	}
 	if err := storeWorkflowArtifact(ctx, tx, run.id, &item.id, "report.json", "application/json", result); err != nil {
 		return fmt.Errorf("record undispatched report: %w", err)
+	}
+	suite := junitSuite{Name: item.id.String(), Tests: 1, Failures: 1, Cases: []junitCase{{Name: "workflow", Time: "0", Failure: &reason}}}
+	junit, err := xml.MarshalIndent(suite, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := storeWorkflowArtifact(ctx, tx, run.id, &item.id, "junit.xml", "application/xml", junit); err != nil {
+		return err
 	}
 	if err := a.aggregateWorkflowRun(ctx, tx, run.id); err != nil {
 		return err
