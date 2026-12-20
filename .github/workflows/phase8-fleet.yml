@@ -141,6 +141,7 @@ jobs:
         run: |
           set -euo pipefail
           docker build -t zelodroid-fleet-gateway:lab infra/gateway/fleet
+          docker run --rm --network none --entrypoint python3 zelodroid-fleet-gateway:lab -c 'import sys,time; sys.path.insert(0,"/usr/local/bin"); from gateway import Gateway; g=Gateway(1,{"proxy_ip":"192.0.2.1","proxy_port":1080,"dns_ip":"192.0.2.53"}); g.healthy.set(); g.last_healthy=time.monotonic(); assert g.is_healthy(); g.last_healthy-=11; assert not g.is_healthy(); print("stale gateway heartbeat rejected")'
           export ZELODROID_E2E_GATEWAY_IMAGE=zelodroid-fleet-gateway:lab
           export ZELODROID_E2E_WORKER_BINARY="$RUNNER_TEMP/phase8-worker"
           mkdir -p "$GITHUB_WORKSPACE/evidence"

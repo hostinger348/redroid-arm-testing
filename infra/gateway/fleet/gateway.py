@@ -39,7 +39,11 @@ class Gateway:
         if bool(self.username) != bool(self.password):
             raise ValueError("incomplete SOCKS authentication")
         self.healthy = threading.Event()
+        self.last_healthy = 0.0
         self.verifier = config if os.environ.get("VERIFY_EGRESS") == "1" else None
+
+    def is_healthy(self):
+        return self.healthy.is_set() and time.monotonic() - self.last_healthy <= 10
 
     def verify_egress(self):
         config = self.verifier
@@ -113,8 +117,9 @@ class Gateway:
                 reply = self.resolve(query)
                 if reply[3] & 15 or reply[6:8] == b"\x00\x00":
                     raise OSError("DNS canary failed")
-                if self.verifier and not self.healthy.is_set():
+                if self.verifier and not self.is_healthy():
                     self.verify_egress()
+                self.last_healthy = time.monotonic()
                 self.healthy.set()
                 if last_failure is not None:
                     print("gateway upstream DNS canary recovered", file=sys.stderr, flush=True)
@@ -158,7 +163,7 @@ class Gateway:
         with right:
             left.settimeout(3)
             right.settimeout(3)
-            while not require_healthy or self.healthy.is_set():
+            while not require_healthy or self.is_healthy():
                 readable, _, _ = select.select([left, right], [], [], 1)
                 for source in readable:
                     data = source.recv(65536)
@@ -185,26 +190,29 @@ class Gateway:
         class DNSUDP(socketserver.BaseRequestHandler):
             def handle(self):
                 query, listener = self.request
-                if gateway.healthy.is_set() and 12 <= len(query) <= 4096:
+                if gateway.is_healthy() and 12 <= len(query) <= 4096:
                     try:
-                        listener.sendto(gateway.resolve(query), self.client_address)
+                        reply = gateway.resolve(query)
+                        if gateway.is_healthy():
+                            listener.sendto(reply, self.client_address)
                     except OSError:
                         pass
 
         class DNSTCP(socketserver.BaseRequestHandler):
             def handle(self):
                 self.request.settimeout(3)
-                if gateway.healthy.is_set():
+                if gateway.is_healthy():
                     try:
                         query = read_exact(self.request, struct.unpack("!H", read_exact(self.request, 2))[0])
                         reply = gateway.resolve(query)
-                        self.request.sendall(struct.pack("!H", len(reply)) + reply)
+                        if gateway.is_healthy():
+                            self.request.sendall(struct.pack("!H", len(reply)) + reply)
                     except OSError:
                         pass
 
         class Transparent(socketserver.BaseRequestHandler):
             def handle(self):
-                if gateway.healthy.is_set():
+                if gateway.is_healthy():
                     try:
                         original = self.request.getsockopt(socket.SOL_IP, 80, 16)
                         port = struct.unpack("!H", original[2:4])[0]
@@ -228,7 +236,7 @@ class Gateway:
                 self.request.settimeout(1)
                 try:
                     self.request.recv(1024)
-                    status = b"200 OK" if gateway.healthy.is_set() else b"503 Unavailable"
+                    status = b"200 OK" if gateway.is_healthy() else b"503 Unavailable"
                     self.request.sendall(b"HTTP/1.1 " + status + b"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
                 except OSError:
                     pass

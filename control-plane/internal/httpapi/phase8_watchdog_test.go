@@ -6,7 +6,10 @@ import (
 	"encoding/json"
 	"net/http"
 	"testing"
+	"time"
 
+	"github.com/google/uuid"
+	"github.com/zelodroid/control-plane/internal/backup"
 	"github.com/zelodroid/control-plane/internal/worker"
 )
 
@@ -16,7 +19,7 @@ func TestPhase8WatchdogLeaseFencing(t *testing.T) {
 	enrollment := we.env.request(t, http.MethodPost, "/v1/workers/enrollments", admin.Token, map[string]any{"name": "watchdog-worker", "capacity_profiles": 2}, nil)
 	requireStatus(t, enrollment, 201)
 	key, csr := generateWorkerCSR(t)
-	caps := map[string]any{"multi_profile_runtime": true, "runtime_capacity": 2, "scheduler_capacity": 2}
+	caps := map[string]any{"multi_profile_runtime": true, "runtime_capacity": 2, "scheduler_capacity": 2, "snapshot_runtime": true}
 	enrolled := we.mtlsRequest(t, we.client(), http.MethodPost, "/v1/workers/enroll", map[string]any{"enrollment_code": nestedID(t, enrollment.Body, "enrollment_code"), "csr": string(csr), "capabilities": caps, "architecture": "arm64"})
 	requireStatus(t, enrolled, 201)
 	pair, err := tls.X509KeyPair([]byte(nestedID(t, enrolled.Body, "certificate")), key)
@@ -88,6 +91,20 @@ func TestPhase8WatchdogLeaseFencing(t *testing.T) {
 	if err := we.env.pool.QueryRow(context.Background(), `SELECT active_profiles FROM workers WHERE id=$1`, workerID).Scan(&active); err != nil || active != 1 {
 		t.Fatalf("lease accounting %d %v", active, err)
 	}
+	var tenant uuid.UUID
+	if err := we.env.pool.QueryRow(context.Background(), `SELECT tenant_id FROM profiles WHERE id=$1`, id).Scan(&tenant); err != nil {
+		t.Fatal(err)
+	}
+	job, err := backup.NewService(we.env.pool, worker.NewService(we.env.pool), time.Minute).Create(context.Background(), tenant, uuid.MustParse(id))
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireStatus(t, we.mtlsRequest(t, client, http.MethodPost, base+"/runtime-failures", map[string]any{"device_id": id, "lease_id": secondLease, "reason": "gateway_heartbeat_lost", "removed": true}), 200)
+	var jobState string
+	if err := we.env.pool.QueryRow(context.Background(), `SELECT state FROM backups WHERE id=$1`, job.ID).Scan(&jobState); err != nil || jobState != "failed" {
+		t.Fatalf("snapshot job was left running: %s %v", jobState, err)
+	}
+	state("failed")
 	identity := map[string]any{"device": map[string]any{"build_type": "user", "build_tags": "release-keys"}, "locale": map[string]any{"region": "US", "timezone": "America/New_York"}, "location": map[string]any{"country_code": "US", "latitude": 40.7, "longitude": -74.0}, "network": map[string]any{"proxy": map[string]any{"country_code": "US"}}}
 	device = we.env.request(t, http.MethodPost, "/v1/devices", admin.Token, map[string]any{"name": "retry", "identity": identity}, nil)
 	requireStatus(t, device, 201)

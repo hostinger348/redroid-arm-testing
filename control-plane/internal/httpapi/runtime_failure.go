@@ -94,6 +94,16 @@ func (a *API) workerRuntimeFailure(w http.ResponseWriter, r *http.Request) {
 		a.mapError(w, r, err)
 		return
 	}
+	// Expired commands are fenced from late result delivery. Complete the
+	// corresponding snapshot jobs now, in the cleanup transaction.
+	if _, err := tx.Exec(ctx, `UPDATE backups SET state='failed',completed_at=now() WHERE profile_id=$1 AND state='running' AND command_id IN (SELECT id FROM worker_commands WHERE worker_id=$2 AND state='expired' AND last_error=$3)`, request.DeviceID, workerID, watchdogCommandError); err != nil {
+		a.mapError(w, r, err)
+		return
+	}
+	if _, err := tx.Exec(ctx, `UPDATE restores SET state='failed',completed_at=now() WHERE profile_id=$1 AND state='running' AND command_id IN (SELECT id FROM worker_commands WHERE worker_id=$2 AND state='expired' AND last_error=$3)`, request.DeviceID, workerID, watchdogCommandError); err != nil {
+		a.mapError(w, r, err)
+		return
+	}
 	var sessionID, runID uuid.UUID
 	var sessionState string
 	var rolling *string

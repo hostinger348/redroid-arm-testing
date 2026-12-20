@@ -213,11 +213,33 @@ func (a *Agent) reconcileUntrackedRuntimes(ctx context.Context, cfg RuntimeConfi
 		if !profileIDPattern.MatchString(id) || !profileIDPattern.MatchString(fields[1]) {
 			continue
 		}
-		if _, err := os.Stat(runtimeWatchPath(a.cfg.StateDir, id)); !os.IsNotExist(err) {
+		data, err := os.ReadFile(runtimeWatchPath(a.cfg.StateDir, id))
+		if err == nil {
+			var previous runtimeWatchRecord
+			if json.Unmarshal(data, &previous) != nil || previous.DeviceID != id || previous.LeaseID == fields[1] {
+				continue
+			}
+		} else if !os.IsNotExist(err) {
 			continue
 		}
+		// The ready journal might never have been written for a retry. The
+		// mounted Docker volume identifies the retry without guessing.
+		mount, err := runCommand(probe, cfg.DockerBinary, "inspect", "--format", `{{range .Mounts}}{{if eq .Destination "/data"}}{{.Name}}{{end}}{{end}}`, fields[0])
+		if err != nil {
+			continue
+		}
+		attempt := 1
+		if strings.TrimSpace(string(mount)) == retryVolumeName(id, fields[1]) {
+			attempt = 2
+		}
+		country := ""
+		if cfg.GatewayImage != "" && attempt == 1 {
+			if _, primary, err := readGatewayConfig(cfg, id, false); err == nil {
+				country = primary.Country
+			}
+		}
 		now := time.Now().UTC()
-		_ = saveRuntimeWatch(a.cfg.StateDir, runtimeWatchRecord{DeviceID: id, LeaseID: fields[1], PendingSince: &now})
+		_ = saveRuntimeWatch(a.cfg.StateDir, runtimeWatchRecord{DeviceID: id, LeaseID: fields[1], Attempt: attempt, Country: country, PendingSince: &now})
 	}
 }
 
