@@ -126,6 +126,7 @@ func registerMultiProfileRuntime(a *Agent, cfg RuntimeConfig) {
 		cfg.BinderRoot = "/var/lib/fleet/binderfs"
 	}
 	a.cfg.Capabilities["multi_profile_runtime"] = true
+	a.cfg.Capabilities["environment_policy"] = true
 	a.cfg.Capabilities["runtime_capacity"] = cfg.MultiProfileCapacity
 	a.cfg.Capabilities["network_isolation"] = cfg.GatewayImage != ""
 	a.schedulerCapacity = func(ctx context.Context) int { return availableSchedulerCapacity(ctx, cfg) }
@@ -165,9 +166,29 @@ func registerMultiProfileRuntime(a *Agent, cfg RuntimeConfig) {
 			return nil, err
 		}
 		name := multiContainerName(id)
-		storage, err := loadRuntimeStorage(a.cfg.StateDir, id, cfg.RedroidImage)
+		policy, err := getWorkerPolicy(command)
 		if err != nil {
 			return nil, err
+		}
+		if err = policy.checkNetwork(ctx, cfg, id); err != nil {
+			return nil, err
+		}
+		baseImage := cfg.RedroidImage
+		if policy.ID != "" {
+			baseImage = policy.Image
+		}
+		storage, err := loadRuntimeStorage(a.cfg.StateDir, id, baseImage)
+		if err != nil {
+			return nil, err
+		}
+		if storage.BaseImage == "" && storage.Image != baseImage && cfg.RedroidImage == baseImage {
+			storage.BaseImage = baseImage
+		}
+		if storage.BaseImage != "" && storage.BaseImage != baseImage {
+			return nil, fmt.Errorf("restored storage base image is incompatible with selected runtime")
+		}
+		if policy.ID != "" && storage.Image != baseImage && storage.BaseImage != baseImage {
+			return nil, fmt.Errorf("restored storage requires policy compatibility verification before boot")
 		}
 		selection, _ := ctx.Value(runtimeRecoveryKey{}).(runtimeRecovery)
 		if err := a.checkGatewayEgress(ctx, cfg, id); err != nil {
@@ -180,7 +201,7 @@ func registerMultiProfileRuntime(a *Agent, cfg RuntimeConfig) {
 				return nil, err
 			}
 			lease, _ := ctx.Value(runtimeLeaseKey{}).(string)
-			storage = runtimeStorage{Volume: retryVolumeName(id, lease), Image: cfg.RedroidImage}
+			storage = runtimeStorage{Volume: retryVolumeName(id, lease), Image: baseImage}
 			defer func() {
 				if !complete {
 					cleanup, cancel := context.WithTimeout(context.Background(), 20*time.Second)
@@ -205,6 +226,9 @@ func registerMultiProfileRuntime(a *Agent, cfg RuntimeConfig) {
 			err = enforcePhoneNetwork(ctx, cfg, target)
 		}
 		if err == nil {
+			err = policy.verify(ctx, cfg, target)
+		}
+		if err == nil {
 			lifecycle.Lock()
 			err = trackRuntime(ctx, a.cfg.StateDir, id)
 			lifecycle.Unlock()
@@ -222,7 +246,11 @@ func registerMultiProfileRuntime(a *Agent, cfg RuntimeConfig) {
 			return nil, err
 		}
 		complete = true
-		return map[string]any{"container": name, "serial": target.serial, "slot": target.slot, "ready": true, "boot_seconds": time.Since(started).Seconds()}, nil
+		result := map[string]any{"container": name, "serial": target.serial, "slot": target.slot, "ready": true, "boot_seconds": time.Since(started).Seconds()}
+		if policy.ID != "" {
+			result["policy_id"] = policy.ID
+		}
+		return result, nil
 	})
 	a.RegisterExecutor("device.stop", func(ctx context.Context, command Command) (map[string]any, error) {
 		ctx = runtimeLeaseContext(ctx, command)

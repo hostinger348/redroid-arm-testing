@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 
@@ -8,6 +9,26 @@ import (
 	"github.com/zelodroid/control-plane/internal/httpx"
 	"github.com/zelodroid/control-plane/internal/license"
 )
+
+func (a *API) requireAdminFeature(feature string) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			claims, err := a.issuer.ParseActivation(r.Header.Get(adminActivationHeader))
+			// Numeric limits coexist with feature flags in the activation.
+			var raw map[string]json.RawMessage
+			if err != nil || json.Unmarshal(claims.Limits, &raw) != nil {
+				httpx.Fail(w, r, http.StatusForbidden, "feature_required", "The administrator feature is not enabled.")
+				return
+			}
+			var enabled bool
+			if json.Unmarshal(raw[feature], &enabled) != nil || !enabled {
+				httpx.Fail(w, r, http.StatusForbidden, "feature_required", "The administrator feature is not enabled.")
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}
 
 const activationHeader = "X-ZeloDroid-Activation"
 

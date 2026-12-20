@@ -508,3 +508,19 @@ Final audit verified complete in [ARM64 run 50663790706](https://github.com/host
 Local control-plane database and worker Go suites passed. Windows typecheck and all 145 client tests passed. ARM64 evidence confirms live per-device metrics and correlated OTLP, P0 session failure and 24-hour egress quarantine with reuse denied, rolling session success 100%, cold boot p95 3.53s and snapshot boot p95 3.28s in the lab. Evidence is stored in `qa-evidence/phase8-step6-7-audit-run-50663790706/`.
 
 Steps 1–7 remain verified complete. Production provider observations, deployment automation and actual 1000-session acceptance remain in their planned later scope. Next: Step 8, Policy Center.
+
+### Step 8 — Policy Center (under verification)
+
+Implemented tenant-scoped immutable version drafts, administrator entitlement and
+policy-management feature checks, review and RSA signatures, named staging and
+canary profiles, worker-observed boot evidence before promotion, release freeze
+integration, rollback, and administrator audit history. Windows Administration
+contains the Policy Center and review/transition controls. Policies use pinned
+Redroid references and declared Android compatibility. A policy is applied at
+profile boot; already-running profiles retain the revision recorded on their
+lease. The worker verifies actual Android/WebView properties and gateway
+configuration. Normal app installation, workflow evidence and artifact/snapshot
+retention respect the selected revision. Native snapshot restoration checks
+base image and policy before committing the restored storage pointer.
+
+Local and real ARM64 verification in progress. Step 8 remains open.

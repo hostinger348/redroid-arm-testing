@@ -67,9 +67,12 @@ type CreateInput struct {
 
 // Service owns profile persistence and lease acquisition.
 type Service struct {
-	pool   *pgxpool.Pool
-	leases *lease.Manager
+	pool         *pgxpool.Pool
+	leases       *lease.Manager
+	verifyPolicy func([]byte, string) bool
 }
+
+func (s *Service) SetPolicyVerifier(verify func([]byte, string) bool) { s.verifyPolicy = verify }
 
 // NewService creates the profile service.
 func NewService(pool *pgxpool.Pool, leaseTTL time.Duration) *Service {
@@ -158,6 +161,11 @@ func multiRuntimeWorker(ctx context.Context, tx pgx.Tx, workerID *uuid.UUID) (bo
 
 func (s *Service) queueRuntimeCommand(ctx context.Context, tx pgx.Tx, assignment Lease, kind string) error {
 	payload := map[string]any{"device_id": assignment.ProfileID, "lease_id": assignment.ID}
+	if kind == "device.start" || kind == "device.restart" {
+		if err := s.AttachEnvironmentPolicy(ctx, tx, assignment, payload); err != nil {
+			return err
+		}
+	}
 	if kind == "device.start" {
 		var attempt int
 		var country string
@@ -396,6 +404,11 @@ func (s *Service) start(ctx context.Context, tenantID, profileID, runID uuid.UUI
 		return StartResult{}, err
 	}
 	state := "running"
+	if !multi {
+		if err := s.rejectLegacyPolicy(ctx, tx, lease); err != nil {
+			return StartResult{}, err
+		}
+	}
 	if multi {
 		state = "starting"
 		if err := s.queueRuntimeCommand(ctx, tx, lease, "device.start"); err != nil {
@@ -562,6 +575,11 @@ func (s *Service) Restart(ctx context.Context, tenantID, profileID uuid.UUID) (S
 		return StartResult{}, err
 	}
 	state := "running"
+	if !multi {
+		if err := s.rejectLegacyPolicy(ctx, tx, lease); err != nil {
+			return StartResult{}, err
+		}
+	}
 	if multi {
 		state = "starting"
 		if err := s.queueRuntimeCommand(ctx, tx, lease, "device.start"); err != nil {

@@ -65,9 +65,14 @@ type Restore struct {
 
 // Service owns backup persistence and worker command orchestration.
 type Service struct {
-	pool    *pgxpool.Pool
-	workers *worker.Service
-	leases  *lease.Manager
+	pool           *pgxpool.Pool
+	workers        *worker.Service
+	leases         *lease.Manager
+	policyResolver func(context.Context, pgx.Tx, lease.Lease, map[string]any) error
+}
+
+func (s *Service) SetPolicyResolver(resolve func(context.Context, pgx.Tx, lease.Lease, map[string]any) error) {
+	s.policyResolver = resolve
 }
 
 // NewService builds the backup service.
@@ -141,6 +146,8 @@ func (s *Service) Create(ctx context.Context, tenantID, profileID uuid.UUID) (Ba
 	var format *string
 	var compatibility json.RawMessage
 	var expires *time.Time
+	var policyID *string
+	var policyDocument json.RawMessage
 	if native {
 		if err := snapshotProfileState(ctx, tx, tenantID, profileID, "running"); err != nil {
 			return Backup{}, err
@@ -150,6 +157,23 @@ func (s *Service) Create(ctx context.Context, tenantID, profileID uuid.UUID) (Ba
 		var days int
 		if err := tx.QueryRow(ctx, `SELECT jsonb_build_object('android_version',p.android_version,'execution_backend',p.execution_backend,'identity',p.identity),t.artifact_retention_days FROM profiles p JOIN tenants t ON t.id=p.tenant_id WHERE p.id=$1`, profileID).Scan(&compatibility, &days); err != nil {
 			return Backup{}, err
+		}
+		err = tx.QueryRow(ctx, `SELECT c.payload->>'policy_id',c.payload->'environment_policy' FROM leases l JOIN worker_commands c ON c.payload->>'lease_id'=l.id::text WHERE l.profile_id=$1 AND l.state='active' AND c.type IN ('device.start','device.restart','backup.restore') AND c.state='succeeded' ORDER BY c.completed_at DESC LIMIT 1`, profileID).Scan(&policyID, &policyDocument)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return Backup{}, err
+		}
+		if policyID != nil {
+			var p struct {
+				Retention struct {
+					MaxDays int `json:"max_days"`
+				} `json:"retention_policy"`
+			}
+			if err = json.Unmarshal(policyDocument, &p); err != nil {
+				return Backup{}, err
+			}
+			if p.Retention.MaxDays > 0 {
+				days = min(days, p.Retention.MaxDays)
+			}
 		}
 		deadline := time.Now().UTC().Add(time.Duration(days) * 24 * time.Hour)
 		expires = &deadline
@@ -172,13 +196,18 @@ func (s *Service) Create(ctx context.Context, tenantID, profileID uuid.UUID) (Ba
 			return Backup{}, err
 		}
 	}
-	command, err := s.workers.EnqueueCommandOn(ctx, tx, workerID, "backup.create", map[string]any{
+	payload := map[string]any{
 		"backup_id":       item.ID.String(),
 		"profile_id":      profileID.String(),
 		"marker":          marker,
 		"device_id":       profileID.String(),
 		"snapshot_format": format,
-	})
+	}
+	if policyID != nil {
+		payload["policy_id"] = *policyID
+		payload["environment_policy"] = policyDocument
+	}
+	command, err := s.workers.EnqueueCommandOn(ctx, tx, workerID, "backup.create", payload)
 	if err != nil {
 		return Backup{}, fmt.Errorf("enqueue backup command: %w", err)
 	}
@@ -327,6 +356,11 @@ func (s *Service) Restore(ctx context.Context, tenantID, profileID, backupID uui
 	}
 	if assignment != nil {
 		payload["lease_id"] = assignment.ID.String()
+		if s.policyResolver != nil {
+			if err := s.policyResolver(ctx, tx, *assignment, payload); err != nil {
+				return Restore{}, err
+			}
+		}
 		if _, err := tx.Exec(ctx, `INSERT INTO snapshot_caches(backup_id,worker_id) VALUES($1,$2) ON CONFLICT DO NOTHING`, backupID, workerID); err != nil {
 			return Restore{}, err
 		}

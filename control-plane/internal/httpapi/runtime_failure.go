@@ -84,6 +84,11 @@ func (a *API) workerRuntimeFailure(w http.ResponseWriter, r *http.Request) {
 		a.mapError(w, r, err)
 		return
 	}
+	var retryAllowed bool
+	if err := tx.QueryRow(ctx, `SELECT COALESCE((SELECT (payload->'environment_policy'->'network_policy'->>'retry_enabled')::boolean FROM worker_commands WHERE worker_id=$1 AND payload->>'lease_id'=$2 AND type IN ('device.start','device.restart','backup.restore') ORDER BY created_at DESC LIMIT 1),true)`, workerID, request.LeaseID.String()).Scan(&retryAllowed); err != nil {
+		a.mapError(w, r, err)
+		return
+	}
 	if request.Reason == "identity_leak" {
 		if err := recordIdentityIncident(ctx, tx, tenantID, request.DeviceID, request.LeaseID, net.ParseIP(request.EgressIP).String()); err != nil {
 			a.mapError(w, r, err)
@@ -127,7 +132,7 @@ func (a *API) workerRuntimeFailure(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err == nil {
-		retry := request.Reason != "identity_leak" && request.RetryAvailable && request.Attempt == 1 && attempt == 1 && sessionState != "cancel_requested" && profileState != "stopping" && profile.RetryIdentityCompatible(identity, request.Country)
+		retry := retryAllowed && request.Reason != "identity_leak" && request.RetryAvailable && request.Attempt == 1 && attempt == 1 && sessionState != "cancel_requested" && profileState != "stopping" && profile.RetryIdentityCompatible(identity, request.Country)
 		var directKind *string
 		var directPayload json.RawMessage
 		if retry && rolling == nil {

@@ -21,13 +21,21 @@ func registerSnapshotExecutors(a *Agent, cfg RuntimeConfig, lifecycle *sync.Mute
 		if err != nil {
 			return nil, err
 		}
+		policy, err := getWorkerPolicy(command)
+		if err != nil {
+			return nil, err
+		}
+		baseImage := cfg.RedroidImage
+		if policy.ID != "" {
+			baseImage = policy.Image
+		}
 		ctx, cancel := context.WithTimeout(parent, 12*time.Minute)
 		defer cancel()
 		target, err := isolatedTarget(ctx, cfg, payload.DeviceID)
 		if err != nil {
 			return nil, err
 		}
-		storage, err := loadRuntimeStorage(a.cfg.StateDir, payload.DeviceID, cfg.RedroidImage)
+		storage, err := loadRuntimeStorage(a.cfg.StateDir, payload.DeviceID, baseImage)
 		if err != nil {
 			return nil, err
 		}
@@ -47,7 +55,7 @@ func registerSnapshotExecutors(a *Agent, cfg RuntimeConfig, lifecycle *sync.Mute
 		if err != nil {
 			return nil, err
 		}
-		baseID, err := runCommand(ctx, cfg.DockerBinary, "image", "inspect", "--format", "{{.Id}}", cfg.RedroidImage)
+		baseID, err := runCommand(ctx, cfg.DockerBinary, "image", "inspect", "--format", "{{.Id}}", baseImage)
 		if err != nil {
 			return nil, err
 		}
@@ -84,6 +92,14 @@ func registerSnapshotExecutors(a *Agent, cfg RuntimeConfig, lifecycle *sync.Mute
 		payload, err := parseSnapshotCommand(command)
 		if err != nil {
 			return nil, err
+		}
+		policy, err := getWorkerPolicy(command)
+		if err != nil {
+			return nil, err
+		}
+		baseImage := cfg.RedroidImage
+		if policy.ID != "" {
+			baseImage = policy.Image
 		}
 		if !profileIDPattern.MatchString(payload.RestoreID) {
 			return nil, fmt.Errorf("invalid restore ID")
@@ -138,7 +154,7 @@ func registerSnapshotExecutors(a *Agent, cfg RuntimeConfig, lifecycle *sync.Mute
 				return nil, err
 			}
 		}
-		baseID, err := runCommand(ctx, cfg.DockerBinary, "image", "inspect", "--format", "{{.Id}}", cfg.RedroidImage)
+		baseID, err := runCommand(ctx, cfg.DockerBinary, "image", "inspect", "--format", "{{.Id}}", baseImage)
 		if err != nil {
 			return nil, err
 		}
@@ -159,7 +175,7 @@ func registerSnapshotExecutors(a *Agent, cfg RuntimeConfig, lifecycle *sync.Mute
 		if err != nil {
 			return nil, err
 		}
-		storage := runtimeStorage{Volume: name + "-data-" + payload.RestoreID, Image: "zelodroid-restored:" + payload.DeviceID + "-" + payload.RestoreID}
+		storage := runtimeStorage{Volume: name + "-data-" + payload.RestoreID, Image: "zelodroid-restored:" + payload.DeviceID + "-" + payload.RestoreID, BaseImage: baseImage}
 		committed := false
 		defer func() {
 			if !committed {
@@ -200,6 +216,9 @@ func registerSnapshotExecutors(a *Agent, cfg RuntimeConfig, lifecycle *sync.Mute
 		bootStarted := time.Now()
 		ctx = runtimeLeaseContext(ctx, command)
 		ctx = context.WithValue(ctx, runtimeOwnerKey{}, a.workerID)
+		if err := policy.checkNetwork(ctx, cfg, payload.DeviceID); err != nil {
+			return nil, err
+		}
 		if err := a.checkGatewayEgress(ctx, cfg, payload.DeviceID); err != nil {
 			return nil, err
 		}
@@ -213,6 +232,9 @@ func registerSnapshotExecutors(a *Agent, cfg RuntimeConfig, lifecycle *sync.Mute
 			return nil, err
 		}
 		if err := enforcePhoneNetwork(ctx, cfg, target); err != nil {
+			return nil, err
+		}
+		if err := policy.verify(ctx, cfg, target); err != nil {
 			return nil, err
 		}
 		marker, err := runCommand(ctx, cfg.ADBBinary, "-s", target.serial, "shell", "cat", snapshotMarkerPath)
@@ -246,7 +268,11 @@ func registerSnapshotExecutors(a *Agent, cfg RuntimeConfig, lifecycle *sync.Mute
 		if strings.HasPrefix(old.Image, "zelodroid-restored:"+payload.DeviceID+"-") {
 			_ = removeSnapshotImage(cleanup, cfg, old.Image)
 		}
-		return map[string]any{"marker": payload.Marker, "marker_verified": true, "serial": target.serial, "slot": target.slot, "ready": true, "cache_hit": cacheHit, "boot_seconds": bootSeconds, "restore_seconds": time.Since(started).Seconds()}, nil
+		result := map[string]any{"marker": payload.Marker, "marker_verified": true, "serial": target.serial, "slot": target.slot, "ready": true, "cache_hit": cacheHit, "boot_seconds": bootSeconds, "restore_seconds": time.Since(started).Seconds()}
+		if policy.ID != "" {
+			result["policy_id"] = policy.ID
+		}
+		return result, nil
 	})
 	a.RegisterExecutor("backup.delete", func(ctx context.Context, command Command) (map[string]any, error) {
 		payload, err := parseSnapshotCommand(command)

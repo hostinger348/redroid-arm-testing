@@ -198,6 +198,7 @@ assert not ipv6_routes, ipv6_routes`, gateway).CombinedOutput()
 		}
 		t.Logf("profile %s: private namespace, ADB and approved egress passed", id)
 	}
+	verifyRealPolicyLifecycle(t, we, admin, ids, configDir, proxyIP, proxyPort, done)
 	// Freeze one gateway. The host watchdog must remove its veth pair without
 	// disrupting the other phone's private management connection.
 	first := "zelodroid-" + ids[0]

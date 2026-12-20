@@ -65,6 +65,10 @@ func New(cfg config.Config, pool *pgxpool.Pool, logger *slog.Logger, issuer *aut
 		now:      func() time.Time { return time.Now().UTC() },
 	}
 	api.backups = backup.NewService(pool, api.workers, cfg.LeaseTTL)
+	api.backups.SetPolicyResolver(api.profiles.AttachEnvironmentPolicy)
+	if issuer != nil {
+		api.profiles.SetPolicyVerifier(issuer.VerifyPolicy)
+	}
 	return api
 }
 
@@ -205,6 +209,9 @@ func (a *API) Router() http.Handler {
 
 			r.With(a.requireHumanAdmin, a.requireAdminEntitlement).Get("/workers/enrollments", a.listWorkerEnrollments)
 			r.With(a.requireHumanAdmin, a.requireAdminEntitlement).Get("/operations/status", a.operationStatus)
+			r.With(a.requireHumanAdmin, a.requireAdminEntitlement, a.requireAdminFeature("policyManagement")).Get("/policies", a.listPolicies)
+			r.With(a.requireHumanAdmin, a.requireAdminEntitlement, a.requireAdminFeature("policyManagement"), a.idempotency).Post("/policies", a.createPolicy)
+			r.With(a.requireHumanAdmin, a.requireAdminEntitlement, a.requireAdminFeature("policyManagement"), a.idempotency).Post("/policies/{id}/transition", a.transitionPolicy)
 			r.With(a.requireHumanAdmin, a.requireAdminEntitlement, a.idempotency).Post("/operations/incidents/{id}/triage", a.incidentTriage)
 			r.With(a.requireHumanAdmin, a.requireAdminEntitlement, a.idempotency).Post("/workers/enrollments", a.createWorkerEnrollment)
 

@@ -22,8 +22,9 @@ const maxSnapshotArchive int64 = 5 << 30
 const maxSnapshotExtract int64 = 12 << 30
 
 type runtimeStorage struct {
-	Volume string `json:"volume"`
-	Image  string `json:"image"`
+	Volume    string `json:"volume"`
+	Image     string `json:"image"`
+	BaseImage string `json:"base_image,omitempty"`
 }
 type snapshotManifest struct {
 	Format    string `json:"format"`

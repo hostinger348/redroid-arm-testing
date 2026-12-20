@@ -218,6 +218,10 @@ func (a *API) installDeviceApp(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, r, http.StatusUnprocessableEntity, "invalid_apk", "The configured catalog APK failed verification.")
 		return
 	}
+	if errors.Is(err, errPolicyApp) {
+		httpx.Fail(w, r, 403, "policy_app_denied", "Application is excluded by the environment policy.")
+		return
+	}
 	if err != nil {
 		a.mapError(w, r, err)
 		return
@@ -232,6 +236,7 @@ func (a *API) installDeviceApp(w http.ResponseWriter, r *http.Request) {
 }
 
 var errInstallAPK = errors.New("catalog APK verification failed")
+var errPolicyApp = errors.New("application excluded by environment policy")
 
 func (a *API) appInstallPayload(ctx context.Context, conn db.Connection, tenantID, deviceID uuid.UUID, appID string) (map[string]string, error) {
 	payload := map[string]string{"device_id": deviceID.String()}
@@ -257,6 +262,13 @@ func (a *API) appInstallPayload(ctx context.Context, conn db.Connection, tenantI
 		if entry.isBundle() {
 			payload["bundle"] = "true"
 		}
+	}
+	limits, err := policyLimitsForProfile(ctx, conn, tenantID, deviceID)
+	if err != nil {
+		return nil, err
+	}
+	if !limits.permitsApp(payload["package_name"]) {
+		return nil, errPolicyApp
 	}
 	return payload, nil
 }

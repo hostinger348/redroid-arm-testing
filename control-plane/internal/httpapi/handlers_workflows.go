@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -276,6 +277,25 @@ func (a *API) startWorkflow(w http.ResponseWriter, r *http.Request) {
 			a.mapError(w, r, err)
 			return
 		}
+		limits, err := policyLimitsForProfile(ctx, tx, principal.TenantID, item.ProfileID)
+		if err != nil {
+			a.mapError(w, r, err)
+			return
+		}
+		if limits.Evidence.AllowedModes != nil && !slices.Contains(limits.Evidence.AllowedModes, item.EvidenceMode) {
+			httpx.Fail(w, r, 403, "policy_evidence_denied", "Evidence mode is excluded by the environment policy.")
+			return
+		}
+		if limits.Retention.MaxDays > 0 {
+			if item.RetentionDays != nil && *item.RetentionDays > limits.Retention.MaxDays {
+				httpx.Fail(w, r, 403, "policy_retention_denied", "Retention exceeds the environment policy.")
+				return
+			}
+			if item.RetentionDays == nil {
+				days := min(tenantRetention, limits.Retention.MaxDays)
+				item.RetentionDays = &days
+			}
+		}
 		if item.Definition.RequiresUnbound || (item.Script != nil && item.Script.RequiresUnbound) {
 			var bound bool
 			if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM profile_account_bindings WHERE profile_id=$1)`, item.ProfileID).Scan(&bound); err != nil {
@@ -347,6 +367,10 @@ func (a *API) startWorkflow(w http.ResponseWriter, r *http.Request) {
 			var installJSON json.RawMessage
 			if request.AppID != "" {
 				install, err := a.appInstallPayload(ctx, tx, principal.TenantID, item.ProfileID, request.AppID)
+				if errors.Is(err, errPolicyApp) {
+					httpx.Fail(w, r, 403, "policy_app_denied", "Application is excluded by the environment policy.")
+					return
+				}
 				if err != nil {
 					httpx.Fail(w, r, http.StatusUnprocessableEntity, "invalid_apk", "The rolling batch app is unavailable or failed verification.")
 					return
