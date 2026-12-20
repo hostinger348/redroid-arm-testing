@@ -78,7 +78,7 @@ Evidence is archived in the lab at `qa-evidence/phase8-fleet-run-50518533602/pha
 
 ## Step 2 — Rolling batch scheduler and warm pool
 
-Implementation pending its ARM64 acceptance run. `rolling:true` on
+Implementation and ARM64 acceptance passed. `rolling:true` on
 `POST /v1/fleets/run` queues explicit stopped, tenant-owned profiles (up to 10),
 with configured parallelism, optional approved `app_id` and optional warm
 profiles per Android/hardware combination. The durable queue is reconciled by
@@ -101,3 +101,6 @@ Local PostgreSQL regression (migration 00017), worker suite, Windows typecheck
 and 144/144 vitest passed. The lab E2E gate exercises three real profiles behind
 one executing slot and a warm replacement slot, real APK installation, script
 execution, a due warm health check and confirmed cleanup.
+
+**Step 2 verified complete for the queued-profile rolling scheduler** on
+[ARM64 run 50573639026](https://github.com/hostinger348/redroid-arm-testing/actions/runs/50573639026), tested commit `3769ac2`. The fixture and fleet-e2e jobs passed. The real worker advertised resource capacity 2; 3/3 sessions passed with peak executing 1 and one warm profile alongside the active session. The test exercised signed APK install, real ADB script execution, a due warm health check and zero active leases at completion (79.94s total). Evidence: `qa-evidence/phase8-rolling-run-50573639026/phase8-rolling.jsonl`.
