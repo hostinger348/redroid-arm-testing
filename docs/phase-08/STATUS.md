@@ -1,8 +1,8 @@
 # Phase 8 — Fleet orchestration
 
-**Current status (2026-12-20): Steps 1–7 verified complete for the Phase 8
+**Current status (2026-12-20): Steps 1–8 verified complete for the Phase 8
 runtime implementation.** Gateway, recovery, observability and P0 acceptance
-passed ARM64 run `50663790706` (`d2c8335`). Steps 8–10 and the final production-provider
+passed ARM64 run `50667076625` (`5488365`). Steps 9–10 and the final production-provider
 and multi-host load acceptance remain open.
 
 ## Step 1 — Isolated multi-profile runtime and scheduler foundation
@@ -523,4 +523,4 @@ configuration. Normal app installation, workflow evidence and artifact/snapshot
 retention respect the selected revision. Native snapshot restoration checks
 base image and policy before committing the restored storage pointer.
 
-Local and real ARM64 verification in progress. Step 8 remains open.
+Step 8 verified complete on [ARM64 run 50667076625](https://github.com/hostinger348/redroid-arm-testing/actions/runs/50667076625), tested commit `5488365`. Both jobs passed. The real worker booted distinct staging and canary profiles under the signed pinned-image policy, rejected early publish and disallowed evidence, published and rolled back. Database contract testing verified feature entitlement, tenant isolation and invalid transition rejection. Local control-plane and worker Go suites passed; Windows typecheck and 146/146 vitest tests passed. The full gateway/recovery, rolling fleet and native snapshot regression also passed (cold boot p95 8.25s, snapshot boot p95 6.07s, rolling session success 100% in lab). Evidence: `qa-evidence/phase8-policy-run-50667076625/`. Next: Step 9, Provider Integration and Operational Rollout.
