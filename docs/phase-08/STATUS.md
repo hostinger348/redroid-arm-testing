@@ -2,7 +2,7 @@
 
 **Current status (2026-12-20): Steps 1–8 verified complete and Step 9 implementation and lab acceptance verified for the Phase 8
 runtime implementation.** Gateway, recovery, observability and P0 acceptance
-passed ARM64 run `50670707942` (`abd4f1c`). Live Step 9 deployment, Step 10 and the final production-provider
+passed final ARM64 audit run `50695682472` (`868a95c`). Live Step 9 deployment, Step 10 and the final production-provider
 and multi-host load acceptance remain open.
 
 ## Step 1 — Isolated multi-profile runtime and scheduler foundation
@@ -570,3 +570,14 @@ image and sanitized production template, and a physical private ARM64 server
 remain operator deployment inputs. Step 9 software and lab acceptance are
 complete; live production rollout remains open. Step 10 final fleet/load/chaos
 acceptance remains pending.
+
+### Final Step 8 / Step 9 audit (2026-12-20 UTC)
+
+Final audit verified in [ARM64 run 50695682472](https://github.com/hostinger348/redroid-arm-testing/actions/runs/50695682472), tested commit `868a95c`. Both jobs passed. Two confirmed defects were corrected:
+
+- Queued rolling workloads now revalidate evidence mode, app compatibility and retention against the environment policy actually applied at boot, before app installation or workflow dispatch.
+- Reconciliation now cancels an unexpected GitHub rerun and releases its reservation after confirmed remote termination. The regression verifies that a new allocation can subsequently be queued. The session advisory lock connection is closed if unlock fails.
+
+Local PostgreSQL-backed control-plane and worker Go suites passed; Windows typecheck and all 148 client tests passed. The real policy E2E rejected the previously queued workload under the newly applied policy before execution and capped retention. The full real provider/template/checkpoint/private-worker restore regression passed in 60.61s. Rolling session success was 100%, cold boot p95 6.78s and snapshot boot p95 4.79s in the lab. Evidence: `qa-evidence/phase8-step8-9-audit-run-50695682472/`.
+
+Step 8 remains verified complete and Step 9 implementation and lab acceptance remain verified complete. Live production provider deployment inputs and Step 10 full acceptance remain open.
