@@ -126,6 +126,13 @@ func (s *Service) ActiveWorkerID(ctx context.Context, tenantID, profileID uuid.U
 }
 
 func checkFleetReservation(ctx context.Context, tx pgx.Tx, profileID, runID uuid.UUID) error {
+	var snapshotBusy bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM backups WHERE profile_id=$1 AND snapshot_format IS NOT NULL AND state='running') OR EXISTS(SELECT 1 FROM restores r JOIN backups b ON b.id=r.backup_id WHERE r.profile_id=$1 AND b.snapshot_format IS NOT NULL AND r.state='running')`, profileID).Scan(&snapshotBusy); err != nil {
+		return err
+	}
+	if snapshotBusy {
+		return fmt.Errorf("%w: snapshot operation is in progress", ErrStateConflict)
+	}
 	var reserved uuid.UUID
 	err := tx.QueryRow(ctx, `SELECT run_id FROM workflow_sessions WHERE profile_id=$1 AND rolling_state<>'done'`, profileID).Scan(&reserved)
 	if errors.Is(err, pgx.ErrNoRows) && runID == uuid.Nil {
@@ -631,7 +638,7 @@ func (s *Service) ApplyRuntimeResult(ctx context.Context, tx pgx.Tx, command wor
 			next = "running"
 		}
 	}
-	if _, err := tx.Exec(ctx, `UPDATE profiles SET state=$2 WHERE id=$1`, deviceID, next); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE profiles SET state=$2,storage_worker_id=CASE WHEN $2='running' THEN $3 ELSE storage_worker_id END WHERE id=$1`, deviceID, next, command.WorkerID); err != nil {
 		return err
 	}
 	_, err = events.Publish(ctx, tx, tenantID, "device."+next, map[string]any{"device_id": deviceID, "lease_id": payload.LeaseID})
@@ -675,6 +682,29 @@ func (s *Service) Destroy(ctx context.Context, tenantID, profileID uuid.UUID) (P
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM profile_account_bindings WHERE profile_id=$1 AND tenant_id=$2`, profileID, tenantID); err != nil {
 		return Profile{}, fmt.Errorf("release account binding: %w", err)
+	}
+	rows, err := tx.Query(ctx, `SELECT DISTINCT w.id FROM leases l JOIN workers w ON w.id=l.worker_id WHERE l.profile_id=$1 AND l.tenant_id=$2 AND w.capabilities @> '{"snapshot_runtime":true}'::jsonb`, profileID, tenantID)
+	if err != nil {
+		return Profile{}, err
+	}
+	var storageWorkers []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return Profile{}, err
+		}
+		storageWorkers = append(storageWorkers, id)
+	}
+	err = rows.Err()
+	rows.Close()
+	if err != nil {
+		return Profile{}, err
+	}
+	for _, id := range storageWorkers {
+		if _, err := worker.NewService(s.pool).EnqueueCommandOn(ctx, tx, id, "device.purge", map[string]any{"device_id": profileID}); err != nil {
+			return Profile{}, err
+		}
 	}
 	if _, err := events.Publish(ctx, tx, tenantID, "device.destroyed", map[string]any{
 		"device_id": item.ID,

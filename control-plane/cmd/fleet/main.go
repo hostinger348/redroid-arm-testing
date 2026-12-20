@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -445,6 +447,7 @@ func (c *client) snapshotCommands() *cobra.Command {
 	restore.Flags().StringVar(&snapshot, "snapshot", "", "Checkpoint ID")
 	_ = restore.MarkFlagRequired("snapshot")
 	group.AddCommand(restore)
+	group.AddCommand(c.endpoint("delete <profile-id> <snapshot-id>", "DELETE", func(args []string) string { return devicePath(args) + "/snapshots/" + url.PathEscape(args[1]) }, cobra.ExactArgs(2)))
 	var output, exportID string
 	export := &cobra.Command{Use: "export <profile-id>", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
 		target := exportID
@@ -468,11 +471,7 @@ func (c *client) snapshotCommands() *cobra.Command {
 				return errors.New("no completed snapshot to export")
 			}
 		}
-		data, err := c.download(cmd.Context(), devicePath(args)+"/snapshots/"+url.PathEscape(target)+"/export")
-		if err != nil {
-			return err
-		}
-		return os.WriteFile(output, data, 0600)
+		return c.downloadSnapshot(cmd.Context(), devicePath(args)+"/snapshots/"+url.PathEscape(target)+"/export", output)
 	}}
 	export.Flags().StringVar(&output, "output", "", "Destination .zelo file")
 	export.Flags().StringVar(&exportID, "snapshot", "", "Checkpoint ID (default: newest completed)")
@@ -768,4 +767,53 @@ func (c *client) download(ctx context.Context, path string) ([]byte, error) {
 		return nil, responseError{resp.StatusCode, "Artifact download failed"}
 	}
 	return io.ReadAll(io.LimitReader(resp.Body, 100<<20))
+}
+
+func (c *client) downloadSnapshot(ctx context.Context, path, output string) error {
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Minute)
+	defer cancel()
+	token, err := c.token(ctx)
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(c.base, "/")+"/v1"+path, nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	if cert := os.Getenv("FLEET_ACTIVATION"); cert != "" {
+		req.Header.Set("X-ZeloDroid-Activation", cert)
+	}
+	client := *c.http
+	client.Timeout = 0
+	resp, err := client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		return responseError{resp.StatusCode, "Snapshot download failed"}
+	}
+	digest := resp.Header.Get("X-ZeloDroid-Sha256")
+	if len(digest) != 64 {
+		return fmt.Errorf("snapshot response has no valid digest")
+	}
+	file, err := os.CreateTemp(filepath.Dir(output), ".snapshot-")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(file.Name())
+	hash := sha256.New()
+	size, err := io.Copy(io.MultiWriter(file, hash), resp.Body)
+	closeErr := file.Close()
+	if err != nil {
+		return err
+	}
+	if closeErr != nil {
+		return closeErr
+	}
+	if hex.EncodeToString(hash.Sum(nil)) != digest || resp.ContentLength >= 0 && size != resp.ContentLength {
+		return fmt.Errorf("snapshot download failed digest verification")
+	}
+	return os.Rename(file.Name(), output)
 }

@@ -64,7 +64,7 @@ func New(cfg config.Config, pool *pgxpool.Pool, logger *slog.Logger, issuer *aut
 		started:  time.Now().UTC(),
 		now:      func() time.Time { return time.Now().UTC() },
 	}
-	api.backups = backup.NewService(pool, api.workers)
+	api.backups = backup.NewService(pool, api.workers, cfg.LeaseTTL)
 	return api
 }
 
@@ -140,6 +140,8 @@ func (a *API) WorkerRouter() http.Handler {
 		r.Get("/v1/workers/{id}/commands/{command_id}/apk", a.workerDownloadAPK)
 		r.Get("/v1/workers/{id}/commands/{command_id}/workflow", a.workerWorkflowStatus)
 		r.Post("/v1/workers/{id}/commands/{command_id}/artifacts", a.workerWorkflowArtifact)
+		r.Post("/v1/workers/{id}/commands/{command_id}/snapshot", a.workerUploadSnapshot)
+		r.Get("/v1/workers/{id}/commands/{command_id}/snapshot", a.workerDownloadSnapshot)
 		r.Post("/v1/workers/{id}/commands/{command_id}/result", a.workerCommandResult)
 	})
 	router.NotFound(func(w http.ResponseWriter, r *http.Request) {
@@ -246,6 +248,7 @@ func (a *API) Router() http.Handler {
 				r.With(a.requireScope(auth.ScopeDeviceWrite), a.idempotency).Post("/devices/{id}/snapshots", a.createBackup)
 				r.With(a.requireScope(auth.ScopeDeviceWrite), a.idempotency).Post("/devices/{id}/snapshots/{backup_id}/restore", a.restoreBackup)
 				r.With(a.requireScope(auth.ScopeDeviceRead)).Get("/devices/{id}/snapshots/{backup_id}/export", a.exportBackup)
+				r.With(a.requireScope(auth.ScopeDeviceWrite), a.idempotency).Delete("/devices/{id}/snapshots/{backup_id}", a.deleteSnapshot)
 
 				r.With(a.requireScope(auth.ScopeDeviceRead)).Get("/health/workers", a.healthWorkers)
 				r.With(a.requireScope(auth.ScopeDeviceRead)).Get("/health/devices", a.healthDevices)

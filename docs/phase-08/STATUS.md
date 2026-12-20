@@ -104,3 +104,42 @@ execution, a due warm health check and confirmed cleanup.
 
 **Step 2 verified complete for the queued-profile rolling scheduler** on
 [ARM64 run 50573639026](https://github.com/hostinger348/redroid-arm-testing/actions/runs/50573639026), tested commit `3769ac2`. The fixture and fleet-e2e jobs passed. The real worker advertised resource capacity 2; 3/3 sessions passed with peak executing 1 and one warm profile alongside the active session. The test exercised signed APK install, real ADB script execution, a due warm health check and zero active leases at completion (79.94s total). Evidence: `qa-evidence/phase8-rolling-run-50573639026/phase8-rolling.jsonl`.
+
+## Step 3 — Snapshot creation, restore and storage lifecycle
+
+Implemented; real ARM64 acceptance pending. Native isolated workers opt in with
+`--snapshot-registry 127.0.0.1:5000`. Provision the local registry with
+`infra/provision/snapshot-registry.sh`. The control plane requires a configured
+S3 artifact store and `ZELODROID_SNAPSHOT_KEY_FILE` pointing to a protected
+32-byte hexadecimal encryption key. Registry manifest deletion is automatic;
+`infra/provision/snapshot-registry-gc.sh` reclaims unreferenced blobs during a
+drained registry maintenance window.
+
+Capture synchronizes, pauses and commits the Android container as a Docker/OCI
+image; archives the independent `/data` volume with its embedded marker; resumes
+Android; stores the image in the loopback registry; and streams the compressed
+checkpoint to the control plane over authenticated worker mTLS. The control plane
+encrypts authenticated chunks using per-snapshot keys derived from the protected
+master key, checks SHA-256 and length, and stores the tenant/profile-scoped
+artifact in S3. CLI export streams and verifies the encrypted `.zelo` file.
+
+Native restore requires a stopped, lease-free profile and a compatible,
+unexpired snapshot. It reserves a snapshot-capable worker, verifies ciphertext,
+decrypts and validates the archive and base image digest before creating a
+separate staged volume. The new Android marker must match before its persistent
+storage pointer is committed. Storage affinity keeps normal starts on the
+current data host; explicit snapshot restore can reassign to another worker.
+The old volume is retained until successful restore. Expiration and explicit
+snapshot deletion remove the S3 object and recorded worker registry/image
+copies. Profile destruction queues deletion of the profile's named volumes and
+runtime image aliases. Windows provides snapshot list/create/restore/delete;
+large encrypted exports use the Fleet CLI.
+
+Local control-plane/worker suites, chunk authentication (including corrupt,
+truncated, wrong-key and trailing data), archive mapping and Windows typecheck
+plus 144/144 vitest are green. REST/OpenAPI parity is 77 operations / 66 paths.
+The gated ARM64 test exercises actual signed APK and Android data, encrypted S3
+capture/CLI export, local restore, corruption rejection, portable restore using
+a fresh worker identity and cleared fixture cache on the runner, expiry and
+profile purge. A physical multi-host performance distribution and the 15s
+snapshot boot p95 SLO remain part of the final load acceptance gate.

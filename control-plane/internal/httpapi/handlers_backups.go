@@ -1,10 +1,12 @@
 package httpapi
 
 import (
+	"io"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/zelodroid/control-plane/internal/auth"
 	"github.com/zelodroid/control-plane/internal/httpx"
@@ -19,6 +21,15 @@ func (a *API) createBackup(w http.ResponseWriter, r *http.Request) {
 	deviceID, err := routeID(r, "id")
 	if err != nil {
 		httpx.Fail(w, r, http.StatusBadRequest, "invalid_request", err.Error())
+		return
+	}
+	var native bool
+	if err := a.pool.QueryRow(r.Context(), `SELECT EXISTS(SELECT 1 FROM leases l JOIN workers w ON w.id=l.worker_id WHERE l.profile_id=$1 AND l.tenant_id=$2 AND l.state='active' AND w.capabilities @> '{"snapshot_runtime":true}'::jsonb)`, deviceID, principal.TenantID).Scan(&native); err != nil {
+		a.mapError(w, r, err)
+		return
+	}
+	if native && !snapshotStorageReady() {
+		httpx.Fail(w, r, 503, "snapshot_storage_unavailable", "Configure encrypted snapshot storage before capture.")
 		return
 	}
 	item, err := a.backups.Create(r.Context(), principal.TenantID, deviceID)
@@ -70,6 +81,15 @@ func (a *API) restoreBackup(w http.ResponseWriter, r *http.Request) {
 	backupID, err := routeID(r, "backup_id")
 	if err != nil {
 		httpx.Fail(w, r, http.StatusBadRequest, "invalid_request", err.Error())
+		return
+	}
+	current, err := a.backups.Get(r.Context(), principal.TenantID, deviceID, backupID)
+	if err != nil {
+		a.mapError(w, r, err)
+		return
+	}
+	if current.Format != nil && !snapshotStorageReady() {
+		httpx.Fail(w, r, 503, "snapshot_storage_unavailable", "Configure encrypted snapshot storage before restore.")
 		return
 	}
 	item, err := a.backups.Restore(r.Context(), principal.TenantID, deviceID, backupID)
@@ -130,6 +150,26 @@ func (a *API) exportBackup(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, r, http.StatusConflict, "snapshot_store_mismatch", "The snapshot lives outside the configured artifact bucket.")
 		return
 	}
+	if item.Format != nil {
+		if item.ExpiresAt == nil || !item.ExpiresAt.After(time.Now()) {
+			httpx.Fail(w, r, 409, "snapshot_expired", "Snapshot retention has expired.")
+			return
+		}
+		file, err := openVerifiedSnapshot(r.Context(), store, snapshotObject{id: item.ID, tenant: item.TenantID, profile: item.ProfileID, ref: *item.StorageRef, digest: *item.SHA256, size: item.SizeBytes})
+		if err != nil {
+			httpx.Fail(w, r, 502, "artifact_unavailable", "Snapshot integrity verification failed.")
+			return
+		}
+		defer closeSnapshotFile(file)
+		a.recordPrincipalAudit(r, principal, "device.snapshot_exported", "device", deviceID.String(), 200, map[string]any{"backup_id": backupID.String(), "size_bytes": item.SizeBytes})
+		w.Header().Set("Content-Type", "application/octet-stream")
+		w.Header().Set("Content-Disposition", `attachment; filename="`+backupID.String()+`.zelo"`)
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("X-ZeloDroid-Sha256", *item.SHA256)
+		w.Header().Set("Content-Length", strconv.FormatInt(item.SizeBytes, 10))
+		_, _ = io.Copy(w, file)
+		return
+	}
 	data, err := store.get(r.Context(), strings.TrimPrefix(ref.Path, "/"), *item.SHA256)
 	if err != nil {
 		httpx.Fail(w, r, http.StatusBadGateway, "artifact_unavailable", "Snapshot could not be retrieved or verified.")
@@ -145,6 +185,15 @@ func (a *API) exportBackup(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-ZeloDroid-Sha256", *item.SHA256)
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(data)
+}
+
+func snapshotStorageReady() bool {
+	store, err := configuredArtifactStore()
+	if err != nil || store == nil {
+		return false
+	}
+	_, err = snapshotKey("configuration-check")
+	return err == nil
 }
 
 func (a *API) listRestores(w http.ResponseWriter, r *http.Request) {

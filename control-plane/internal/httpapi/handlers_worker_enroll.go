@@ -235,6 +235,11 @@ func (a *API) workerCommandResult(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, r, http.StatusServiceUnavailable, "service_unavailable", "Workflow result could not be recorded. Retry.")
 		return
 	}
+	nativeSnapshot, applyErr := a.backups.ApplyNativeResult(ctx, command)
+	if applyErr != nil {
+		a.mapError(w, r, applyErr)
+		return
+	}
 	if err := tx.Commit(r.Context()); err != nil {
 		a.mapError(w, r, err)
 		return
@@ -242,11 +247,13 @@ func (a *API) workerCommandResult(w http.ResponseWriter, r *http.Request) {
 	// Route the worker's report into the domain state machine. A marker
 	// mismatch is a recorded domain outcome, not a transport failure, so it is
 	// logged rather than surfaced as an HTTP error.
-	if applyErr := a.backups.ApplyResult(r.Context(), command); applyErr != nil {
-		a.logger.Warn("backup command result rejected",
-			"command_id", command.ID.String(),
-			"type", command.Type,
-			"error", applyErr)
+	if !nativeSnapshot {
+		if applyErr := a.backups.ApplyResult(r.Context(), command); applyErr != nil {
+			a.logger.Warn("backup command result rejected",
+				"command_id", command.ID.String(),
+				"type", command.Type,
+				"error", applyErr)
+		}
 	}
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"command": command})
 }

@@ -301,7 +301,7 @@
       "get": { "summary": "List fleet workflow selectors", "operationId": "listFleetSelectors", "security": [{ "bearerAuth": [] }], "responses": { "200": { "description": "Supported selectors" } } }
     },
     "/v1/fleets/run": {
-      "post": { "summary": "Queue fleet workflow assignments or a rolling batch of stopped profiles", "operationId": "startFleetWorkflow", "security": [{ "bearerAuth": [] }], "description": "Set rolling=true with explicit profiles, parallel (1–10) and optional warm_pool (0–10 per Android/hardware combination). The parent run remains active until all runtime slots are released.", "responses": { "202": { "description": "Parent run and child sessions" } } }
+      "post": { "summary": "Queue fleet workflow assignments or a rolling batch of stopped profiles", "operationId": "startFleetWorkflow", "security": [{ "bearerAuth": [] }], "description": "Set rolling=true with explicit profiles, parallel (1–10), optional warm_pool (0–10 per Android/hardware combination), and optional app_id for APK installation before execution. The parent run remains active until all runtime slots are released.", "responses": { "202": { "description": "Parent run and child sessions" } } }
     },
     "/v1/devices/{id}/snapshots": {
       "get": { "summary": "List portable profile checkpoints", "operationId": "listSnapshots", "security": [{ "bearerAuth": [] }], "parameters": [{ "$ref": "#/components/parameters/IdPath" }], "responses": { "200": { "description": "Checkpoint list" } } },
@@ -309,6 +309,9 @@
     },
     "/v1/devices/{id}/snapshots/{backup_id}/restore": {
       "post": { "summary": "Queue restore from checkpoint", "operationId": "restoreSnapshot", "security": [{ "bearerAuth": [] }], "parameters": [{ "$ref": "#/components/parameters/IdPath" }, { "name": "backup_id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }], "responses": { "201": { "description": "Restore request" } } }
+    },
+    "/v1/devices/{id}/snapshots/{backup_id}": {
+      "delete": { "summary": "Request snapshot and cache deletion", "operationId": "deleteSnapshot", "security": [{ "bearerAuth": [] }], "parameters": [{ "$ref": "#/components/parameters/IdPath" }, { "$ref": "#/components/parameters/BackupIdPath" }], "responses": { "202": { "description": "Deletion requested" }, "409": { "$ref": "#/components/responses/Error" } } }
     },
     "/v1/devices/{id}/snapshots/{backup_id}/export": {
       "get": { "summary": "Download the encrypted checkpoint artifact", "operationId": "exportSnapshot", "security": [{ "bearerAuth": [] }], "parameters": [{ "$ref": "#/components/parameters/IdPath" }, { "name": "backup_id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }], "responses": { "200": { "description": "Checkpoint bytes" }, "409": { "$ref": "#/components/responses/Error" }, "503": { "$ref": "#/components/responses/Error" } } }
@@ -659,8 +662,8 @@
       }, "additionalProperties": false },
       "Backup": { "type": "object", "required": ["id", "tenant_id", "profile_id", "state", "marker", "size_bytes", "created_at"], "properties": {
         "id": { "type": "string", "format": "uuid" }, "tenant_id": { "type": "string", "format": "uuid" }, "profile_id": { "type": "string", "format": "uuid" },
-        "worker_id": { "type": "string", "format": "uuid" }, "state": { "type": "string", "enum": ["pending", "running", "completed", "failed"] },
-        "marker": { "type": "string" }, "storage_ref": { "type": "string" }, "size_bytes": { "type": "integer" },
+        "worker_id": { "type": "string", "format": "uuid" }, "state": { "type": "string", "enum": ["pending", "running", "completed", "failed", "deleting", "deleted"] },
+        "marker": { "type": "string" }, "storage_ref": { "type": "string" }, "size_bytes": { "type": "integer" }, "sha256": { "type": "string" }, "snapshot_format": { "type": "string" }, "compatibility": { "type": "object" }, "expires_at": { "type": "string", "format": "date-time" },
         "created_at": { "type": "string", "format": "date-time" }, "completed_at": { "type": "string", "format": "date-time" }
       }, "additionalProperties": false },
       "Restore": { "type": "object", "required": ["id", "tenant_id", "profile_id", "backup_id", "state", "marker", "created_at"], "properties": {

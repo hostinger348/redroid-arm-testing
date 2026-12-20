@@ -16,6 +16,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/zelodroid/control-plane/internal/db"
+	"github.com/zelodroid/control-plane/internal/events"
+	"github.com/zelodroid/control-plane/internal/lease"
 	"github.com/zelodroid/control-plane/internal/worker"
 )
 
@@ -32,17 +34,20 @@ var (
 
 // Backup is one encrypted checkpoint of a profile volume.
 type Backup struct {
-	ID          uuid.UUID  `json:"id"`
-	TenantID    uuid.UUID  `json:"tenant_id"`
-	ProfileID   uuid.UUID  `json:"profile_id"`
-	WorkerID    *uuid.UUID `json:"worker_id,omitempty"`
-	State       string     `json:"state"`
-	Marker      string     `json:"marker"`
-	StorageRef  *string    `json:"storage_ref,omitempty"`
-	SizeBytes   int64      `json:"size_bytes"`
-	SHA256      *string    `json:"sha256,omitempty"`
-	CreatedAt   time.Time  `json:"created_at"`
-	CompletedAt *time.Time `json:"completed_at,omitempty"`
+	ID            uuid.UUID       `json:"id"`
+	TenantID      uuid.UUID       `json:"tenant_id"`
+	ProfileID     uuid.UUID       `json:"profile_id"`
+	WorkerID      *uuid.UUID      `json:"worker_id,omitempty"`
+	State         string          `json:"state"`
+	Marker        string          `json:"marker"`
+	StorageRef    *string         `json:"storage_ref,omitempty"`
+	SizeBytes     int64           `json:"size_bytes"`
+	SHA256        *string         `json:"sha256,omitempty"`
+	CreatedAt     time.Time       `json:"created_at"`
+	CompletedAt   *time.Time      `json:"completed_at,omitempty"`
+	Format        *string         `json:"snapshot_format,omitempty"`
+	Compatibility json.RawMessage `json:"compatibility,omitempty"`
+	ExpiresAt     *time.Time      `json:"expires_at,omitempty"`
 }
 
 // Restore re-materialises one backup on a worker.
@@ -62,15 +67,16 @@ type Restore struct {
 type Service struct {
 	pool    *pgxpool.Pool
 	workers *worker.Service
+	leases  *lease.Manager
 }
 
 // NewService builds the backup service.
-func NewService(pool *pgxpool.Pool, workers *worker.Service) *Service {
-	return &Service{pool: pool, workers: workers}
+func NewService(pool *pgxpool.Pool, workers *worker.Service, ttl time.Duration) *Service {
+	return &Service{pool: pool, workers: workers, leases: lease.NewManager(pool, ttl)}
 }
 
 const backupColumns = `id, tenant_id, profile_id, worker_id, state, marker, storage_ref,
-	size_bytes, sha256, created_at, completed_at`
+	size_bytes, sha256, created_at, completed_at,snapshot_format,compatibility,expires_at`
 
 const restoreColumns = `id, tenant_id, profile_id, backup_id, worker_id, state, marker,
 	created_at, completed_at`
@@ -78,7 +84,7 @@ const restoreColumns = `id, tenant_id, profile_id, backup_id, worker_id, state, 
 func scanBackup(row pgx.Row) (Backup, error) {
 	var item Backup
 	err := row.Scan(&item.ID, &item.TenantID, &item.ProfileID, &item.WorkerID, &item.State,
-		&item.Marker, &item.StorageRef, &item.SizeBytes, &item.SHA256, &item.CreatedAt, &item.CompletedAt)
+		&item.Marker, &item.StorageRef, &item.SizeBytes, &item.SHA256, &item.CreatedAt, &item.CompletedAt, &item.Format, &item.Compatibility, &item.ExpiresAt)
 	return item, err
 }
 
@@ -95,7 +101,7 @@ func (s *Service) activeWorker(ctx context.Context, tx pgx.Tx, tenantID, profile
 	var workerID uuid.UUID
 	err := tx.QueryRow(ctx, `
 		SELECT worker_id FROM leases
-		WHERE tenant_id = $1 AND profile_id = $2 AND state = 'active'`,
+		WHERE tenant_id = $1 AND profile_id = $2 AND state = 'active' AND expires_at>now()`,
 		tenantID, profileID).Scan(&workerID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return uuid.Nil, ErrNotRunning
@@ -125,17 +131,53 @@ func (s *Service) Create(ctx context.Context, tenantID, profileID uuid.UUID) (Ba
 	if err != nil {
 		return Backup{}, err
 	}
+	var multi, native bool
+	if err := tx.QueryRow(ctx, `SELECT COALESCE(capabilities @> '{"multi_profile_runtime":true}'::jsonb,false),COALESCE(capabilities @> '{"snapshot_runtime":true}'::jsonb,false) FROM workers WHERE id=$1`, workerID).Scan(&multi, &native); err != nil {
+		return Backup{}, err
+	}
+	if multi && !native {
+		return Backup{}, fmt.Errorf("%w: worker snapshot storage is not configured", ErrStateConflict)
+	}
+	var format *string
+	var compatibility json.RawMessage
+	var expires *time.Time
+	if native {
+		if err := snapshotProfileState(ctx, tx, tenantID, profileID, "running"); err != nil {
+			return Backup{}, err
+		}
+		value := "oci-data-v1"
+		format = &value
+		var days int
+		if err := tx.QueryRow(ctx, `SELECT jsonb_build_object('android_version',p.android_version,'execution_backend',p.execution_backend,'identity',p.identity),t.artifact_retention_days FROM profiles p JOIN tenants t ON t.id=p.tenant_id WHERE p.id=$1`, profileID).Scan(&compatibility, &days); err != nil {
+			return Backup{}, err
+		}
+		deadline := time.Now().UTC().Add(time.Duration(days) * 24 * time.Hour)
+		expires = &deadline
+		if _, err := tx.Exec(ctx, `UPDATE profiles SET state='provisioning' WHERE id=$1`, profileID); err != nil {
+			return Backup{}, err
+		}
+		if _, err := events.Publish(ctx, tx, tenantID, "device.snapshot_started", map[string]any{"device_id": profileID}); err != nil {
+			return Backup{}, err
+		}
+	}
 	item, err := scanBackup(tx.QueryRow(ctx, `
-		INSERT INTO backups (tenant_id, profile_id, worker_id, state, marker)
-		VALUES ($1, $2, $3, 'running', $4)
-		RETURNING `+backupColumns, tenantID, profileID, workerID, marker))
+		INSERT INTO backups (tenant_id, profile_id, worker_id, state, marker,snapshot_format,compatibility,expires_at)
+		VALUES ($1, $2, $3, 'running', $4,$5,$6,$7)
+		RETURNING `+backupColumns, tenantID, profileID, workerID, marker, format, compatibility, expires))
 	if err != nil {
 		return Backup{}, fmt.Errorf("insert backup: %w", err)
 	}
+	if native {
+		if _, err := tx.Exec(ctx, `INSERT INTO snapshot_caches(backup_id,worker_id) VALUES($1,$2)`, item.ID, workerID); err != nil {
+			return Backup{}, err
+		}
+	}
 	command, err := s.workers.EnqueueCommandOn(ctx, tx, workerID, "backup.create", map[string]any{
-		"backup_id":  item.ID.String(),
-		"profile_id": profileID.String(),
-		"marker":     marker,
+		"backup_id":       item.ID.String(),
+		"profile_id":      profileID.String(),
+		"marker":          marker,
+		"device_id":       profileID.String(),
+		"snapshot_format": format,
 	})
 	if err != nil {
 		return Backup{}, fmt.Errorf("enqueue backup command: %w", err)
@@ -149,6 +191,26 @@ func (s *Service) Create(ctx context.Context, tenantID, profileID uuid.UUID) (Ba
 	}
 	item.Marker = marker
 	return item, nil
+}
+
+// snapshotProfileState serializes snapshot operations with fleet allocation
+// and rejects profiles currently owned by workflows or another checkpoint.
+func snapshotProfileState(ctx context.Context, tx pgx.Tx, tenantID, profileID uuid.UUID, required string) error {
+	var state string
+	if err := tx.QueryRow(ctx, `SELECT state FROM profiles WHERE tenant_id=$1 AND id=$2 FOR UPDATE`, tenantID, profileID).Scan(&state); err != nil {
+		return err
+	}
+	if state != required {
+		return fmt.Errorf("%w: profile must be %s", ErrStateConflict, required)
+	}
+	var busy bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM workflow_sessions WHERE profile_id=$1 AND (state IN ('queued','running','cancel_requested') OR rolling_state<>'done')) OR EXISTS(SELECT 1 FROM backups WHERE profile_id=$1 AND state='running') OR EXISTS(SELECT 1 FROM restores WHERE profile_id=$1 AND state='running')`, profileID).Scan(&busy); err != nil {
+		return err
+	}
+	if busy {
+		return fmt.Errorf("%w: profile is busy", ErrStateConflict)
+	}
+	return nil
 }
 
 // List returns the backups for one tenant-owned profile, newest first.
@@ -211,9 +273,43 @@ func (s *Service) Restore(ctx context.Context, tenantID, profileID, backupID uui
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	workerID, err := s.activeWorker(ctx, tx, tenantID, profileID)
-	if err != nil {
-		return Restore{}, err
+	var workerID uuid.UUID
+	var assignment *lease.Lease
+	if current.Format != nil {
+		if err := snapshotProfileState(ctx, tx, tenantID, profileID, "stopped"); err != nil {
+			return Restore{}, err
+		}
+		var valid bool
+		if err := tx.QueryRow(ctx, `SELECT b.state='completed' AND b.artifact_uploaded AND b.expires_at>now() AND b.compatibility=jsonb_build_object('android_version',p.android_version,'execution_backend',p.execution_backend,'identity',p.identity) FROM backups b JOIN profiles p ON p.id=b.profile_id WHERE b.id=$1 FOR UPDATE OF b`, backupID).Scan(&valid); err != nil {
+			return Restore{}, err
+		}
+		if !valid || current.StorageRef == nil || current.SHA256 == nil {
+			return Restore{}, fmt.Errorf("%w: snapshot is expired, corrupt or incompatible", ErrStateConflict)
+		}
+		var hasLease bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM leases WHERE profile_id=$1 AND state='active')`, profileID).Scan(&hasLease); err != nil {
+			return Restore{}, err
+		}
+		if hasLease {
+			return Restore{}, fmt.Errorf("%w: restore requires no active write lease", ErrStateConflict)
+		}
+		selected, err := s.leases.AcquireSnapshot(ctx, tx, tenantID, profileID, current.WorkerID)
+		if err != nil {
+			return Restore{}, err
+		}
+		assignment = &selected
+		workerID = *selected.WorkerID
+		if _, err := tx.Exec(ctx, `UPDATE profiles SET state='starting' WHERE id=$1`, profileID); err != nil {
+			return Restore{}, err
+		}
+		if _, err := events.Publish(ctx, tx, tenantID, "device.restore_started", map[string]any{"device_id": profileID}); err != nil {
+			return Restore{}, err
+		}
+	} else {
+		workerID, err = s.activeWorker(ctx, tx, tenantID, profileID)
+		if err != nil {
+			return Restore{}, err
+		}
 	}
 	item, err := scanRestore(tx.QueryRow(ctx, `
 		INSERT INTO restores (tenant_id, profile_id, backup_id, worker_id, state, marker)
@@ -222,12 +318,20 @@ func (s *Service) Restore(ctx context.Context, tenantID, profileID, backupID uui
 	if err != nil {
 		return Restore{}, fmt.Errorf("insert restore: %w", err)
 	}
-	command, err := s.workers.EnqueueCommandOn(ctx, tx, workerID, "backup.restore", map[string]any{
+	payload := map[string]any{
 		"backup_id":   backupID.String(),
 		"profile_id":  profileID.String(),
 		"storage_ref": current.StorageRef,
 		"marker":      current.Marker,
-	})
+		"device_id":   profileID.String(), "restore_id": item.ID.String(), "snapshot_format": current.Format, "sha256": current.SHA256,
+	}
+	if assignment != nil {
+		payload["lease_id"] = assignment.ID.String()
+		if _, err := tx.Exec(ctx, `INSERT INTO snapshot_caches(backup_id,worker_id) VALUES($1,$2) ON CONFLICT DO NOTHING`, backupID, workerID); err != nil {
+			return Restore{}, err
+		}
+	}
+	command, err := s.workers.EnqueueCommandOn(ctx, tx, workerID, "backup.restore", payload)
 	if err != nil {
 		return Restore{}, fmt.Errorf("enqueue restore command: %w", err)
 	}
@@ -276,6 +380,77 @@ type resultPayload struct {
 	StorageRef     string `json:"storage_ref,omitempty"`
 	SizeBytes      int64  `json:"size_bytes,omitempty"`
 	SHA256         string `json:"sha256,omitempty"`
+}
+
+// ApplyNativeResult is called inside the worker-command transaction so the
+// snapshot state and profile transition cannot disagree after a crash.
+func (s *Service) ApplyNativeResult(ctx context.Context, command worker.Command) (bool, error) {
+	conn := db.Conn(ctx, s.pool)
+	var profileID, backupID, tenantID uuid.UUID
+	var marker, prior string
+	var format *string
+	var storageRef, digest *string
+	var size int64
+	var uploaded bool
+	switch command.Type {
+	case "backup.create":
+		err := conn.QueryRow(ctx, `SELECT id,profile_id,tenant_id,marker,state,snapshot_format,storage_ref,sha256,size_bytes,artifact_uploaded FROM backups WHERE command_id=$1 FOR UPDATE`, command.ID).Scan(&backupID, &profileID, &tenantID, &marker, &prior, &format, &storageRef, &digest, &size, &uploaded)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return false, nil
+		}
+		if err != nil {
+			return false, err
+		}
+		if format == nil {
+			return false, nil
+		}
+		if prior != "running" {
+			return true, nil
+		}
+		var payload resultPayload
+		valid := command.State == "succeeded" && json.Unmarshal(command.Result, &payload) == nil && payload.MarkerVerified && payload.Marker == marker && uploaded && storageRef != nil && digest != nil && payload.StorageRef == *storageRef && payload.SHA256 == *digest && payload.SizeBytes == size
+		state, deviceState := "failed", "failed"
+		if valid {
+			state, deviceState = "completed", "running"
+		}
+		if _, err := conn.Exec(ctx, `UPDATE backups SET state=$2,completed_at=now() WHERE id=$1`, backupID, state); err != nil {
+			return true, err
+		}
+		if _, err = conn.Exec(ctx, `UPDATE profiles SET state=$2 WHERE id=$1 AND state='provisioning'`, profileID, deviceState); err != nil {
+			return true, err
+		}
+		_, err = events.Publish(ctx, conn, tenantID, "device.snapshot_finished", map[string]any{"device_id": profileID, "state": state})
+		return true, err
+	case "backup.restore":
+		err := conn.QueryRow(ctx, `SELECT r.backup_id,r.profile_id,r.tenant_id,r.marker,r.state,b.snapshot_format FROM restores r JOIN backups b ON b.id=r.backup_id WHERE r.command_id=$1 FOR UPDATE OF r`, command.ID).Scan(&backupID, &profileID, &tenantID, &marker, &prior, &format)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return false, nil
+		}
+		if err != nil {
+			return false, err
+		}
+		if format == nil {
+			return false, nil
+		}
+		if prior != "running" {
+			return true, nil
+		}
+		var payload resultPayload
+		state, deviceState := "failed", "failed"
+		if command.State == "succeeded" && json.Unmarshal(command.Result, &payload) == nil && payload.MarkerVerified && payload.Marker == marker {
+			state, deviceState = "completed", "running"
+		}
+		if _, err := conn.Exec(ctx, `UPDATE restores SET state=$2,completed_at=now() WHERE command_id=$1`, command.ID, state); err != nil {
+			return true, err
+		}
+		if _, err = conn.Exec(ctx, `UPDATE profiles SET state=$2,storage_worker_id=CASE WHEN $2='running' THEN $3 ELSE storage_worker_id END WHERE id=$1 AND state='starting'`, profileID, deviceState, command.WorkerID); err != nil {
+			return true, err
+		}
+		_, err = events.Publish(ctx, conn, tenantID, "device.restore_finished", map[string]any{"device_id": profileID, "state": state})
+		return true, err
+	default:
+		return false, nil
+	}
 }
 
 // ApplyResult maps a completed worker command back onto the backup or restore

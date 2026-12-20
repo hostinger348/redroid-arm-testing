@@ -43,14 +43,18 @@ func NewManager(pool *pgxpool.Pool, ttl time.Duration) *Manager {
 // Acquire reserves a worker for a profile. The worker row is locked with SKIP
 // LOCKED so concurrent starts cannot overbook the same slot.
 func (m *Manager) Acquire(ctx context.Context, tx pgx.Tx, tenantID, profileID uuid.UUID) (Lease, error) {
-	return m.acquire(ctx, tx, tenantID, profileID, false)
+	return m.acquire(ctx, tx, tenantID, profileID, false, false, nil)
 }
 
 func (m *Manager) AcquireRolling(ctx context.Context, tx pgx.Tx, tenantID, profileID uuid.UUID) (Lease, error) {
-	return m.acquire(ctx, tx, tenantID, profileID, true)
+	return m.acquire(ctx, tx, tenantID, profileID, true, false, nil)
 }
 
-func (m *Manager) acquire(ctx context.Context, tx pgx.Tx, tenantID, profileID uuid.UUID, rolling bool) (Lease, error) {
+func (m *Manager) AcquireSnapshot(ctx context.Context, tx pgx.Tx, tenantID, profileID uuid.UUID, preferred *uuid.UUID) (Lease, error) {
+	return m.acquire(ctx, tx, tenantID, profileID, true, true, preferred)
+}
+
+func (m *Manager) acquire(ctx context.Context, tx pgx.Tx, tenantID, profileID uuid.UUID, rolling, snapshot bool, preferred *uuid.UUID) (Lease, error) {
 	var workerID uuid.UUID
 	err := tx.QueryRow(ctx, `
 		SELECT id FROM workers
@@ -59,9 +63,11 @@ func (m *Manager) acquire(ctx context.Context, tx pgx.Tx, tenantID, profileID uu
 		     OR CASE WHEN jsonb_typeof(capabilities->'runtime_capacity')='number'
 		             THEN active_profiles < (capabilities->>'runtime_capacity')::numeric ELSE false END)
 	AND (NOT $1 OR (capabilities @> '{"multi_profile_runtime":true}'::jsonb AND CASE WHEN jsonb_typeof(capabilities->'scheduler_capacity')='number' THEN active_profiles < (capabilities->>'scheduler_capacity')::numeric ELSE false END))
-		ORDER BY active_profiles, name
+	AND (NOT $2 OR capabilities @> '{"snapshot_runtime":true}'::jsonb)
+	AND ($2 OR NOT EXISTS(SELECT 1 FROM profiles p WHERE p.id=$4 AND p.storage_worker_id IS NOT NULL AND p.storage_worker_id<>workers.id))
+		ORDER BY CASE WHEN id=$3 THEN 0 ELSE 1 END,active_profiles, name
 		LIMIT 1
-		FOR UPDATE SKIP LOCKED`, rolling).Scan(&workerID)
+		FOR UPDATE SKIP LOCKED`, rolling, snapshot, preferred, profileID).Scan(&workerID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Lease{}, ErrWorkerUnavailable
 	}

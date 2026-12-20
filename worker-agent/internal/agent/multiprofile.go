@@ -146,8 +146,12 @@ func registerMultiProfileRuntime(a *Agent, cfg RuntimeConfig) {
 			return nil, err
 		}
 		name := multiContainerName(id)
+		storage, err := loadRuntimeStorage(a.cfg.StateDir, id, cfg.RedroidImage)
+		if err != nil {
+			return nil, err
+		}
 		lifecycle.Lock()
-		target, err := createIsolatedContainer(ctx, cfg, id)
+		target, err := createIsolatedContainer(ctx, cfg, id, storage)
 		lifecycle.Unlock()
 		if err != nil {
 			return nil, err
@@ -202,6 +206,9 @@ func registerMultiProfileRuntime(a *Agent, cfg RuntimeConfig) {
 		}
 		return map[string]any{"ready": true}, nil
 	})
+	if cfg.SnapshotRegistry != "" {
+		registerSnapshotExecutors(a, cfg, &lifecycle)
+	}
 }
 
 func availableSchedulerCapacity(ctx context.Context, cfg RuntimeConfig) int {
@@ -270,7 +277,7 @@ func removeIsolatedContainer(ctx context.Context, cfg RuntimeConfig, name string
 	return err
 }
 
-func createIsolatedContainer(ctx context.Context, cfg RuntimeConfig, id string) (runtimeTarget, error) {
+func createIsolatedContainer(ctx context.Context, cfg RuntimeConfig, id string, storage runtimeStorage) (runtimeTarget, error) {
 	name := multiContainerName(id)
 	containers, err := runCommand(ctx, cfg.DockerBinary, "ps", "-a", "--filter", "label="+slotLabel, "--format", `{{.Names}} {{.Label "`+slotLabel+`"}}`)
 	if err != nil {
@@ -302,11 +309,11 @@ func createIsolatedContainer(ctx context.Context, cfg RuntimeConfig, id string) 
 		if err := validateBinderSlot(ctx, cfg.BinderRoot, slot); err != nil {
 			return runtimeTarget{}, err
 		}
-		args := []string{"run", "-d", "--privileged", "--name", name, "--label", slotLabel + "=" + strconv.Itoa(slot), "--cpus", "2", "--memory", "2g", "-p", "127.0.0.1::5555", "-v", name + "-data:/data", "-v", binder + ":/dev/binderfs"}
+		args := []string{"run", "-d", "--privileged", "--name", name, "--label", slotLabel + "=" + strconv.Itoa(slot), "--cpus", "2", "--memory", "2g", "-p", "127.0.0.1::5555", "-v", storage.Volume + ":/data", "-v", binder + ":/dev/binderfs"}
 		for _, node := range []string{"binder", "hwbinder", "vndbinder"} {
 			args = append(args, "-v", filepath.Join(binder, node)+":/dev/"+node)
 		}
-		args = append(args, cfg.RedroidImage, "androidboot.use_memfd=true", "androidboot.redroid_gpu_mode=guest", "androidboot.redroid_width=1080", "androidboot.redroid_height=2400", "androidboot.redroid_fps=15")
+		args = append(args, storage.Image, "androidboot.use_memfd=true", "androidboot.redroid_gpu_mode=guest", "androidboot.redroid_width=1080", "androidboot.redroid_height=2400", "androidboot.redroid_fps=15")
 		if _, err := runCommand(ctx, cfg.DockerBinary, args...); err != nil {
 			cleanup, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 			defer cancel()

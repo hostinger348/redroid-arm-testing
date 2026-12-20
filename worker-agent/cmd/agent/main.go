@@ -38,6 +38,8 @@ func run() error {
 		binderRoot           = flag.String("binder-root", "/var/lib/fleet/binderfs", "directory of provisioned per-slot binderfs mounts")
 		redroidImage         = flag.String("redroid-image", "", "pinned Redroid image reference")
 		slotDiskGiB          = flag.Int("slot-disk-gib", 20, "working disk budget per scheduled profile (GiB)")
+		snapshotRegistry     = flag.String("snapshot-registry", "", "local OCI registry host:port; enables snapshots")
+		snapshotHelper       = flag.String("snapshot-helper-image", "ubuntu:24.04", "helper image with GNU tar for volume checkpoints")
 	)
 	flag.Parse()
 	if *multiProfileCapacity < 0 || *multiProfileCapacity > 100 {
@@ -45,6 +47,12 @@ func run() error {
 	}
 	if *slotDiskGiB < 1 {
 		return fmt.Errorf("slot-disk-gib must be positive")
+	}
+	if err := agent.ValidateSnapshotRegistry(*snapshotRegistry); err != nil {
+		return err
+	}
+	if *snapshotRegistry != "" && *multiProfileCapacity == 0 {
+		return fmt.Errorf("snapshot storage requires isolated runtime slots")
 	}
 
 	capabilitiesMap, err := loadCapabilities(*capabilities)
@@ -75,6 +83,8 @@ func run() error {
 		BinderRoot:           *binderRoot,
 		RedroidImage:         *redroidImage,
 		SlotDiskGiB:          *slotDiskGiB,
+		SnapshotRegistry:     *snapshotRegistry,
+		SnapshotHelperImage:  *snapshotHelper,
 	})
 	return instance.Run(ctx)
 }

@@ -30,6 +30,8 @@ type RuntimeConfig struct {
 	MultiProfileCapacity int
 	BinderRoot           string
 	SlotDiskGiB          int
+	SnapshotRegistry     string
+	SnapshotHelperImage  string
 }
 
 // runCommand is replaceable in tests.
@@ -49,6 +51,7 @@ var runCommand = func(ctx context.Context, name string, args ...string) ([]byte,
 // the Redroid container is already reachable on ADBSerial.
 func RegisterRuntime(a *Agent, cfg RuntimeConfig) {
 	a.cfg.Capabilities["multi_profile_runtime"] = false
+	a.cfg.Capabilities["snapshot_runtime"] = false
 	delete(a.cfg.Capabilities, "runtime_capacity")
 	if cfg.ADBBinary == "" {
 		cfg.ADBBinary = "adb"

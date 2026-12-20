@@ -144,6 +144,34 @@ jobs:
           mkdir -p "$GITHUB_WORKSPACE/evidence"
           cd control-plane
           go test ./internal/httpapi -run '^TestPhase8RollingFleetE2E$' -timeout 25m -count=1 -json | tee "$GITHUB_WORKSPACE/evidence/phase8-rolling.jsonl"
+      - name: Start snapshot OCI registry and S3 fixture
+        run: |
+          set -euo pipefail
+          bash infra/provision/snapshot-registry.sh 5000
+          docker pull ubuntu:24.04
+          printf '{"identities":[{"name":"lab","credentials":[{"accessKey":"phase8lab","secretKey":"phase8lab-fixture-only"}],"actions":["Admin","Read","Write","List","Tagging"]}]}' > "$RUNNER_TEMP/s3.json"
+          docker run -d --name phase8-s3 -p 127.0.0.1:9000:9000 -v "$RUNNER_TEMP/s3.json:/etc/seaweedfs/s3.json:ro" chrislusf/seaweedfs@sha256:e4e570cd727558979068815bab8ab2a21c125d7f84aa5c90500f279735ee0674 server -s3 -filer -s3.port=9000 -s3.config=/etc/seaweedfs/s3.json
+          for attempt in $(seq 1 30); do
+            if curl -sS http://127.0.0.1:9000/ >/dev/null; then exit 0; fi
+            sleep 2
+          done
+          exit 1
+      - name: Real encrypted snapshot lifecycle E2E
+        env:
+          ZELODROID_ARTIFACT_S3_ENDPOINT: http://127.0.0.1:9000
+          ZELODROID_ARTIFACT_S3_BUCKET: phase8-snapshots
+          ZELODROID_ARTIFACT_S3_ACCESS_KEY: phase8lab
+          ZELODROID_ARTIFACT_S3_SECRET_KEY: phase8lab-fixture-only
+        run: |
+          set -euo pipefail
+          export ZELODROID_E2E_WORKER_BINARY="$RUNNER_TEMP/phase8-worker"
+          export ZELODROID_E2E_APK="$GITHUB_WORKSPACE/fixture/fixture.apk"
+          export ZELODROID_E2E_FLEET_BINARY="$RUNNER_TEMP/fleet"
+          cd control-plane
+          go build -o "$ZELODROID_E2E_FLEET_BINARY" ./cmd/fleet
+          go test ./internal/httpapi -run '^TestPhase8SnapshotLifecycleE2E$' -timeout 25m -count=1 -json | tee "$GITHUB_WORKSPACE/evidence/phase8-snapshot.jsonl"
+      - name: Reclaim unreferenced registry layers
+        run: bash infra/provision/snapshot-registry-gc.sh
       - name: Runtime diagnostics and cleanup
         if: always()
         run: |
@@ -151,6 +179,8 @@ jobs:
             docker logs --tail 100 "$container" || true
             docker rm -f "$container" || true
           done
+          docker logs --tail 100 zelodroid-snapshot-registry || true
+          docker rm -f zelodroid-snapshot-registry phase8-s3 || true
           docker volume ls --filter name=zelodroid- --format '{{.Name}}' | while read -r volume; do
             docker volume rm "$volume" || true
           done
