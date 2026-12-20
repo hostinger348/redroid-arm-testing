@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"go.opentelemetry.io/otel"
 	"net"
 	"os"
 	"path/filepath"
@@ -135,6 +136,7 @@ func registerMultiProfileRuntime(a *Agent, cfg RuntimeConfig) {
 		}
 		a.watchRuntimes(ctx, cfg, &lifecycle)
 	}
+	a.telemetryRunner = func(ctx context.Context) { a.sampleTelemetry(ctx, cfg) }
 
 	// Existing app, screen, input and automation executors share precisely the
 	// same target resolution. No request can fall back to the legacy serial.
@@ -155,6 +157,7 @@ func registerMultiProfileRuntime(a *Agent, cfg RuntimeConfig) {
 		})
 	}
 	a.RegisterExecutor("device.start", func(ctx context.Context, command Command) (map[string]any, error) {
+		started := time.Now()
 		ctx = runtimeLeaseContext(ctx, command)
 		ctx = context.WithValue(ctx, runtimeOwnerKey{}, a.workerID)
 		id, err := commandProfile(command)
@@ -183,13 +186,17 @@ func registerMultiProfileRuntime(a *Agent, cfg RuntimeConfig) {
 			}()
 		}
 		lifecycle.Lock()
-		target, err := createIsolatedContainer(ctx, cfg, id, storage)
+		spawnCtx, spawnSpan := otel.Tracer("zelodroid/worker").Start(ctx, "spawn")
+		target, err := createIsolatedContainer(spawnCtx, cfg, id, storage)
+		spawnSpan.End()
 		lifecycle.Unlock()
 		if err != nil {
 			a.reportFailedStart(ctx, cfg, id, &lifecycle)
 			return nil, err
 		}
-		err = waitForBoot(ctx, cfg.ADBBinary, target.serial)
+		bootCtx, bootSpan := otel.Tracer("zelodroid/worker").Start(ctx, "boot")
+		err = waitForBoot(bootCtx, cfg.ADBBinary, target.serial)
+		bootSpan.End()
 		if err == nil {
 			err = enforcePhoneNetwork(ctx, cfg, target)
 		}
@@ -211,7 +218,7 @@ func registerMultiProfileRuntime(a *Agent, cfg RuntimeConfig) {
 			return nil, err
 		}
 		complete = true
-		return map[string]any{"container": name, "serial": target.serial, "slot": target.slot, "ready": true}, nil
+		return map[string]any{"container": name, "serial": target.serial, "slot": target.slot, "ready": true, "boot_seconds": time.Since(started).Seconds()}, nil
 	})
 	a.RegisterExecutor("device.stop", func(ctx context.Context, command Command) (map[string]any, error) {
 		ctx = runtimeLeaseContext(ctx, command)

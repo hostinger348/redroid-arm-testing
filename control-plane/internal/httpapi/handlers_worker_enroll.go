@@ -146,9 +146,10 @@ func (a *API) workerHeartbeat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var request struct {
-		Capabilities json.RawMessage `json:"capabilities"`
-		AgentVersion string          `json:"agent_version"`
-		Architecture string          `json:"architecture"`
+		Capabilities json.RawMessage   `json:"capabilities"`
+		AgentVersion string            `json:"agent_version"`
+		Architecture string            `json:"architecture"`
+		Telemetry    []deviceTelemetry `json:"telemetry,omitempty"`
 	}
 	if err := httpx.DecodeJSON(w, r, &request); err != nil {
 		httpx.Fail(w, r, http.StatusBadRequest, "invalid_request", err.Error())
@@ -162,6 +163,9 @@ func (a *API) workerHeartbeat(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		a.mapError(w, r, err)
 		return
+	}
+	if err := a.recordDeviceTelemetry(r.Context(), workerID, request.Telemetry); err != nil {
+		a.logger.Warn("worker telemetry rejected", "worker_id", workerID.String())
 	}
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"worker": item, "commands": commands})
 }

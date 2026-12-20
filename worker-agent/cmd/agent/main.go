@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"log/slog"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -80,6 +81,16 @@ func run() error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stderr, nil)))
+	shutdownTrace, err := agent.ConfigureTracing(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		traceCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = shutdownTrace(traceCtx)
+	}()
 	if err := agent.ValidateRuntimeSlots(ctx, *multiProfileCapacity, *binderRoot); err != nil {
 		return err
 	}

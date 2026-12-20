@@ -17,6 +17,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/zelodroid/control-plane/internal/db"
+	"github.com/zelodroid/control-plane/internal/telemetry"
 )
 
 var (
@@ -395,6 +396,14 @@ func (s *Service) EnqueueCommandOn(ctx context.Context, conn db.Connection, work
 	encoded, err := json.Marshal(payload)
 	if err != nil {
 		return Command{}, fmt.Errorf("encode command payload: %w", err)
+	}
+	var object map[string]any
+	if json.Unmarshal(encoded, &object) == nil && object != nil {
+		telemetry.Annotate(ctx, object)
+		encoded, err = json.Marshal(object)
+		if err != nil {
+			return Command{}, err
+		}
 	}
 	var item Command
 	var rawJSON []byte

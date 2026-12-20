@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"go.opentelemetry.io/otel/trace"
 )
 
 type contextKey string
@@ -24,6 +25,13 @@ var requestIDPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{7,127}$`)
 func RequestIDFrom(ctx context.Context) string {
 	value, _ := ctx.Value(requestIDKey).(string)
 	return value
+}
+
+func WithRequestID(ctx context.Context, id string) context.Context {
+	if requestIDPattern.MatchString(id) {
+		return context.WithValue(ctx, requestIDKey, id)
+	}
+	return ctx
 }
 
 // RequestID accepts a caller-supplied correlation ID when it is well formed and
@@ -83,6 +91,7 @@ func AccessLog(logger *slog.Logger, disabled bool) func(http.Handler) http.Handl
 			next.ServeHTTP(recorder, r)
 			logger.LogAttrs(r.Context(), slog.LevelInfo, "http_request",
 				slog.String("request_id", RequestIDFrom(r.Context())),
+				slog.String("trace_id", trace.SpanContextFromContext(r.Context()).TraceID().String()),
 				slog.String("method", r.Method),
 				slog.String("path", r.URL.Path),
 				slog.Int("status", recorder.status),
@@ -151,4 +160,17 @@ func (r *statusRecorder) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 // Unwrap exposes the original writer to http.ResponseController.
 func (r *statusRecorder) Unwrap() http.ResponseWriter {
 	return r.ResponseWriter
+}
+
+// Observe records response status and duration, preserving the writer's
+// streaming and WebSocket interfaces.
+func Observe(record func(*http.Request, int, time.Duration)) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			start := time.Now()
+			recorder := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
+			defer func() { record(r, recorder.status, time.Since(start)) }()
+			next.ServeHTTP(recorder, r)
+		})
+	}
 }

@@ -411,3 +411,15 @@ registry GC. Cached local restore 4.39s, fresh-worker restore 25.51s. Evidence:
 Final audit complete for Steps 4 and 5. Production provider configuration,
 tenant policy and physical multi-host load acceptance remain in their planned
 scope. No change to the existing five-step completion count.
+
+### Step 6 observability implementation under verification
+
+Added authenticated Prometheus exposition and readiness endpoints, durable
+HTTP latency buckets, owned worker/lease device telemetry (CPU, memory,
+network counters and gateway upstream latency), queue, session and boot
+metrics. Worker and API trace propagation uses the OpenTelemetry SDK with an
+optional OTLP HTTP collector. The rolling queue preserves trace context and
+the worker records spawn, boot, install, test and teardown stages. The worker
+and API structured logs include command/request and trace identifiers. The
+local Go suites are green, including metrics authorization and readiness.
+ARM64 live telemetry and OTLP collector acceptance is pending.

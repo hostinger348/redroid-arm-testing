@@ -13,6 +13,13 @@ import subprocess
 import sys
 import threading
 import time
+from datetime import datetime, timezone
+
+
+def log_event(level, message, **context):
+    print(json.dumps({"timestamp": datetime.now(timezone.utc).isoformat(), "level": level,
+                      "component": "gateway", "device_id": os.environ.get("PROFILE_ID", ""),
+                      "message": message, "context": context}), file=sys.stderr, flush=True)
 
 
 def read_exact(sock, size):
@@ -40,6 +47,7 @@ class Gateway:
             raise ValueError("incomplete SOCKS authentication")
         self.healthy = threading.Event()
         self.last_healthy = 0.0
+        self.last_latency_ms = 0.0
         self.verifier = config if os.environ.get("VERIFY_EGRESS") == "1" else None
 
     def is_healthy(self):
@@ -68,7 +76,7 @@ class Gateway:
                             observed.get("dns_country_code") != config["country_code"]):
                         raise OSError("egress identity verification rejected")
         except (ValueError, http.client.HTTPException, OSError) as error:
-            print("gateway HTTPS egress verification failed", file=sys.stderr, flush=True)
+            log_event("warn", "gateway HTTPS egress verification failed")
             raise OSError("egress identity could not be verified") from error
 
     def connect(self, address, port):
@@ -114,21 +122,24 @@ class Gateway:
         last_failure = None
         while True:
             try:
+                started = time.monotonic()
                 reply = self.resolve(query)
+                latency_ms = (time.monotonic() - started) * 1000
                 if reply[3] & 15 or reply[6:8] == b"\x00\x00":
                     raise OSError("DNS canary failed")
                 if self.verifier and not self.is_healthy():
                     self.verify_egress()
                 self.last_healthy = time.monotonic()
+                self.last_latency_ms = latency_ms
                 self.healthy.set()
                 if last_failure is not None:
-                    print("gateway upstream DNS canary recovered", file=sys.stderr, flush=True)
+                    log_event("info", "gateway upstream DNS canary recovered")
                 last_failure = None
             except OSError as error:
                 self.healthy.clear()
                 failure = type(error).__name__ + ":" + str(getattr(error, "errno", None))
                 if failure != last_failure:
-                    print("gateway upstream DNS canary failure " + failure, file=sys.stderr, flush=True)
+                    log_event("warn", "gateway upstream DNS canary failure", reason=failure)
                 last_failure = failure
             time.sleep(2)
 
@@ -237,7 +248,8 @@ class Gateway:
                 try:
                     self.request.recv(1024)
                     status = b"200 OK" if gateway.is_healthy() else b"503 Unavailable"
-                    self.request.sendall(b"HTTP/1.1 " + status + b"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                    body = json.dumps({"latency_ms": gateway.last_latency_ms}).encode("ascii")
+                    self.request.sendall(b"HTTP/1.1 " + status + b"\r\nContent-Type: application/json\r\nContent-Length: " + str(len(body)).encode("ascii") + b"\r\nConnection: close\r\n\r\n" + body)
                 except OSError:
                     pass
 

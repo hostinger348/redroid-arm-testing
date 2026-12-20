@@ -14,6 +14,7 @@ import (
 	"github.com/zelodroid/control-plane/internal/auth"
 	"github.com/zelodroid/control-plane/internal/db"
 	"github.com/zelodroid/control-plane/internal/httpx"
+	"github.com/zelodroid/control-plane/internal/telemetry"
 )
 
 type workflowAssignment struct {
@@ -336,6 +337,7 @@ func (a *API) startWorkflow(w http.ResponseWriter, r *http.Request) {
 			payload = map[string]any{"device_id": item.ProfileID, "run_id": runID, "session_id": item.SessionID, "script": item.Script, "evidence_mode": item.EvidenceMode, "capture": item.Capture}
 		}
 		workflowJSON, _ := json.Marshal(storedDefinition)
+		telemetry.Annotate(ctx, payload)
 		if request.Rolling {
 			encoded, err := json.Marshal(payload)
 			if err != nil {

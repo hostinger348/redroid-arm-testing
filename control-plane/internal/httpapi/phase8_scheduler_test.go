@@ -4,11 +4,17 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"github.com/zelodroid/control-plane/internal/telemetry"
+	collectortrace "go.opentelemetry.io/proto/otlp/collector/trace/v1"
+	"google.golang.org/protobuf/proto"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -55,6 +61,38 @@ func TestPhase8RollingFleetE2E(t *testing.T) {
 	if binary == "" || root == "" || apk == "" || gatewayImage == "" {
 		t.Skip("real worker, binderfs slots and signed APK required")
 	}
+	var traceMu sync.Mutex
+	traceStages := map[string]map[string]bool{}
+	collector := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		data, err := io.ReadAll(r.Body)
+		var request collectortrace.ExportTraceServiceRequest
+		if err != nil || proto.Unmarshal(data, &request) != nil {
+			http.Error(w, "invalid trace", 400)
+			return
+		}
+		traceMu.Lock()
+		for _, resource := range request.ResourceSpans {
+			for _, scope := range resource.ScopeSpans {
+				for _, span := range scope.Spans {
+					key := fmt.Sprintf("%x", span.TraceId)
+					if traceStages[key] == nil {
+						traceStages[key] = map[string]bool{}
+					}
+					traceStages[key][span.Name] = true
+				}
+			}
+		}
+		traceMu.Unlock()
+		w.Header().Set("Content-Type", "application/x-protobuf")
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(collector.Close)
+	t.Setenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", collector.URL+"/v1/traces")
+	shutdownTrace, err := telemetry.Configure(context.Background(), "zelodroid-lab-api")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = shutdownTrace(context.Background()) })
 	we := setupWorkerEnvironment(t)
 	admin := we.env.seedIdentity(t, "rolling-admin", "admin")
 	created := we.env.request(t, http.MethodPost, "/v1/workers/enrollments", admin.Token, map[string]any{"name": "rolling-worker", "capacity_profiles": 5}, nil)
@@ -138,6 +176,7 @@ print(json.dumps({'step':'rolling-boot','status':'passed'}))`
 	runID := nestedID(t, queued.Body, "run_id")
 	requireStatus(t, we.env.request(t, http.MethodPost, "/v1/devices/"+ids[0]+"/start", admin.Token, nil, nil), 409)
 	peakActive, peakWarm := 0, 0
+	observedMetrics := false
 	healthDue := false
 	for deadline := time.Now().Add(5 * time.Minute); ; {
 		if err := we.api.AdvanceFleetScheduler(ctx); err != nil {
@@ -150,6 +189,29 @@ print(json.dumps({'step':'rolling-boot','status':'passed'}))`
 		peakActive = max(peakActive, active)
 		if active > 0 {
 			peakWarm = max(peakWarm, warm)
+			if !observedMetrics {
+				var samples int
+				if err := we.env.pool.QueryRow(ctx, `SELECT count(*) FROM telemetry_devices WHERE cpu_seconds>0 AND memory_bytes>0 AND rx_bytes+tx_bytes>0 AND gateway_up AND gateway_latency_ms IS NOT NULL`).Scan(&samples); err != nil {
+					t.Fatal(err)
+				}
+				if samples > 0 {
+					response, err := we.env.client.Get(we.env.server.URL + "/v1/health/metrics")
+					if err != nil {
+						t.Fatal(err)
+					}
+					body, err := io.ReadAll(response.Body)
+					response.Body.Close()
+					if err != nil || response.StatusCode != 200 {
+						t.Fatalf("metrics: status=%d %s %v", response.StatusCode, body, err)
+					}
+					for _, name := range []string{"device_cpu_seconds_total{id=", "device_memory_bytes{id=", "device_network_bytes_total{id=", "gateway_upstream_latency_ms_count{id=", "orchestrator_requests_total{", "scheduler_queue_depth", "worker_devices_active{", "boot_duration_seconds_bucket{"} {
+						if !strings.Contains(string(body), name) {
+							t.Fatalf("missing metric %s", name)
+						}
+					}
+					observedMetrics = true
+				}
+			}
 		}
 		if active > 1 {
 			t.Fatal("rolling scheduler exceeded parallel limit")
@@ -185,4 +247,26 @@ print(json.dumps({'step':'rolling-boot','status':'passed'}))`
 		t.Fatalf("warm health check not observed: %d %v", healthChecks, err)
 	}
 	t.Logf("rolling fleet 3/3 sessions passed, peak executing=%d, warm alongside active=%d, zero active leases", peakActive, peakWarm)
+	if !observedMetrics {
+		t.Fatal("no live measured device telemetry during execution")
+	}
+	for deadline := time.Now().Add(15 * time.Second); ; {
+		traceMu.Lock()
+		complete := false
+		for _, stages := range traceStages {
+			if stages["spawn"] && stages["boot"] && stages["install"] && stages["test"] && stages["teardown"] {
+				complete = true
+				break
+			}
+		}
+		traceMu.Unlock()
+		if complete {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("collector did not receive correlated lifecycle stages")
+		}
+		time.Sleep(time.Second)
+	}
+	t.Log("live per-device metrics and correlated OTLP spawn/boot/install/test/teardown spans verified")
 }

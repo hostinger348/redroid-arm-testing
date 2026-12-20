@@ -15,6 +15,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"go.opentelemetry.io/otel/propagation"
 	"io"
 	"net/http"
 	"os"
@@ -62,6 +63,9 @@ type Agent struct {
 	gatewayWatchdog   func(context.Context)
 	activeAppium      sync.Map // profile UUID -> active workflow command UUID
 	activeSnapshots   sync.Map // profile UUID -> active snapshot command UUID
+	telemetryMu       sync.Mutex
+	telemetrySamples  []deviceTelemetry
+	telemetryRunner   func(context.Context)
 }
 
 // New builds an agent from config. Failed commands are reported honestly by
@@ -123,6 +127,9 @@ func (a *Agent) Run(ctx context.Context) error {
 	}
 	if a.gatewayWatchdog != nil {
 		go a.gatewayWatchdog(ctx)
+	}
+	if a.telemetryRunner != nil {
+		go a.telemetryRunner(ctx)
 	}
 
 	return a.heartbeatLoop(ctx)
@@ -210,9 +217,10 @@ func (a *Agent) enroll(ctx context.Context) (*Identity, error) {
 }
 
 type heartbeatRequest struct {
-	Capabilities map[string]any `json:"capabilities"`
-	AgentVersion string         `json:"agent_version"`
-	Architecture string         `json:"architecture"`
+	Capabilities map[string]any    `json:"capabilities"`
+	AgentVersion string            `json:"agent_version"`
+	Architecture string            `json:"architecture"`
+	Telemetry    []deviceTelemetry `json:"telemetry,omitempty"`
 }
 
 type heartbeatResponse struct {
@@ -229,6 +237,9 @@ func (a *Agent) heartbeat(ctx context.Context) error {
 		AgentVersion: a.cfg.AgentVersion,
 		Architecture: runtime.GOARCH,
 	}
+	a.telemetryMu.Lock()
+	request.Telemetry = append([]deviceTelemetry(nil), a.telemetrySamples...)
+	a.telemetryMu.Unlock()
 	var response heartbeatResponse
 	if err := a.postJSON(ctx, a.http, "/v1/workers/"+a.workerID+"/heartbeat", request, &response); err != nil {
 		return err
@@ -250,6 +261,8 @@ func (a *Agent) heartbeat(ctx context.Context) error {
 }
 
 func (a *Agent) executeCommand(ctx context.Context, command Command) error {
+	ctx, span := commandTrace(ctx, command)
+	defer span.End()
 	if command.Type == "workflow.run" {
 		if id, err := commandProfile(command); err == nil {
 			a.activeAppium.Store(id, command.ID)
@@ -272,6 +285,7 @@ func (a *Agent) executeCommand(ctx context.Context, command Command) error {
 		report.Result = map[string]any{}
 		report.Error = runErr.Error()
 	}
+	logCommand(ctx, command, report.State)
 	// Report the result with bounded retries; a transient network failure after
 	// execution must not be silently dropped.
 	return a.reportCommandResult(ctx, command.ID, report)
@@ -339,6 +353,10 @@ func (a *Agent) postJSON(ctx context.Context, client *http.Client, path string, 
 	}
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Accept", "application/json")
+	propagation.TraceContext{}.Inject(ctx, propagation.HeaderCarrier(request.Header))
+	if id, ok := ctx.Value(correlationKey{}).(string); ok && id != "" {
+		request.Header.Set("X-Request-ID", id)
+	}
 	response, err := client.Do(request)
 	if err != nil {
 		return fmt.Errorf("%s: %w", url, err)

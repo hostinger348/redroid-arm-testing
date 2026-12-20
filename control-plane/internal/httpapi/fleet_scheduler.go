@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/zelodroid/control-plane/internal/profile"
+	"github.com/zelodroid/control-plane/internal/telemetry"
 )
 
 type rollingRun struct {
@@ -158,7 +159,7 @@ func (a *API) advanceRollingRun(ctx context.Context, run rollingRun) error {
 		if executing+preparing >= run.parallel && warmByKey[item.key] >= run.warm {
 			continue
 		}
-		result, err := a.profiles.StartForFleet(ctx, run.tenant, item.profile, run.id)
+		result, err := a.profiles.StartForFleet(telemetry.FromPayload(ctx, item.payload), run.tenant, item.profile, run.id)
 		if errors.Is(err, profile.ErrWorkerUnavailable) {
 			continue
 		}
@@ -175,6 +176,7 @@ func (a *API) advanceRollingRun(ctx context.Context, run rollingRun) error {
 }
 
 func (a *API) reconcileRollingItem(ctx context.Context, run rollingRun, item rollingItem) error {
+	ctx = telemetry.FromPayload(ctx, item.payload)
 	// A crash between committing the lease and advancing the queue is recoverable.
 	if item.stage == "waiting" && item.deviceState != "stopped" {
 		if _, err := a.pool.Exec(ctx, `UPDATE workflow_sessions SET rolling_state='warming',worker_id=(SELECT worker_id FROM leases WHERE profile_id=$2 AND state='active') WHERE id=$1`, item.id, item.profile); err != nil {
@@ -289,6 +291,7 @@ func (a *API) reconcileRollingItem(ctx context.Context, run rollingRun, item rol
 }
 
 func (a *API) dispatchRollingItem(ctx context.Context, run rollingRun, item rollingItem) error {
+	ctx = telemetry.FromPayload(ctx, item.payload)
 	tx, err := a.pool.Begin(ctx)
 	if err != nil {
 		return err

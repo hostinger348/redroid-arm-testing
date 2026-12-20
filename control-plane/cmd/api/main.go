@@ -18,6 +18,7 @@ import (
 	"github.com/zelodroid/control-plane/internal/config"
 	"github.com/zelodroid/control-plane/internal/db"
 	"github.com/zelodroid/control-plane/internal/httpapi"
+	"github.com/zelodroid/control-plane/internal/telemetry"
 	"github.com/zelodroid/control-plane/internal/worker"
 )
 
@@ -50,6 +51,15 @@ func run() error {
 
 	rootCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	shutdownTrace, err := telemetry.Configure(rootCtx, "zelodroid-control-plane")
+	if err != nil {
+		return err
+	}
+	defer func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = shutdownTrace(ctx)
+	}()
 
 	if cfg.AutoMigrate {
 		logger.Info("applying embedded migrations", slog.String("database", cfg.SafeDatabaseURL()))
@@ -170,5 +180,5 @@ func newLogger(level string) *slog.Logger {
 	default:
 		parsed = slog.LevelInfo
 	}
-	return slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: parsed}))
+	return slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: parsed})).With("component", "control-plane")
 }

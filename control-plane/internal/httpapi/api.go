@@ -125,6 +125,8 @@ func (a *API) WorkerRouter() http.Handler {
 	router := chi.NewRouter()
 	router.Use(
 		httpx.RequestID,
+		a.traceHTTP,
+		httpx.Observe(a.recordHTTP),
 		httpx.SecurityHeaders,
 		httpx.Recoverer(a.logger),
 		httpx.AccessLog(a.logger, a.cfg.AccessLogDisabled),
@@ -157,6 +159,8 @@ func (a *API) Router() http.Handler {
 	router := chi.NewRouter()
 	router.Use(
 		httpx.RequestID,
+		a.traceHTTP,
+		httpx.Observe(a.recordHTTP),
 		httpx.SecurityHeaders,
 		httpx.Recoverer(a.logger),
 		httpx.AccessLog(a.logger, a.cfg.AccessLogDisabled),
@@ -170,6 +174,8 @@ func (a *API) Router() http.Handler {
 
 	router.Route("/v1", func(r chi.Router) {
 		r.Get("/health", a.health)
+		r.Get("/health/ready", a.readiness)
+		r.Get("/health/metrics", a.metrics)
 		r.Get("/auth/jwks.json", a.jwks)
 		r.With(a.limitAuthIP).Post("/auth/firebase/exchange", a.exchangeFirebase)
 		r.With(a.limitAuthIP).Post("/auth/refresh", a.refresh)

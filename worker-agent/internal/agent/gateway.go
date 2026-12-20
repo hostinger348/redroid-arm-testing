@@ -89,7 +89,7 @@ func startGateway(ctx context.Context, cfg RuntimeConfig, id string, slot int) e
 	args := []string{"run", "-d", "--name", name,
 		"--label", gatewayLabel + "=" + id, "--cap-add", "NET_ADMIN", "--sysctl", "net.ipv4.ip_forward=0",
 		"--memory", "200m", "--cpus", "0.25", "-p", "127.0.0.1::5555",
-		"-e", "SLOT=" + strconv.Itoa(slot), "-v", path + ":/run/gateway/config.json:ro"}
+		"-e", "SLOT=" + strconv.Itoa(slot), "-e", "PROFILE_ID=" + id, "-v", path + ":/run/gateway/config.json:ro"}
 	if owner, ok := ctx.Value(runtimeOwnerKey{}).(string); ok && profileIDPattern.MatchString(owner) {
 		args = append(args, "--label", runtimeWorkerLabel+"="+owner)
 	}
