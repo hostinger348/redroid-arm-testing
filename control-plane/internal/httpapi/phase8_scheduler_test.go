@@ -269,4 +269,12 @@ print(json.dumps({'step':'rolling-boot','status':'passed'}))`
 		time.Sleep(time.Second)
 	}
 	t.Log("live per-device metrics and correlated OTLP spawn/boot/install/test/teardown spans verified")
+	if err := we.api.ComputeSLO(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var success, cold float64
+	if err := we.env.pool.QueryRow(ctx, `SELECT (SELECT value FROM operations_slo WHERE indicator='session_success'),(SELECT value FROM operations_slo WHERE indicator='cold_boot_p95')`).Scan(&success, &cold); err != nil || success != 100 || cold <= 0 || cold >= 90 {
+		t.Fatalf("measured SLO session=%g cold=%g err=%v", success, cold, err)
+	}
+	t.Logf("measured SLO session success %.0f%%, cold boot p95 %.2fs", success, cold)
 }

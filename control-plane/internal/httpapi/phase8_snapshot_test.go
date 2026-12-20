@@ -336,4 +336,12 @@ func TestPhase8SnapshotLifecycleE2E(t *testing.T) {
 		t.Fatalf("profile volumes remained after acknowledged purge: %s %v", remaining, err)
 	}
 	t.Log("snapshot lifecycle passed: encrypted S3 and CLI export, local restore, corrupt-object rejection, fresh-worker portable restore, expiry and profile volume cleanup")
+	if err := we.api.ComputeSLO(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	var measured float64
+	if err := we.env.pool.QueryRow(context.Background(), `SELECT value FROM operations_slo WHERE indicator='snapshot_boot_p95'`).Scan(&measured); err != nil || measured <= 0 || measured >= 15 {
+		t.Fatalf("measured snapshot boot SLO %g %v", measured, err)
+	}
+	t.Logf("measured snapshot boot p95 %.2fs", measured)
 }

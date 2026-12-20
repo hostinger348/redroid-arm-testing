@@ -33,6 +33,7 @@ type runtimeWatchRecord struct {
 	Country        string     `json:"expected_country,omitempty"`
 	RetryAvailable bool       `json:"retry_available,omitempty"`
 	PendingSince   *time.Time `json:"pending_since,omitempty"`
+	EgressIP       string     `json:"egress_ip,omitempty"`
 }
 
 func runtimeLeaseContext(ctx context.Context, command Command) context.Context {
@@ -89,6 +90,27 @@ func trackRuntime(ctx context.Context, stateDir, id string) error {
 	return saveRuntimeWatch(stateDir, runtimeWatchRecord{DeviceID: id, LeaseID: lease, Attempt: max(1, selection.Attempt), Country: selection.Country})
 }
 
+func (a *Agent) recordIdentityLeak(ctx context.Context, cfg RuntimeConfig, id, ip string) error {
+	probe, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	lease, _, err := inspectWatchedRuntime(probe, cfg, id)
+	if err != nil || lease == "" {
+		return fmt.Errorf("identity incident missing runtime lease")
+	}
+	record := runtimeWatchRecord{DeviceID: id, LeaseID: lease, Attempt: 1}
+	if data, err := os.ReadFile(runtimeWatchPath(a.cfg.StateDir, id)); err == nil {
+		var previous runtimeWatchRecord
+		if json.Unmarshal(data, &previous) == nil && previous.LeaseID == lease {
+			record = previous
+		}
+	}
+	record.Reason = "identity_leak"
+	record.EgressIP = ip
+	record.RetryAvailable = false
+	record.Removed = false
+	return saveRuntimeWatch(a.cfg.StateDir, record)
+}
+
 func forgetRuntime(stateDir, id string) error {
 	err := os.Remove(runtimeWatchPath(stateDir, id))
 	if os.IsNotExist(err) {
@@ -104,6 +126,26 @@ func markStoppedRuntime(ctx context.Context, stateDir, id string) error {
 	}
 	now := time.Now().UTC()
 	return saveRuntimeWatch(stateDir, runtimeWatchRecord{DeviceID: id, LeaseID: lease, Reason: "normal_stop", Removed: true, PendingSince: &now})
+}
+
+// A concurrent normal stop must not overwrite an already-confirmed P0
+// observation or release its lease before the incident is recorded.
+func (a *Agent) finishStoppedRuntime(ctx context.Context, id string) error {
+	data, err := os.ReadFile(runtimeWatchPath(a.cfg.StateDir, id))
+	if err == nil {
+		var record runtimeWatchRecord
+		if json.Unmarshal(data, &record) == nil && record.Reason == "identity_leak" {
+			record.Removed = true
+			if err := saveRuntimeWatch(a.cfg.StateDir, record); err != nil {
+				return err
+			}
+			if err := a.postJSON(ctx, a.http, "/v1/workers/"+a.workerID+"/runtime-failures", record, nil); err != nil {
+				return err
+			}
+			return forgetRuntime(a.cfg.StateDir, id)
+		}
+	}
+	return markStoppedRuntime(ctx, a.cfg.StateDir, id)
 }
 
 func retryVolumeName(id, lease string) string { return multiContainerName(id) + "-data-retry-" + lease }

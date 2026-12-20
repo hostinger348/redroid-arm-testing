@@ -32,6 +32,11 @@
     },
     "/v1/health/ready": {"get":{"tags":["Health"],"operationId":"readiness","summary":"Readiness of database, worker heartbeats and artifact storage","responses":{"200":{"description":"Ready"},"503":{"description":"Dependency unavailable"}}}},
     "/v1/health/metrics": {"get":{"tags":["Health"],"operationId":"metrics","summary":"Prometheus telemetry, local scrape or configured metrics token","responses":{"200":{"description":"Prometheus metrics","content":{"text/plain":{}}},"401":{"description":"Scrape authentication required"},"503":{"description":"Metrics unavailable"}}}},
+    "/v1/operations/status": {"get":{"operationId":"operationsStatus","summary":"SLO, alerts and tenant P0 incidents","security":[{"bearerAuth":[]}],"responses":{"200":{"description":"Operations status"}}}},
+    "/v1/operations/incidents/{id}/triage": {"post":{"operationId":"incidentTriage","parameters":[{"$ref":"#/components/parameters/IdPath"}],"security":[{"bearerAuth":[]}],"responses":{"200":{"description":"Triage recorded"},"404":{"description":"Incident unavailable"}}}},
+    "/v1/operations/deployment-gate": {"get":{"operationId":"deploymentGate","summary":"Operations-token protected deployment gate","responses":{"200":{"description":"Freeze status"},"401":{"description":"Operations token required"}}}},
+    "/v1/operations/deployments": {"post":{"operationId":"recordDeployment","summary":"Record deployment completion using operations token","responses":{"201":{"description":"Deployment recorded"},"409":{"description":"Deployment frozen"}}}},
+    "/v1/operations/incidents/{id}/regression": {"post":{"operationId":"incidentRegression","parameters":[{"$ref":"#/components/parameters/IdPath"}],"summary":"Operations-token protected incident regression evidence","responses":{"200":{"description":"Incident resolved"},"409":{"description":"Incident close-out incomplete"}}}},
     "/.well-known/jwks.json": {
       "get": { "tags": ["Auth"], "summary": "Public RS256 key set used to verify access tokens", "operationId": "jwks", "responses": {
         "200": { "$ref": "#/components/responses/Jwks" }

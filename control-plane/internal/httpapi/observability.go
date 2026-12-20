@@ -124,6 +124,15 @@ func metricsAllowed(r *http.Request) bool {
 func (a *API) readiness(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 	defer cancel()
+	ready := a.readinessStatus(ctx)
+	status := http.StatusOK
+	if !ready {
+		status = http.StatusServiceUnavailable
+	}
+	httpx.WriteJSON(w, status, map[string]bool{"ready": ready})
+}
+
+func (a *API) readinessStatus(ctx context.Context) bool {
 	ready := a.pool.Ping(ctx) == nil && db.RequireCurrent(ctx, a.pool) == nil
 	var stale int
 	if ready {
@@ -140,11 +149,7 @@ func (a *API) readiness(w http.ResponseWriter, r *http.Request) {
 			ready = err == nil && exists
 		}
 	}
-	status := http.StatusOK
-	if !ready {
-		status = http.StatusServiceUnavailable
-	}
-	httpx.WriteJSON(w, status, map[string]bool{"ready": ready})
+	return ready
 }
 
 type histogram struct {
@@ -364,5 +369,44 @@ func (a *API) writeMetrics(ctx context.Context, out *bytes.Buffer) error {
 		return err
 	}
 	fmt.Fprintf(out, "artifact_uploads_successful %d\nartifact_uploads_total %d\n", success, total)
+	rows, err = a.pool.Query(ctx, `SELECT indicator,dimension,budget_remaining,status FROM operations_slo`)
+	if err != nil {
+		return err
+	}
+	for rows.Next() {
+		var indicator, dimension, status string
+		var budget *float64
+		if err = rows.Scan(&indicator, &dimension, &budget, &status); err != nil {
+			rows.Close()
+			return err
+		}
+		if budget != nil {
+			fmt.Fprintf(out, "slo_budget_remaining{indicator=%q,dimension=%q} %g\n", indicator, dimension, *budget)
+		}
+		breached := 0
+		if status == "breached" {
+			breached = 1
+		}
+		fmt.Fprintf(out, "slo_breached{indicator=%q,dimension=%q} %d\n", indicator, dimension, breached)
+	}
+	err = rows.Err()
+	rows.Close()
+	if err != nil {
+		return err
+	}
+	var incidents int
+	if err := a.pool.QueryRow(ctx, `SELECT count(*) FROM operations_incidents WHERE resolved_at IS NULL`).Scan(&incidents); err != nil {
+		return err
+	}
+	fmt.Fprintf(out, "p0_incidents_open %d\n", incidents)
+	frozen, err := a.releaseFrozen(ctx)
+	if err != nil {
+		return err
+	}
+	value := 0
+	if frozen {
+		value = 1
+	}
+	fmt.Fprintf(out, "deployment_frozen %d\n", value)
 	return nil
 }

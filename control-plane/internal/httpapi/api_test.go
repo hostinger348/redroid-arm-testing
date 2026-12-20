@@ -195,7 +195,7 @@ func truncateAll(pool *pgxpool.Pool) error {
 	if _, err := connection.Exec(ctx, `SET session_replication_role = replica`); err != nil {
 		return fmt.Errorf("disable audit trigger: %w", err)
 	}
-	_, err = connection.Exec(ctx, `TRUNCATE telemetry_http_minute,machine_challenges,
+	_, err = connection.Exec(ctx, `TRUNCATE operations_notifications,operations_quarantine,operations_incidents,operations_deployments,operations_alerts,operations_slo,operations_uptime,telemetry_http_minute,machine_challenges,
 		audit_entries, usage_events, licenses, leases, profiles, workers, events,
 		worker_enrollments, worker_commands, backups, restores,
 		idempotency_keys, service_account_keys, service_accounts, refresh_tokens,

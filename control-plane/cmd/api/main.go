@@ -92,6 +92,7 @@ func run() error {
 	go api.MaintainArtifactRetention(rootCtx)
 	go api.MaintainFleetScheduler(rootCtx)
 	go api.MaintainSnapshotRetention(rootCtx)
+	go api.MaintainSLO(rootCtx)
 
 	server := &http.Server{
 		Addr:    cfg.HTTPAddr,

@@ -423,6 +423,71 @@ print(json.dumps({'step':'fresh-runtime','status':'passed'}))`
 		time.Sleep(time.Second)
 	}
 	t.Log("after worker restart, phone crash destroyed its gateway and transitioned the correct profile to failed")
+	// A running verifier mismatch must become a P0, distinct from the earlier
+	// rejected startup. The same observed address must then be quarantined.
+	p0Device := we.env.request(t, http.MethodPost, "/v1/devices", admin.Token, map[string]any{"name": "P0 running fixture", "identity": identity, "purpose": "app_testing", "capabilities": []string{"app_testing"}}, nil)
+	requireStatus(t, p0Device, 201)
+	p0ID := nestedID(t, p0Device.Body, "device", "id")
+	p0Config, _ := json.Marshal(map[string]any{"proxy_ip": alternateIP, "proxy_port": alternatePort, "dns_ip": "192.0.2.54", "country_code": "US", "egress_ip": "192.0.2.102", "verification_ip": "192.0.2.55", "verification_host": "127.0.0.1", "verification_path": "/identity", "verification_ca_pem": verifierCA})
+	if err := os.WriteFile(filepath.Join(configDir, p0ID+".json"), p0Config, 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = exec.Command("docker", "rm", "-f", "zelodroid-"+p0ID+"-gateway", "zelodroid-"+p0ID).Run()
+		_ = exec.Command("docker", "volume", "rm", "zelodroid-"+p0ID+"-data").Run()
+	})
+	requireStatus(t, we.env.request(t, http.MethodPost, "/v1/devices/"+p0ID+"/start", admin.Token, nil, nil), 200)
+	if err := waitDeviceCommand(t, we, p0ID, "device.start", 150*time.Second, done); err != nil {
+		t.Fatal(err)
+	}
+	p0Run := we.env.request(t, http.MethodPost, "/v1/tests/run", admin.Token, map[string]any{"profiles": []string{p0ID}, "script_name": "p0.py", "script_language": "python", "script_source": "import time\ntime.sleep(60)"}, nil)
+	requireStatus(t, p0Run, 202)
+	p0RunID := nestedID(t, p0Run.Body, "run_id")
+	for deadline := time.Now().Add(15 * time.Second); ; {
+		var state string
+		if err := we.env.pool.QueryRow(ctx, `SELECT state FROM workflow_sessions WHERE run_id=$1`, p0RunID).Scan(&state); err != nil {
+			t.Fatal(err)
+		}
+		if state == "running" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("P0 script did not start")
+		}
+		time.Sleep(time.Second)
+	}
+	wrongCountry.Store(true)
+	for deadline := time.Now().Add(45 * time.Second); ; {
+		var state string
+		var failure *string
+		if err := we.env.pool.QueryRow(ctx, `SELECT state,result->>'failure_reason' FROM workflow_sessions WHERE run_id=$1`, p0RunID).Scan(&state, &failure); err != nil {
+			t.Fatal(err)
+		}
+		if state == "failed" && failure != nil && *failure == "failed_identity_leak" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("running identity mismatch did not become P0: %s %v", state, failure)
+		}
+		time.Sleep(time.Second)
+	}
+	wrongCountry.Store(false)
+	var incidents, quarantined int
+	if err := we.env.pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM operations_incidents WHERE profile_id=$1 AND resolved_at IS NULL),(SELECT count(*) FROM operations_quarantine WHERE egress_ip='192.0.2.102' AND expires_at>now()+interval '23 hours')`, p0ID).Scan(&incidents, &quarantined); err != nil || incidents != 1 || quarantined != 1 {
+		t.Fatalf("P0 or quarantine absent %d %d %v", incidents, quarantined, err)
+	}
+	requireStatus(t, we.env.request(t, http.MethodPost, "/v1/devices/"+p0ID+"/start", admin.Token, nil, nil), 200)
+	for deadline := time.Now().Add(25 * time.Second); ; {
+		result := we.env.request(t, http.MethodGet, "/v1/devices/"+p0ID, admin.Token, nil, nil)
+		if nestedID(t, result.Body, "device", "state") == "failed" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("quarantined egress was not rejected: %s", result.Body)
+		}
+		time.Sleep(time.Second)
+	}
+	t.Log("live HTTPS identity mismatch raised P0, failed the session, quarantined egress for 24 hours and rejected reuse")
 	second := "zelodroid-" + ids[1]
 	_ = proxy.Close()
 	time.Sleep(5 * time.Second)

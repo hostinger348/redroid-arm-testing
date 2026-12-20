@@ -198,9 +198,12 @@ func registerSnapshotExecutors(a *Agent, cfg RuntimeConfig, lifecycle *sync.Mute
 			return nil, err
 		}
 		bootStarted := time.Now()
-		lifecycle.Lock()
 		ctx = runtimeLeaseContext(ctx, command)
 		ctx = context.WithValue(ctx, runtimeOwnerKey{}, a.workerID)
+		if err := a.checkGatewayEgress(ctx, cfg, payload.DeviceID); err != nil {
+			return nil, err
+		}
+		lifecycle.Lock()
 		target, err := createIsolatedContainer(ctx, cfg, payload.DeviceID, storage)
 		lifecycle.Unlock()
 		if err != nil {

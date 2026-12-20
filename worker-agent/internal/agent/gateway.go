@@ -156,6 +156,52 @@ func checkGateway(ctx context.Context, cfg RuntimeConfig, phone string) error {
 	return nil
 }
 
+type gatewayObservation struct {
+	Healthy      bool   `json:"healthy"`
+	IdentityLeak bool   `json:"identity_leak"`
+	EgressIP     string `json:"egress_ip"`
+}
+
+func observeGateway(ctx context.Context, cfg RuntimeConfig, phone string) (gatewayObservation, error) {
+	probe, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	out, err := runCommand(probe, cfg.DockerBinary, "exec", gatewayName(phone), "python3", "-c", `import json,os,urllib.request,urllib.error
+try:
+ r=urllib.request.urlopen('http://10.0.'+os.environ['SLOT']+'.1:8080/health',timeout=1)
+except urllib.error.HTTPError as e:
+ r=e
+data=json.loads(r.read()); data['healthy']=r.code==200; print(json.dumps(data))`)
+	var observation gatewayObservation
+	if err != nil {
+		return observation, err
+	}
+	err = json.Unmarshal(out, &observation)
+	return observation, err
+}
+
+func (a *Agent) checkGatewayEgress(ctx context.Context, cfg RuntimeConfig, id string) error {
+	if cfg.GatewayImage == "" {
+		return nil
+	}
+	selection, _ := ctx.Value(runtimeRecoveryKey{}).(runtimeRecovery)
+	_, settings, err := readGatewayConfig(cfg, id, selection.Attempt == 2)
+	if err != nil {
+		return err
+	}
+	if settings.EgressIP == "" {
+		return nil
+	}
+	ip := net.ParseIP(settings.EgressIP)
+	if ip == nil {
+		return fmt.Errorf("invalid approved egress IP")
+	}
+	lease, ok := ctx.Value(runtimeLeaseKey{}).(string)
+	if !ok {
+		return fmt.Errorf("egress check requires active lease")
+	}
+	return a.postJSON(ctx, a.http, "/v1/workers/"+a.workerID+"/egress-check", map[string]string{"device_id": id, "lease_id": lease, "egress_ip": ip.String()}, nil)
+}
+
 func enforcePhoneNetwork(ctx context.Context, cfg RuntimeConfig, target runtimeTarget) error {
 	if cfg.GatewayImage == "" {
 		return nil
@@ -195,7 +241,7 @@ func removeGateway(ctx context.Context, cfg RuntimeConfig, phone string) error {
 
 // The worker monitors the gateway from the host. A failed heartbeat results in
 // removing the gateway namespace and therefore both ends of the virtual cable.
-func watchGateways(ctx context.Context, cfg RuntimeConfig, lifecycle *sync.Mutex, owner string) {
+func watchGateways(ctx context.Context, cfg RuntimeConfig, lifecycle *sync.Mutex, owner string, identityLeak func(context.Context, string, string) error) {
 	ticker := time.NewTicker(5 * time.Second)
 	defer ticker.Stop()
 	missing := make(map[string]time.Time)
@@ -218,7 +264,20 @@ func watchGateways(ctx context.Context, cfg RuntimeConfig, lifecycle *sync.Mutex
 			}
 			seen[id] = true
 			phone := multiContainerName(id)
-			if checkGateway(ctx, cfg, phone) == nil {
+			observation, err := observeGateway(ctx, cfg, phone)
+			if err == nil && observation.IdentityLeak && net.ParseIP(observation.EgressIP) != nil {
+				if !lifecycle.TryLock() {
+					continue
+				}
+				if err := identityLeak(ctx, id, observation.EgressIP); err == nil {
+					cleanup, stop := context.WithTimeout(ctx, 5*time.Second)
+					_ = removeGateway(cleanup, cfg, phone)
+					stop()
+				}
+				lifecycle.Unlock()
+				continue
+			}
+			if err == nil && observation.Healthy {
 				delete(missing, id)
 				continue
 			}
@@ -234,7 +293,14 @@ func watchGateways(ctx context.Context, cfg RuntimeConfig, lifecycle *sync.Mutex
 			if !lifecycle.TryLock() {
 				continue
 			}
-			if checkGateway(ctx, cfg, phone) != nil {
+			latest, probeErr := observeGateway(ctx, cfg, phone)
+			if probeErr == nil && latest.IdentityLeak && net.ParseIP(latest.EgressIP) != nil {
+				if err := identityLeak(ctx, id, latest.EgressIP); err != nil {
+					lifecycle.Unlock()
+					continue
+				}
+			}
+			if probeErr != nil || !latest.Healthy {
 				cleanup, stop := context.WithTimeout(ctx, 5*time.Second)
 				if removeGateway(cleanup, cfg, phone) == nil {
 					delete(missing, id)

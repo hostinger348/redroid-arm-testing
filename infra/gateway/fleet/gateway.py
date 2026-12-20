@@ -32,6 +32,12 @@ def read_exact(sock, size):
     return bytes(result)
 
 
+class IdentityMismatch(OSError):
+    def __init__(self, observed_ip):
+        super().__init__("egress identity verification rejected")
+        self.observed_ip = observed_ip
+
+
 class Gateway:
     def __init__(self, slot, config):
         self.address = f"10.0.{slot}.1"
@@ -48,7 +54,11 @@ class Gateway:
         self.healthy = threading.Event()
         self.last_healthy = 0.0
         self.last_latency_ms = 0.0
-        self.verifier = config if os.environ.get("VERIFY_EGRESS") == "1" else None
+        self.verifier = config if os.environ.get("VERIFY_EGRESS") == "1" or config.get("verification_ip") else None
+        self.ever_healthy = False
+        self.last_verification = 0.0
+        self.identity_leak = False
+        self.observed_egress_ip = ""
 
     def is_healthy(self):
         return self.healthy.is_set() and time.monotonic() - self.last_healthy <= 10
@@ -71,10 +81,17 @@ class Gateway:
                     if response.status != 200 or len(body) > 8192:
                         raise OSError("egress verifier response invalid")
                     observed = json.loads(body)
-                    if (not isinstance(observed, dict) or observed.get("egress_ip") != config["egress_ip"] or
-                            observed.get("country_code") != config["country_code"] or
+                    if not isinstance(observed, dict):
+                        raise OSError("egress verifier response invalid")
+                    observed_ip = str(ipaddress.IPv4Address(observed.get("egress_ip", "")))
+                    if (observed_ip != config["egress_ip"] or observed.get("country_code") != config["country_code"] or
                             observed.get("dns_country_code") != config["country_code"]):
-                        raise OSError("egress identity verification rejected")
+                        raise IdentityMismatch(observed_ip)
+                    for optional_layer in ("gps_country_code", "timezone_country_code", "locale_country_code"):
+                        if optional_layer in observed and observed[optional_layer] != config["country_code"]:
+                            raise IdentityMismatch(observed_ip)
+        except IdentityMismatch:
+            raise
         except (ValueError, http.client.HTTPException, OSError) as error:
             log_event("warn", "gateway HTTPS egress verification failed")
             raise OSError("egress identity could not be verified") from error
@@ -127,14 +144,24 @@ class Gateway:
                 latency_ms = (time.monotonic() - started) * 1000
                 if reply[3] & 15 or reply[6:8] == b"\x00\x00":
                     raise OSError("DNS canary failed")
-                if self.verifier and not self.is_healthy():
+                if self.verifier and (not self.is_healthy() or time.monotonic() - self.last_verification >= 10):
                     self.verify_egress()
+                    self.last_verification = time.monotonic()
                 self.last_healthy = time.monotonic()
                 self.last_latency_ms = latency_ms
                 self.healthy.set()
+                self.ever_healthy = True
                 if last_failure is not None:
                     log_event("info", "gateway upstream DNS canary recovered")
                 last_failure = None
+            except IdentityMismatch as error:
+                self.healthy.clear()
+                if self.ever_healthy:
+                    self.observed_egress_ip = error.observed_ip
+                    self.identity_leak = True
+                    log_event("error", "verified identity mismatch; egress disabled")
+                    return
+                log_event("warn", "gateway identity rejected before readiness")
             except OSError as error:
                 self.healthy.clear()
                 failure = type(error).__name__ + ":" + str(getattr(error, "errno", None))
@@ -248,7 +275,8 @@ class Gateway:
                 try:
                     self.request.recv(1024)
                     status = b"200 OK" if gateway.is_healthy() else b"503 Unavailable"
-                    body = json.dumps({"latency_ms": gateway.last_latency_ms}).encode("ascii")
+                    body = json.dumps({"latency_ms": gateway.last_latency_ms, "identity_leak": gateway.identity_leak,
+                                       "egress_ip": gateway.observed_egress_ip}).encode("ascii")
                     self.request.sendall(b"HTTP/1.1 " + status + b"\r\nContent-Type: application/json\r\nContent-Length: " + str(len(body)).encode("ascii") + b"\r\nConnection: close\r\n\r\n" + body)
                 except OSError:
                     pass

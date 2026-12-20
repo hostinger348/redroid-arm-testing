@@ -139,6 +139,7 @@ func (a *API) WorkerRouter() http.Handler {
 		r.Use(a.authenticateWorker)
 		r.Post("/v1/workers/{id}/heartbeat", a.workerHeartbeat)
 		r.Post("/v1/workers/{id}/runtime-failures", a.workerRuntimeFailure)
+		r.Post("/v1/workers/{id}/egress-check", a.workerEgressCheck)
 		r.Get("/v1/workers/{id}/commands", a.workerListCommands)
 		r.Get("/v1/workers/{id}/commands/{command_id}/apk", a.workerDownloadAPK)
 		r.Get("/v1/workers/{id}/commands/{command_id}/workflow", a.workerWorkflowStatus)
@@ -176,6 +177,9 @@ func (a *API) Router() http.Handler {
 		r.Get("/health", a.health)
 		r.Get("/health/ready", a.readiness)
 		r.Get("/health/metrics", a.metrics)
+		r.With(operationsAuth).Get("/operations/deployment-gate", a.deploymentGate)
+		r.With(operationsAuth).Post("/operations/deployments", a.recordDeployment)
+		r.With(operationsAuth).Post("/operations/incidents/{id}/regression", a.incidentRegression)
 		r.Get("/auth/jwks.json", a.jwks)
 		r.With(a.limitAuthIP).Post("/auth/firebase/exchange", a.exchangeFirebase)
 		r.With(a.limitAuthIP).Post("/auth/refresh", a.refresh)
@@ -200,6 +204,8 @@ func (a *API) Router() http.Handler {
 			r.With(a.requireHumanAdmin, a.requireAdminEntitlement, a.idempotency).Delete("/auth/service-accounts/{id}", a.revokeServiceAccount)
 
 			r.With(a.requireHumanAdmin, a.requireAdminEntitlement).Get("/workers/enrollments", a.listWorkerEnrollments)
+			r.With(a.requireHumanAdmin, a.requireAdminEntitlement).Get("/operations/status", a.operationStatus)
+			r.With(a.requireHumanAdmin, a.requireAdminEntitlement, a.idempotency).Post("/operations/incidents/{id}/triage", a.incidentTriage)
 			r.With(a.requireHumanAdmin, a.requireAdminEntitlement, a.idempotency).Post("/workers/enrollments", a.createWorkerEnrollment)
 
 			r.With(a.requireHumanAdmin, a.requireAdminEntitlement, a.idempotency).Post("/licenses", a.issueLicense)

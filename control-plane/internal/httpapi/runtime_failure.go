@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"encoding/xml"
 	"errors"
+	"net"
 	"net/http"
 	"time"
 
@@ -34,15 +35,20 @@ func (a *API) workerRuntimeFailure(w http.ResponseWriter, r *http.Request) {
 		Attempt        int       `json:"attempt_number"`
 		Country        string    `json:"expected_country"`
 		RetryAvailable bool      `json:"retry_available"`
+		EgressIP       string    `json:"egress_ip,omitempty"`
 	}
 	if err := httpx.DecodeJSON(w, r, &request); err != nil || request.DeviceID == uuid.Nil || request.LeaseID == uuid.Nil || !request.Removed {
 		httpx.Fail(w, r, http.StatusBadRequest, "invalid_request", "Confirmed runtime removal and a lease are required.")
 		return
 	}
 	switch request.Reason {
-	case "gateway_heartbeat_lost", "phone_unavailable", "adb_unavailable", "appium_unavailable", "startup_interrupted", "normal_stop", "runtime_start_failed":
+	case "gateway_heartbeat_lost", "phone_unavailable", "adb_unavailable", "appium_unavailable", "startup_interrupted", "normal_stop", "runtime_start_failed", "identity_leak":
 	default:
 		httpx.Fail(w, r, http.StatusBadRequest, "invalid_request", "Unknown runtime failure reason.")
+		return
+	}
+	if request.Reason == "identity_leak" && net.ParseIP(request.EgressIP) == nil {
+		httpx.Fail(w, r, 400, "invalid_request", "Observed egress IP required for confirmed identity leak.")
 		return
 	}
 	ctx := r.Context()
@@ -78,8 +84,14 @@ func (a *API) workerRuntimeFailure(w http.ResponseWriter, r *http.Request) {
 		a.mapError(w, r, err)
 		return
 	}
+	if request.Reason == "identity_leak" {
+		if err := recordIdentityIncident(ctx, tx, tenantID, request.DeviceID, request.LeaseID, net.ParseIP(request.EgressIP).String()); err != nil {
+			a.mapError(w, r, err)
+			return
+		}
+	}
 	next := "failed"
-	if profileState == "stopping" {
+	if profileState == "stopping" && request.Reason != "identity_leak" {
 		next = "stopped"
 	}
 	if _, err := tx.Exec(ctx, `UPDATE profiles SET state=$2 WHERE id=$1`, request.DeviceID, next); err != nil {
@@ -115,7 +127,7 @@ func (a *API) workerRuntimeFailure(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err == nil {
-		retry := request.RetryAvailable && request.Attempt == 1 && attempt == 1 && sessionState != "cancel_requested" && profileState != "stopping" && profile.RetryIdentityCompatible(identity, request.Country)
+		retry := request.Reason != "identity_leak" && request.RetryAvailable && request.Attempt == 1 && attempt == 1 && sessionState != "cancel_requested" && profileState != "stopping" && profile.RetryIdentityCompatible(identity, request.Country)
 		var directKind *string
 		var directPayload json.RawMessage
 		if retry && rolling == nil {
@@ -138,7 +150,7 @@ func (a *API) workerRuntimeFailure(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		state, exitCode := "failed", 1
-		if sessionState == "cancel_requested" {
+		if sessionState == "cancel_requested" && request.Reason != "identity_leak" {
 			state, exitCode = "cancelled", 2
 		}
 		reportFields := map[string]any{"run_id": runID, "session_id": sessionID, "profile_id": request.DeviceID, "state": state, "exit_code": exitCode, "steps": []any{}, "error": request.Reason, "completed_at": time.Now().UTC(), "attempt_number": attempt}
@@ -147,6 +159,9 @@ func (a *API) workerRuntimeFailure(w http.ResponseWriter, r *http.Request) {
 		}
 		if attempt == 2 && state == "failed" {
 			reportFields["failure_reason"] = "failed_after_retry"
+		}
+		if request.Reason == "identity_leak" {
+			reportFields["failure_reason"] = "failed_identity_leak"
 		}
 		report, _ := json.Marshal(reportFields)
 		suite := junitSuite{Name: sessionID.String(), Tests: 1, Failures: 1, Cases: []junitCase{{Name: "runtime", Time: "0", Failure: &request.Reason}}}

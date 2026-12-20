@@ -1,0 +1,21 @@
+groups:
+  - name: zelodroid-reliability
+    rules:
+      - alert: ZeloDroidSLOErrorBudgetBreached
+        expr: slo_breached == 1
+        labels:
+          severity: warning
+        annotations:
+          summary: ZeloDroid service objective breached
+      - alert: ZeloDroidIdentityLeakP0
+        expr: p0_incidents_open > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: Open ZeloDroid P0 identity incident
+      - alert: ZeloDroidDeploymentFrozen
+        expr: deployment_frozen == 1
+        labels:
+          severity: warning
+        annotations:
+          summary: Non-critical ZeloDroid releases are frozen

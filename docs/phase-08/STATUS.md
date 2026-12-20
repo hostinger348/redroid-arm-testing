@@ -439,3 +439,28 @@ lifecycle in 119.52s, and registry GC passed. Evidence:
 The production collector/scrape configuration is documented in
 `infra/observability/README.md`; deployed collector provisioning remains an
 operator/deployment dependency. Step 7 SLO, alerts and P0 incident system is next.
+
+### Step 7 implementation under verification
+
+The control plane runs a scheduled, durable SLO evaluation with seven-day
+session/boot/API/artifact objectives and month-to-date measured uptime. The
+SLO table records actual sample counts, remaining error budgets and unknown
+windows; deduplicated active alerts freeze non-critical release decisions
+while budgets are exhausted. Alerts are stored in a retryable webhook outbox,
+and Prometheus rules expose SLO breaches and open P0 incidents.
+
+Running gateway verifier mismatches now fail closed, produce a lease-fenced P0
+incident, fail the affected session without retry and quarantine the observed
+egress address for 24 hours. The worker checks future approved egress IPs
+against quarantine before startup. Incident triage records rollback-window
+decisions, stack-overlap analysis, postmortem, prevention and tenant disclosure.
+The operations token protects release-gate/deployment and regression-evidence
+endpoints. The Windows administrator console displays SLO status, active
+alerts, P0 incidents and triage. The configured webhook and real release
+automation remain deployment integrations; the 1000-session regression gate
+requires actual acceptance evidence in Step 10.
+
+Local worker/control-plane and Windows typecheck/vitest tests passed, including
+SLO calculations, budget freeze, local webhook delivery, rollback-window rules,
+P0 lease fencing, tenant isolation, quarantine and regression closeout contracts.
+The final real ARM64 live mismatch and measured-SLO tests remain pending.

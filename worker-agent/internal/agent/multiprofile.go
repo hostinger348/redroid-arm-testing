@@ -132,7 +132,7 @@ func registerMultiProfileRuntime(a *Agent, cfg RuntimeConfig) {
 	var lifecycle sync.Mutex
 	a.gatewayWatchdog = func(ctx context.Context) {
 		if cfg.GatewayImage != "" {
-			go watchGateways(ctx, cfg, &lifecycle, a.workerID)
+			go watchGateways(ctx, cfg, &lifecycle, a.workerID, func(ctx context.Context, id, ip string) error { return a.recordIdentityLeak(ctx, cfg, id, ip) })
 		}
 		a.watchRuntimes(ctx, cfg, &lifecycle)
 	}
@@ -170,6 +170,10 @@ func registerMultiProfileRuntime(a *Agent, cfg RuntimeConfig) {
 			return nil, err
 		}
 		selection, _ := ctx.Value(runtimeRecoveryKey{}).(runtimeRecovery)
+		if err := a.checkGatewayEgress(ctx, cfg, id); err != nil {
+			a.reportFailedStart(ctx, cfg, id, &lifecycle)
+			return nil, err
+		}
 		complete := false
 		if selection.Attempt == 2 {
 			if _, err := retryGatewayConfig(cfg, id, selection.Country); err != nil {
@@ -238,7 +242,7 @@ func registerMultiProfileRuntime(a *Agent, cfg RuntimeConfig) {
 		if err := cleanupTrackedRetry(ctx, cfg, a.cfg.StateDir, id); err != nil {
 			return nil, err
 		}
-		if err := markStoppedRuntime(ctx, a.cfg.StateDir, id); err != nil {
+		if err := a.finishStoppedRuntime(ctx, id); err != nil {
 			return nil, err
 		}
 		return map[string]any{"container": name, "stopped": true}, nil
