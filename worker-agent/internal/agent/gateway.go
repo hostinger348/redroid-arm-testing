@@ -91,6 +91,14 @@ func connectGateway(ctx context.Context, cfg RuntimeConfig, phone string, slot i
 		case <-time.After(time.Second):
 		}
 	}
+	diagnostics, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	if logs, err := runCommand(diagnostics, cfg.DockerBinary, "logs", "--tail", "30", gatewayName(phone)); err == nil {
+		fmt.Fprintln(os.Stderr, "[gateway] startup logs:", string(logs))
+	}
+	if state, err := runCommand(diagnostics, cfg.DockerBinary, "inspect", "--format", "{{.State.Status}} {{.State.ExitCode}}", gatewayName(phone)); err == nil {
+		fmt.Fprintln(os.Stderr, "[gateway] startup state:", strings.TrimSpace(string(state)))
+	}
 	return fmt.Errorf("gateway did not pass the upstream DNS canary")
 }
 

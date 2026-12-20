@@ -232,3 +232,11 @@ or invalid configuration in gateway mode. The fixture provides an isolated
 SOCKS proxy and deterministic DNS; production provider provisioning is a later
 Phase 8 dependency. Step 4 remains open pending ARM64 and full product network
 acceptance. Step 5 has not started.
+
+First ARM64 attempt [50605058236](https://github.com/hostinger348/redroid-arm-testing/actions/runs/50605058236)
+(`602f4dc`) passed the image build and general Go regression suites, then failed
+the gateway startup DNS canary. The test did not reach the device isolation
+assertions. Gateway startup diagnostics were lost during automatic teardown.
+Phase 5 documented unreliable conntrack inside the runner's network namespaces;
+the next attempt uses explicitly scoped gateway reply rules and captures gateway
+process diagnostics before teardown. Completion remains pending.

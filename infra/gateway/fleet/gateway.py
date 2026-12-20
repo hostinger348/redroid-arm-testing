@@ -7,6 +7,7 @@ import socket
 import socketserver
 import struct
 import subprocess
+import sys
 import threading
 import time
 
@@ -76,14 +77,22 @@ class Gateway:
     def update_health(self):
         # Query through the same SOCKS and resolver used by application DNS.
         query = b"\x01\x00\x01\x00\x00\x01\x00\x00\x00\x00\x00\x00\x07example\x03com\x00\x00\x01\x00\x01"
+        last_failure = None
         while True:
             try:
                 reply = self.resolve(query)
                 if reply[3] & 15 or reply[6:8] == b"\x00\x00":
                     raise OSError("DNS canary failed")
                 self.healthy.set()
-            except OSError:
+                if last_failure is not None:
+                    print("gateway upstream DNS canary recovered", file=sys.stderr, flush=True)
+                last_failure = None
+            except OSError as error:
                 self.healthy.clear()
+                failure = type(error).__name__ + ":" + str(getattr(error, "errno", None))
+                if failure != last_failure:
+                    print("gateway upstream DNS canary failure " + failure, file=sys.stderr, flush=True)
+                last_failure = failure
             time.sleep(2)
 
     def firewall(self):
@@ -97,15 +106,18 @@ class Gateway:
             subprocess.run(["ip6tables", "-P", chain, "DROP"], check=True)
         for chain, interface in (("INPUT", "-i"), ("OUTPUT", "-o")):
             ipt("-A", chain, interface, "lo", "-j", "ACCEPT")
-            ipt("-A", chain, "-m", "conntrack", "--ctstate", "ESTABLISHED,RELATED", "-j", "ACCEPT")
         ipt("-A", "OUTPUT", "-d", self.proxy[0], "-p", "tcp", "--dport", str(self.proxy[1]), "-j", "ACCEPT")
-        ipt("-A", "OUTPUT", "-o", self.interface, "-d", self.phone, "-p", "tcp", "--dport", "5555", "-j", "ACCEPT")
+        ipt("-A", "INPUT", "-i", "eth0", "-s", self.proxy[0], "-p", "tcp", "--sport", str(self.proxy[1]), "-j", "ACCEPT")
+        ipt("-A", "OUTPUT", "-o", self.interface, "-d", self.phone, "-p", "tcp", "-j", "ACCEPT")
+        ipt("-A", "OUTPUT", "-o", self.interface, "-d", self.phone, "-p", "udp", "--sport", "53", "-j", "ACCEPT")
+        ipt("-A", "INPUT", "-i", self.interface, "-s", self.phone, "-p", "tcp", "--sport", "5555", "-j", "ACCEPT")
         ipt("-A", "INPUT", "-i", self.interface, "-p", "udp", "--sport", "68", "--dport", "67", "-j", "ACCEPT")
         ipt("-A", "OUTPUT", "-o", self.interface, "-p", "udp", "--sport", "67", "--dport", "68", "-j", "ACCEPT")
         for protocol, port in (("udp", "53"), ("tcp", "53"), ("tcp", "12345"), ("tcp", "8080")):
             ipt("-A", "INPUT", "-i", self.interface, "-s", self.phone, "-p", protocol, "--dport", port, "-j", "ACCEPT")
         bridge_host = subprocess.check_output(["ip", "route", "show", "default"], text=True).split()[2]
         ipt("-A", "INPUT", "-i", "eth0", "-s", bridge_host, "-p", "tcp", "--dport", "5555", "-j", "ACCEPT")
+        ipt("-A", "OUTPUT", "-o", "eth0", "-d", bridge_host, "-p", "tcp", "--sport", "5555", "-j", "ACCEPT")
         ipt("-t", "nat", "-A", "PREROUTING", "-i", self.interface, "-s", self.phone, "!", "-d", self.address, "-p", "tcp", "!", "--dport", "53", "-j", "REDIRECT", "--to-ports", "12345")
 
     def relay(self, left, right, require_healthy=True):
