@@ -253,3 +253,10 @@ capture and approved TCP egress. The DNS/IPv6 fixture then raised `IndexError`
 because Android uses policy routing and the main table had no default route.
 The fixture now uses the host-allocated runtime slot to address the actual
 gateway. The complete network acceptance is still pending.
+
+Fourth ARM64 attempt [50606517088](https://github.com/hostinger348/redroid-arm-testing/actions/runs/50606517088)
+(`85a5511`) passed the allocated-gateway DNS query and external DNS rejection
+for the first phone, then failed the empty IPv6-route-table check. Android
+network initialization can change per-interface IPv6 state after early
+namespace creation. A shared post-boot network lockdown now reapplies IPv6
+and external DNS guards to the actual interface after both start and restore.

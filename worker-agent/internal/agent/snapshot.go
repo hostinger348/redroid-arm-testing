@@ -207,6 +207,9 @@ func registerSnapshotExecutors(a *Agent, cfg RuntimeConfig, lifecycle *sync.Mute
 		if err := waitForBoot(ctx, cfg.ADBBinary, target.serial); err != nil {
 			return nil, err
 		}
+		if err := enforcePhoneNetwork(ctx, cfg, target); err != nil {
+			return nil, err
+		}
 		marker, err := runCommand(ctx, cfg.ADBBinary, "-s", target.serial, "shell", "cat", snapshotMarkerPath)
 		if err != nil || strings.TrimSpace(string(marker)) != payload.Marker {
 			return nil, fmt.Errorf("restored Android profile marker did not match")

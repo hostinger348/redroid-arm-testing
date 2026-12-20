@@ -169,7 +169,8 @@ try:
     s.sendto(query,('8.8.8.8',53)); s.recv(512)
 except (TimeoutError,OSError): pass
 else: sys.exit('external DNS unexpectedly answered')
-assert not subprocess.check_output(['ip','-6','route','show'],text=True).strip()`, gateway).CombinedOutput()
+ipv6_routes=subprocess.check_output(['ip','-6','route','show'],text=True).strip()
+assert not ipv6_routes, ipv6_routes`, gateway).CombinedOutput()
 		if err != nil {
 			t.Fatalf("DNS/IPv6 isolation: %v %s", err, out)
 		}

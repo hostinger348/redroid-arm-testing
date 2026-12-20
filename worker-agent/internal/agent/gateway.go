@@ -112,6 +112,26 @@ func checkGateway(ctx context.Context, cfg RuntimeConfig, phone string) error {
 	return nil
 }
 
+func enforcePhoneNetwork(ctx context.Context, cfg RuntimeConfig, target runtimeTarget) error {
+	if cfg.GatewayImage == "" {
+		return nil
+	}
+	phone := multiContainerName(target.deviceID)
+	out, err := runCommand(ctx, cfg.DockerBinary, "inspect", "--format", "{{.State.Pid}}", phone)
+	if err != nil {
+		return err
+	}
+	pid := strings.TrimSpace(string(out))
+	if number, err := strconv.Atoi(pid); err != nil || number < 2 {
+		return fmt.Errorf("phone namespace unavailable")
+	}
+	_, err = runCommand(ctx, cfg.DockerBinary, "run", "--rm", "--privileged", "--pid", "host", "--network", "host", "--entrypoint", "/usr/local/bin/phone-lockdown.sh", cfg.GatewayImage, pid, strconv.Itoa(target.slot))
+	if err != nil {
+		return err
+	}
+	return checkGateway(ctx, cfg, phone)
+}
+
 func removeGateway(ctx context.Context, cfg RuntimeConfig, phone string) error {
 	name := gatewayName(phone)
 	id := strings.TrimPrefix(phone, "zelodroid-")

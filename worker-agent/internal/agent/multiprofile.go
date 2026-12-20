@@ -167,7 +167,11 @@ func registerMultiProfileRuntime(a *Agent, cfg RuntimeConfig) {
 		if err != nil {
 			return nil, err
 		}
-		if err := waitForBoot(ctx, cfg.ADBBinary, target.serial); err != nil {
+		err = waitForBoot(ctx, cfg.ADBBinary, target.serial)
+		if err == nil {
+			err = enforcePhoneNetwork(ctx, cfg, target)
+		}
+		if err != nil {
 			cleanup, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 			defer cancel()
 			lifecycle.Lock()
