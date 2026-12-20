@@ -43,24 +43,25 @@ type startWorkflowRequest struct {
 }
 
 type sessionSummary struct {
-	ID           uuid.UUID       `json:"id"`
-	RunID        uuid.UUID       `json:"run_id"`
-	ProfileID    uuid.UUID       `json:"profile_id"`
-	State        string          `json:"state"`
-	EvidenceMode string          `json:"evidence_mode"`
-	CreatedAt    time.Time       `json:"created_at"`
-	CompletedAt  *time.Time      `json:"completed_at,omitempty"`
-	Result       json.RawMessage `json:"result,omitempty"`
-	FleetState   *string         `json:"fleet_state,omitempty"`
+	ID            uuid.UUID       `json:"id"`
+	RunID         uuid.UUID       `json:"run_id"`
+	ProfileID     uuid.UUID       `json:"profile_id"`
+	State         string          `json:"state"`
+	EvidenceMode  string          `json:"evidence_mode"`
+	CreatedAt     time.Time       `json:"created_at"`
+	CompletedAt   *time.Time      `json:"completed_at,omitempty"`
+	Result        json.RawMessage `json:"result,omitempty"`
+	FleetState    *string         `json:"fleet_state,omitempty"`
+	AttemptNumber int             `json:"attempt_number"`
 }
 
 func scanSession(row pgx.Row) (sessionSummary, error) {
 	var session sessionSummary
-	err := row.Scan(&session.ID, &session.RunID, &session.ProfileID, &session.State, &session.EvidenceMode, &session.CreatedAt, &session.CompletedAt, &session.Result, &session.FleetState)
+	err := row.Scan(&session.ID, &session.RunID, &session.ProfileID, &session.State, &session.EvidenceMode, &session.CreatedAt, &session.CompletedAt, &session.Result, &session.FleetState, &session.AttemptNumber)
 	return session, err
 }
 
-const sessionColumns = `s.id,s.run_id,s.profile_id,s.state,s.evidence_mode,s.created_at,s.completed_at,s.result,s.rolling_state`
+const sessionColumns = `s.id,s.run_id,s.profile_id,s.state,s.evidence_mode,s.created_at,s.completed_at,s.result,s.rolling_state,s.attempt_number`
 
 func (a *API) listFleetSelectors(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"capability": []string{"app_testing", "account_management", "general"}, "purpose": []string{"app_testing", "account_management", "general"}, "status": []string{"ready", "running"}})

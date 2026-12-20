@@ -649,10 +649,11 @@ func (c *client) logCommand() *cobra.Command {
 		base := "/runs/" + url.PathEscape(args[0]) + "/artifacts"
 		var list struct {
 			Artifacts []struct {
-				ID          string `json:"id"`
-				Name        string `json:"name"`
-				SessionID   string `json:"session_id"`
-				ContentType string `json:"content_type"`
+				ID            string `json:"id"`
+				Name          string `json:"name"`
+				SessionID     string `json:"session_id"`
+				ContentType   string `json:"content_type"`
+				AttemptNumber int    `json:"attempt_number"`
 			} `json:"artifacts"`
 		}
 		if err := c.request(cmd.Context(), "GET", base, nil, true, &list); err != nil {
@@ -676,7 +677,11 @@ func (c *client) logCommand() *cobra.Command {
 				return err
 			}
 			if exportDir != "" {
-				name := filepath.Base(artifact.SessionID + "-" + artifact.Name)
+				prefix := artifact.SessionID + "-"
+				if artifact.AttemptNumber > 1 {
+					prefix += fmt.Sprintf("attempt-%d-", artifact.AttemptNumber)
+				}
+				name := filepath.Base(prefix + artifact.Name)
 				if err := os.WriteFile(filepath.Join(exportDir, name), data, 0600); err != nil {
 					return err
 				}

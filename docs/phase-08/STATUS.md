@@ -279,3 +279,27 @@ production egress/provider configurations remain operator-supplied. The test
 uses an approved local SOCKS fixture, with production provider and multi-host
 load acceptance remaining in their planned later steps. Step 5 extends the
 host health check into control-plane failure reporting and session recovery.
+
+### Step 5 implementation under verification
+
+The multi-profile worker persists lease-scoped runtime health records, checks
+gateway and phone liveness independently of its command polling loop, probes
+ADB and active Appium workflows periodically, and resumes interrupted cleanup
+after worker restart. A managed snapshot pause is distinguished from a phone
+failure. Once cleanup is confirmed, authenticated worker reporting marks the
+profile failed, expires the old commands and releases the matching lease.
+Delayed reports and command results cannot affect a replacement lease.
+
+For rolling sessions, a verified runtime fault can schedule one automatic
+second attempt with its own fresh data volume and independently approved
+gateway. The operator provides `<profile-uuid>.retry.json` alongside the
+primary private gateway file; both declare `country_code` and `egress_ip` and
+the alternate requires a distinct approved proxy endpoint, DNS and egress IP.
+The control plane rechecks the stored profile's country, coordinates and
+timezone consistency; the live gateway performs the DNS health canary.
+External provider-observed geography remains to be validated with actual
+provider integration; the lab uses deterministic local proxy fixtures.
+Attempt numbers are included in session results and artifacts, and stored
+evidence uses attempt-specific storage paths. Assertion failures are terminal.
+The automatic retry currently applies to rolling sessions. Step 5 remains
+open pending ARM64 recovery evidence and the remaining acceptance checks.

@@ -17,35 +17,65 @@ const gatewayLabel = "com.zelodroid.gateway-profile"
 
 func gatewayName(phone string) string { return phone + "-gateway" }
 
-func gatewayConfig(cfg RuntimeConfig, id string) (string, error) {
+type gatewaySettings struct {
+	ProxyIP   string `json:"proxy_ip"`
+	ProxyPort int    `json:"proxy_port"`
+	DNSIP     string `json:"dns_ip"`
+	Country   string `json:"country_code"`
+	EgressIP  string `json:"egress_ip"`
+}
+
+func readGatewayConfig(cfg RuntimeConfig, id string, retry bool) (string, gatewaySettings, error) {
+	var config gatewaySettings
 	if !profileIDPattern.MatchString(id) {
-		return "", fmt.Errorf("invalid gateway profile ID")
+		return "", config, fmt.Errorf("invalid gateway profile ID")
 	}
-	path, err := filepath.Abs(filepath.Join(cfg.GatewayConfigDir, id+".json"))
+	suffix := ".json"
+	if retry {
+		suffix = ".retry.json"
+	}
+	path, err := filepath.Abs(filepath.Join(cfg.GatewayConfigDir, id+suffix))
 	if err != nil {
-		return "", err
+		return "", config, err
 	}
 	info, err := os.Stat(path)
 	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 {
-		return "", fmt.Errorf("approved private gateway configuration is required for profile")
+		return "", config, fmt.Errorf("approved private gateway configuration is required for profile")
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return "", fmt.Errorf("gateway configuration unavailable")
-	}
-	var config struct {
-		ProxyIP   string `json:"proxy_ip"`
-		ProxyPort int    `json:"proxy_port"`
-		DNSIP     string `json:"dns_ip"`
+		return "", config, fmt.Errorf("gateway configuration unavailable")
 	}
 	if json.Unmarshal(data, &config) != nil || net.ParseIP(config.ProxyIP).To4() == nil || net.ParseIP(config.DNSIP).To4() == nil || config.ProxyPort < 1 || config.ProxyPort > 65535 {
-		return "", fmt.Errorf("invalid gateway configuration")
+		return "", config, fmt.Errorf("invalid gateway configuration")
+	}
+	return path, config, nil
+}
+
+func retryGatewayConfig(cfg RuntimeConfig, id, country string) (string, error) {
+	if cfg.GatewayImage == "" || len(country) != 2 {
+		return "", fmt.Errorf("approved retry network is unavailable")
+	}
+	_, primary, err := readGatewayConfig(cfg, id, false)
+	if err != nil {
+		return "", err
+	}
+	path, alternate, err := readGatewayConfig(cfg, id, true)
+	if err != nil {
+		return "", err
+	}
+	if primary.Country != country || alternate.Country != country || net.ParseIP(primary.EgressIP).To4() == nil || net.ParseIP(alternate.EgressIP).To4() == nil || primary.EgressIP == alternate.EgressIP || primary.DNSIP == alternate.DNSIP || (primary.ProxyIP == alternate.ProxyIP && primary.ProxyPort == alternate.ProxyPort) {
+		return "", fmt.Errorf("retry requires a distinct approved egress and DNS in the profile country")
 	}
 	return path, nil
 }
 
 func startGateway(ctx context.Context, cfg RuntimeConfig, id string, slot int) error {
-	path, err := gatewayConfig(cfg, id)
+	selection, _ := ctx.Value(runtimeRecoveryKey{}).(runtimeRecovery)
+	path, _, err := readGatewayConfig(cfg, id, false)
+	if selection.Attempt == 2 {
+		path, err = retryGatewayConfig(cfg, id, selection.Country)
+	}
 	if err != nil {
 		return err
 	}

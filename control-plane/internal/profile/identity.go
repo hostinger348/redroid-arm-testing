@@ -331,6 +331,21 @@ func validateIdentityRules(document map[string]any) IdentityErrors {
 	return failures
 }
 
+// RetryIdentityCompatible checks the stored profile before scheduling a new
+// approved network assignment. Provider observations are checked separately.
+func RetryIdentityCompatible(raw []byte, country string) bool {
+	var document map[string]any
+	if len(country) != 2 || json.Unmarshal(raw, &document) != nil {
+		return false
+	}
+	locale := objectAt(document, "locale")
+	location := objectAt(document, "location")
+	proxy := objectAt(objectAt(document, "network"), "proxy")
+	_, latitude := location["latitude"]
+	_, longitude := location["longitude"]
+	return latitude && longitude && stringAt(locale, "region") == country && stringAt(locale, "timezone") != "" && stringAt(location, "country_code") == country && stringAt(proxy, "country_code") == country && len(validateIdentityRules(document)) == 0
+}
+
 func validateLocallyAdministeredMAC(value string) error {
 	parts := strings.Split(value, ":")
 	if len(parts) != 6 {

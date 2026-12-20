@@ -1,0 +1,337 @@
+package agent
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+)
+
+const runtimeLeaseLabel = "com.zelodroid.runtime-lease"
+
+type runtimeLeaseKey struct{}
+type runtimeRecoveryKey struct{}
+type runtimeRecovery struct {
+	Attempt int
+	Country string
+}
+
+type runtimeWatchRecord struct {
+	DeviceID       string     `json:"device_id"`
+	LeaseID        string     `json:"lease_id"`
+	Reason         string     `json:"reason,omitempty"`
+	Removed        bool       `json:"removed,omitempty"`
+	Attempt        int        `json:"attempt_number,omitempty"`
+	Country        string     `json:"expected_country,omitempty"`
+	RetryAvailable bool       `json:"retry_available,omitempty"`
+	PendingSince   *time.Time `json:"pending_since,omitempty"`
+}
+
+func runtimeLeaseContext(ctx context.Context, command Command) context.Context {
+	var payload struct {
+		LeaseID string `json:"lease_id"`
+		Attempt int    `json:"attempt_number"`
+		Country string `json:"expected_country"`
+	}
+	if json.Unmarshal(command.Payload, &payload) == nil && profileIDPattern.MatchString(payload.LeaseID) {
+		ctx = context.WithValue(ctx, runtimeLeaseKey{}, payload.LeaseID)
+		return context.WithValue(ctx, runtimeRecoveryKey{}, runtimeRecovery{Attempt: payload.Attempt, Country: payload.Country})
+	}
+	return ctx
+}
+
+func runtimeWatchPath(stateDir, id string) string {
+	return filepath.Join(stateDir, "runtime-watchdog", id+".json")
+}
+
+func saveRuntimeWatch(stateDir string, record runtimeWatchRecord) error {
+	path := runtimeWatchPath(stateDir, record.DeviceID)
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		return err
+	}
+	data, err := json.Marshal(record)
+	if err != nil {
+		return err
+	}
+	file, err := os.CreateTemp(filepath.Dir(path), ".watch-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(file.Name())
+	if _, err := file.Write(data); err != nil {
+		file.Close()
+		return err
+	}
+	if err := file.Sync(); err != nil {
+		file.Close()
+		return err
+	}
+	if err := file.Close(); err != nil {
+		return err
+	}
+	return os.Rename(file.Name(), path)
+}
+
+func trackRuntime(ctx context.Context, stateDir, id string) error {
+	lease, ok := ctx.Value(runtimeLeaseKey{}).(string)
+	if !ok {
+		return nil
+	}
+	selection, _ := ctx.Value(runtimeRecoveryKey{}).(runtimeRecovery)
+	return saveRuntimeWatch(stateDir, runtimeWatchRecord{DeviceID: id, LeaseID: lease, Attempt: max(1, selection.Attempt), Country: selection.Country})
+}
+
+func forgetRuntime(stateDir, id string) error {
+	err := os.Remove(runtimeWatchPath(stateDir, id))
+	if os.IsNotExist(err) {
+		return nil
+	}
+	return err
+}
+
+func markStoppedRuntime(ctx context.Context, stateDir, id string) error {
+	lease, ok := ctx.Value(runtimeLeaseKey{}).(string)
+	if !ok {
+		return forgetRuntime(stateDir, id)
+	}
+	now := time.Now().UTC()
+	return saveRuntimeWatch(stateDir, runtimeWatchRecord{DeviceID: id, LeaseID: lease, Reason: "normal_stop", Removed: true, PendingSince: &now})
+}
+
+func retryVolumeName(id, lease string) string { return multiContainerName(id) + "-data-retry-" + lease }
+
+func removeRetryVolume(ctx context.Context, cfg RuntimeConfig, id, lease string) error {
+	if !profileIDPattern.MatchString(id) || !profileIDPattern.MatchString(lease) {
+		return fmt.Errorf("invalid retry volume identity")
+	}
+	name := retryVolumeName(id, lease)
+	out, err := runCommand(ctx, cfg.DockerBinary, "volume", "ls", "--filter", "name="+name, "--format", "{{.Name}}")
+	if err != nil {
+		return err
+	}
+	for _, volume := range strings.Fields(string(out)) {
+		if volume == name {
+			_, err = runCommand(ctx, cfg.DockerBinary, "volume", "rm", name)
+			return err
+		}
+	}
+	return nil
+}
+
+func cleanupTrackedRetry(ctx context.Context, cfg RuntimeConfig, stateDir, id string) error {
+	data, err := os.ReadFile(runtimeWatchPath(stateDir, id))
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var record runtimeWatchRecord
+	if err := json.Unmarshal(data, &record); err != nil {
+		return err
+	}
+	if record.Attempt == 2 {
+		return removeRetryVolume(ctx, cfg, id, record.LeaseID)
+	}
+	return nil
+}
+
+func inspectWatchedRuntime(ctx context.Context, cfg RuntimeConfig, id string) (string, string, error) {
+	out, err := runCommand(ctx, cfg.DockerBinary, "ps", "-a", "--filter", "name=^/"+multiContainerName(id)+"$", "--format", `{{.Label "`+runtimeLeaseLabel+`"}} {{.State}}`)
+	if err != nil {
+		return "", "", err
+	}
+	fields := strings.Fields(string(out))
+	if len(fields) == 0 {
+		return "", "missing", nil
+	}
+	if len(fields) != 2 || !profileIDPattern.MatchString(fields[0]) {
+		return "", "", fmt.Errorf("unmanaged runtime inventory")
+	}
+	return fields[0], fields[1], nil
+}
+
+// Persist a failure before tearing anything down. A restarted worker resumes
+// cleanup and acknowledgement using the exact lease rather than a profile name
+// alone. Reporting a failure never depends on the ordinary command poll loop.
+func (a *Agent) watchRuntimes(ctx context.Context, cfg RuntimeConfig, lifecycle *sync.Mutex) {
+	ticker := time.NewTicker(5 * time.Second)
+	defer ticker.Stop()
+	lastADB := time.Time{}
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+		checkADB := time.Since(lastADB) >= 30*time.Second
+		if checkADB {
+			lastADB = time.Now()
+			if lifecycle.TryLock() {
+				a.reconcileUntrackedRuntimes(ctx, cfg)
+				lifecycle.Unlock()
+			}
+		}
+		paths, err := filepath.Glob(filepath.Join(a.cfg.StateDir, "runtime-watchdog", "*.json"))
+		if err != nil {
+			continue
+		}
+		for _, path := range paths {
+			if !lifecycle.TryLock() {
+				continue
+			}
+			a.inspectRuntimeRecord(ctx, cfg, path, checkADB)
+			lifecycle.Unlock()
+		}
+	}
+}
+
+// A runtime may survive a worker crash between container creation and the
+// durable readiness record. Recover its lease from Docker's immutable label
+// and clean it up after the normal startup grace period if no start completes.
+func (a *Agent) reconcileUntrackedRuntimes(ctx context.Context, cfg RuntimeConfig) {
+	probe, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	out, err := runCommand(probe, cfg.DockerBinary, "ps", "-a", "--filter", "label="+runtimeLeaseLabel, "--format", `{{.Names}} {{.Label "`+runtimeLeaseLabel+`"}}`)
+	if err != nil {
+		return
+	}
+	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) != 2 {
+			continue
+		}
+		id := strings.TrimPrefix(fields[0], "zelodroid-")
+		if !profileIDPattern.MatchString(id) || !profileIDPattern.MatchString(fields[1]) {
+			continue
+		}
+		if _, err := os.Stat(runtimeWatchPath(a.cfg.StateDir, id)); !os.IsNotExist(err) {
+			continue
+		}
+		now := time.Now().UTC()
+		_ = saveRuntimeWatch(a.cfg.StateDir, runtimeWatchRecord{DeviceID: id, LeaseID: fields[1], PendingSince: &now})
+	}
+}
+
+func appiumHealthy(ctx context.Context) bool {
+	endpoint := os.Getenv("ZELODROID_APPIUM_URL")
+	if endpoint == "" {
+		endpoint = "http://127.0.0.1:4723"
+	}
+	parsed, err := url.Parse(endpoint)
+	if err != nil || parsed.Scheme != "http" || (parsed.Hostname() != "localhost" && parsed.Hostname() != "127.0.0.1" && parsed.Hostname() != "::1") {
+		return false
+	}
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(endpoint, "/")+"/status", nil)
+	if err != nil {
+		return false
+	}
+	client := &http.Client{Timeout: 3 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	response, err := client.Do(request)
+	if err != nil {
+		return false
+	}
+	defer response.Body.Close()
+	return response.StatusCode == http.StatusOK
+}
+
+func (a *Agent) inspectRuntimeRecord(ctx context.Context, cfg RuntimeConfig, path string, checkADB bool) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return
+	}
+	var record runtimeWatchRecord
+	if json.Unmarshal(data, &record) != nil || !profileIDPattern.MatchString(record.DeviceID) || !profileIDPattern.MatchString(record.LeaseID) {
+		return
+	}
+	if record.Reason == "normal_stop" && record.PendingSince != nil && time.Since(*record.PendingSince) < 15*time.Second {
+		return
+	}
+	probe, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+	lease, state, err := inspectWatchedRuntime(probe, cfg, record.DeviceID)
+	if err != nil {
+		return
+	}
+	if lease != "" && lease != record.LeaseID {
+		return
+	}
+	if record.Reason == "" {
+		// Capture deliberately pauses Android, so its ADB health is not a
+		// liveness failure until the managed capture operation has ended.
+		if _, capturing := a.activeSnapshots.Load(record.DeviceID); capturing && (state == "running" || state == "paused") {
+			return
+		}
+		if record.PendingSince != nil {
+			if time.Since(*record.PendingSince) < 2*time.Minute {
+				return
+			}
+			record.Reason = "startup_interrupted"
+		}
+		if record.Reason == "" {
+			switch {
+			case state != "running":
+				record.Reason = "phone_unavailable"
+			case cfg.GatewayImage != "":
+				out, err := runCommand(probe, cfg.DockerBinary, "ps", "--filter", "name=^/"+gatewayName(multiContainerName(record.DeviceID))+"$", "--format", "{{.Names}}")
+				if err != nil {
+					return
+				}
+				if strings.TrimSpace(string(out)) == "" {
+					record.Reason = "gateway_heartbeat_lost"
+				}
+			}
+		}
+		if record.Reason == "" && checkADB {
+			target, err := isolatedTarget(probe, cfg, record.DeviceID)
+			if err != nil {
+				return
+			} // gateway liveness is independently fenced by the five-second watchdog
+			out, err := runCommand(probe, cfg.ADBBinary, "-s", target.serial, "shell", "getprop", "sys.boot_completed")
+			if err != nil || strings.TrimSpace(string(out)) != "1" {
+				record.Reason = "adb_unavailable"
+			}
+			if record.Reason == "" {
+				if _, active := a.activeAppium.Load(record.DeviceID); active && !appiumHealthy(probe) {
+					record.Reason = "appium_unavailable"
+				}
+			}
+		}
+		if record.Reason == "" {
+			return
+		}
+		if record.Attempt == 1 {
+			_, err := retryGatewayConfig(cfg, record.DeviceID, record.Country)
+			record.RetryAvailable = err == nil
+		}
+		if err := saveRuntimeWatch(a.cfg.StateDir, record); err != nil {
+			return
+		}
+	}
+	if !record.Removed {
+		cleanup, stop := context.WithTimeout(ctx, 20*time.Second)
+		err := removeIsolatedContainer(cleanup, cfg, multiContainerName(record.DeviceID))
+		if err == nil && record.Attempt == 2 {
+			err = removeRetryVolume(cleanup, cfg, record.DeviceID, record.LeaseID)
+		}
+		stop()
+		if err != nil {
+			return
+		}
+		record.Removed = true
+		if err := saveRuntimeWatch(a.cfg.StateDir, record); err != nil {
+			return
+		}
+	}
+	report, stop := context.WithTimeout(ctx, 8*time.Second)
+	defer stop()
+	if err := a.postJSON(report, a.http, "/v1/workers/"+a.workerID+"/runtime-failures", record, nil); err == nil {
+		_ = forgetRuntime(a.cfg.StateDir, record.DeviceID)
+	}
+}

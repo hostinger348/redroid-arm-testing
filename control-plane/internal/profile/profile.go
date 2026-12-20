@@ -157,7 +157,16 @@ func multiRuntimeWorker(ctx context.Context, tx pgx.Tx, workerID *uuid.UUID) (bo
 }
 
 func (s *Service) queueRuntimeCommand(ctx context.Context, tx pgx.Tx, assignment Lease, kind string) error {
-	_, err := worker.NewService(s.pool).EnqueueCommandOn(ctx, tx, *assignment.WorkerID, kind, map[string]any{"device_id": assignment.ProfileID, "lease_id": assignment.ID})
+	payload := map[string]any{"device_id": assignment.ProfileID, "lease_id": assignment.ID}
+	if kind == "device.start" {
+		var attempt int
+		var country string
+		if err := tx.QueryRow(ctx, `SELECT COALESCE((SELECT attempt_number FROM workflow_sessions WHERE profile_id=p.id AND rolling_state IN ('waiting','warming') AND state='queued' LIMIT 1),1),COALESCE(identity->'locale'->>'region','') FROM profiles p WHERE p.id=$1`, assignment.ProfileID).Scan(&attempt, &country); err != nil {
+			return err
+		}
+		payload["attempt_number"], payload["expected_country"] = attempt, country
+	}
+	_, err := worker.NewService(s.pool).EnqueueCommandOn(ctx, tx, *assignment.WorkerID, kind, payload)
 	return err
 }
 

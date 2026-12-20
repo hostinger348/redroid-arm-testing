@@ -1,0 +1,167 @@
+package httpapi
+
+import (
+	"encoding/json"
+	"encoding/xml"
+	"errors"
+	"net/http"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/zelodroid/control-plane/internal/events"
+	"github.com/zelodroid/control-plane/internal/httpx"
+	"github.com/zelodroid/control-plane/internal/lease"
+	"github.com/zelodroid/control-plane/internal/profile"
+)
+
+const watchdogCommandError = "runtime removed by watchdog"
+
+// workerRuntimeFailure accepts only a confirmed cleanup for the worker's
+// exact active lease. Delayed reports from an old runtime are idempotent and
+// cannot affect a newly assigned profile or another worker.
+func (a *API) workerRuntimeFailure(w http.ResponseWriter, r *http.Request) {
+	workerID, err := routeID(r, "id")
+	if err != nil {
+		httpx.Fail(w, r, http.StatusBadRequest, "invalid_request", err.Error())
+		return
+	}
+	var request struct {
+		DeviceID       uuid.UUID `json:"device_id"`
+		LeaseID        uuid.UUID `json:"lease_id"`
+		Reason         string    `json:"reason"`
+		Removed        bool      `json:"removed"`
+		Attempt        int       `json:"attempt_number"`
+		Country        string    `json:"expected_country"`
+		RetryAvailable bool      `json:"retry_available"`
+	}
+	if err := httpx.DecodeJSON(w, r, &request); err != nil || request.DeviceID == uuid.Nil || request.LeaseID == uuid.Nil || !request.Removed {
+		httpx.Fail(w, r, http.StatusBadRequest, "invalid_request", "Confirmed runtime removal and a lease are required.")
+		return
+	}
+	switch request.Reason {
+	case "gateway_heartbeat_lost", "phone_unavailable", "adb_unavailable", "appium_unavailable", "startup_interrupted", "normal_stop":
+	default:
+		httpx.Fail(w, r, http.StatusBadRequest, "invalid_request", "Unknown runtime failure reason.")
+		return
+	}
+	ctx := r.Context()
+	tx, err := a.pool.Begin(ctx)
+	if err != nil {
+		a.mapError(w, r, err)
+		return
+	}
+	defer tx.Rollback(ctx)
+	// Serialize recovery with the rolling scheduler's state transitions.
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('zelodroid-rolling-fleet'))`); err != nil {
+		a.mapError(w, r, err)
+		return
+	}
+	var tenantID uuid.UUID
+	var profileState string
+	var identity []byte
+	if err := tx.QueryRow(ctx, `SELECT tenant_id,state,identity FROM profiles WHERE id=$1 FOR UPDATE`, request.DeviceID).Scan(&tenantID, &profileState, &identity); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			httpx.WriteJSON(w, http.StatusOK, map[string]bool{"accepted": false})
+			return
+		}
+		a.mapError(w, r, err)
+		return
+	}
+	var assigned uuid.UUID
+	err = tx.QueryRow(ctx, `SELECT id FROM leases WHERE profile_id=$1 AND tenant_id=$2 AND worker_id=$3 AND id=$4 AND state='active' FOR UPDATE`, request.DeviceID, tenantID, workerID, request.LeaseID).Scan(&assigned)
+	if errors.Is(err, pgx.ErrNoRows) {
+		httpx.WriteJSON(w, http.StatusOK, map[string]bool{"accepted": false})
+		return
+	}
+	if err != nil {
+		a.mapError(w, r, err)
+		return
+	}
+	next := "failed"
+	if profileState == "stopping" {
+		next = "stopped"
+	}
+	if _, err := tx.Exec(ctx, `UPDATE profiles SET state=$2 WHERE id=$1`, request.DeviceID, next); err != nil {
+		a.mapError(w, r, err)
+		return
+	}
+	if _, err := lease.NewManager(a.pool, a.cfg.LeaseTTL).ReleaseActive(ctx, tx, tenantID, request.DeviceID); err != nil {
+		a.mapError(w, r, err)
+		return
+	}
+	if _, err := tx.Exec(ctx, `UPDATE worker_commands SET state='expired',last_error=$3,completed_at=now() WHERE worker_id=$1 AND payload->>'device_id'=$2 AND state IN ('pending','dispatched')`, workerID, request.DeviceID.String(), watchdogCommandError); err != nil {
+		a.mapError(w, r, err)
+		return
+	}
+	var sessionID, runID uuid.UUID
+	var sessionState string
+	var rolling *string
+	var attempt int
+	err = tx.QueryRow(ctx, `SELECT id,run_id,state,rolling_state,attempt_number FROM workflow_sessions WHERE profile_id=$1 AND worker_id=$2 AND state IN ('queued','running','cancel_requested') FOR UPDATE`, request.DeviceID, workerID).Scan(&sessionID, &runID, &sessionState, &rolling, &attempt)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		a.mapError(w, r, err)
+		return
+	}
+	if err == nil {
+		retry := request.RetryAvailable && request.Attempt == 1 && attempt == 1 && rolling != nil && sessionState != "cancel_requested" && profileState != "stopping" && profile.RetryIdentityCompatible(identity, request.Country)
+		state, exitCode := "failed", 1
+		if sessionState == "cancel_requested" {
+			state, exitCode = "cancelled", 2
+		}
+		reportFields := map[string]any{"run_id": runID, "session_id": sessionID, "profile_id": request.DeviceID, "state": state, "exit_code": exitCode, "steps": []any{}, "error": request.Reason, "completed_at": time.Now().UTC(), "attempt_number": attempt}
+		if retry {
+			reportFields["artifact_status"] = "partial"
+		}
+		if attempt == 2 && state == "failed" {
+			reportFields["failure_reason"] = "failed_after_retry"
+		}
+		report, _ := json.Marshal(reportFields)
+		suite := junitSuite{Name: sessionID.String(), Tests: 1, Failures: 1, Cases: []junitCase{{Name: "runtime", Time: "0", Failure: &request.Reason}}}
+		junit, err := xml.MarshalIndent(suite, "", "  ")
+		if err != nil {
+			a.mapError(w, r, err)
+			return
+		}
+		if err := storeWorkflowArtifact(ctx, tx, runID, &sessionID, "report.json", "application/json", report); err != nil {
+			a.mapError(w, r, err)
+			return
+		}
+		if err := storeWorkflowArtifact(ctx, tx, runID, &sessionID, "junit.xml", "application/xml", junit); err != nil {
+			a.mapError(w, r, err)
+			return
+		}
+		if retry {
+			if _, err := tx.Exec(ctx, `UPDATE profiles SET state='stopped' WHERE id=$1`, request.DeviceID); err != nil {
+				a.mapError(w, r, err)
+				return
+			}
+			if _, err := tx.Exec(ctx, `UPDATE workflow_sessions SET attempt_number=2,state='queued',rolling_state='waiting',worker_id=NULL,command_id=NULL,health_command_id=NULL,install_command_id=NULL,warm_since=NULL,warm_checked_at=NULL,stop_attempts=0,result=NULL,completed_at=NULL WHERE id=$1`, sessionID); err != nil {
+				a.mapError(w, r, err)
+				return
+			}
+		} else {
+			if rolling != nil {
+				stage := "done"
+				rolling = &stage
+			}
+			if _, err := tx.Exec(ctx, `UPDATE workflow_sessions SET state=$2,rolling_state=$3,result=$4,completed_at=now() WHERE id=$1`, sessionID, state, rolling, report); err != nil {
+				a.mapError(w, r, err)
+				return
+			}
+			if err := a.aggregateWorkflowRun(ctx, tx, runID); err != nil {
+				a.mapError(w, r, err)
+				return
+			}
+		}
+	}
+	if _, err := events.Publish(ctx, tx, tenantID, "device."+next, map[string]any{"device_id": request.DeviceID, "lease_id": request.LeaseID, "reason": request.Reason}); err != nil {
+		a.mapError(w, r, err)
+		return
+	}
+	if err := tx.Commit(ctx); err != nil {
+		a.mapError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]bool{"accepted": true})
+}

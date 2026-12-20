@@ -18,7 +18,7 @@ import (
 
 // A deterministic SOCKS fixture accepts only the DNS and application canaries.
 // No public service or provider credentials are needed to test isolation.
-func networkFixture(t *testing.T) (string, int, net.Listener) {
+func networkFixture(t *testing.T, dnsIP string) (string, int, net.Listener) {
 	t.Helper()
 	bridge, err := exec.Command("docker", "network", "inspect", "bridge", "--format", "{{(index .IPAM.Config 0).Gateway}}").Output()
 	if err != nil {
@@ -56,7 +56,7 @@ func networkFixture(t *testing.T) (string, int, net.Listener) {
 				}
 				destination := net.IP(request[4:8]).String()
 				port := binary.BigEndian.Uint16(request[8:])
-				if (destination != "192.0.2.53" || port != 53) && (destination != "1.1.1.1" || port != 80) {
+				if (destination != dnsIP || port != 53) && (destination != "1.1.1.1" || port != 80) {
 					_, _ = conn.Write([]byte{5, 2, 0, 1, 0, 0, 0, 0, 0, 0})
 					return
 				}
@@ -95,7 +95,7 @@ func TestPhase8NetworkE2E(t *testing.T) {
 	if err := os.WriteFile(ca, we.ca.CertificatePEM(), 0600); err != nil {
 		t.Fatal(err)
 	}
-	proxyIP, proxyPort, proxy := networkFixture(t)
+	proxyIP, proxyPort, proxy := networkFixture(t, "192.0.2.53")
 	created := we.env.request(t, http.MethodPost, "/v1/workers/enrollments", admin.Token, map[string]any{"name": "phase8-network-worker", "capacity_profiles": 2}, nil)
 	requireStatus(t, created, 201)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -187,12 +187,149 @@ assert not ipv6_routes, ipv6_routes`, gateway).CombinedOutput()
 		if err == nil && len(strings.Split(strings.TrimSpace(string(out)), "\n")) == 1 {
 			break
 		}
+		if err != nil {
+			inventory, listErr := exec.Command("docker", "ps", "-a", "--filter", "name=^/"+first+"$", "--format", "{{.Names}}").Output()
+			if listErr == nil && strings.TrimSpace(string(inventory)) == "" {
+				break
+			}
+		}
 		if time.Now().After(deadline) {
 			t.Fatalf("gateway watchdog did not remove cable: %s", out)
 		}
 		time.Sleep(time.Second)
 	}
+	for deadline := time.Now().Add(30 * time.Second); ; {
+		result := we.env.request(t, http.MethodGet, "/v1/devices/"+ids[0], admin.Token, nil, nil)
+		requireStatus(t, result, 200)
+		if nestedID(t, result.Body, "device", "state") == "failed" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("watchdog failure was not reported: %s", result.Body)
+		}
+		time.Sleep(time.Second)
+	}
+	var active int
+	if err := we.env.pool.QueryRow(context.Background(), `SELECT count(*) FROM leases WHERE profile_id=$1 AND state='active'`, ids[0]).Scan(&active); err != nil || active != 0 {
+		t.Fatalf("watchdog retained lease: %d %v", active, err)
+	}
+	t.Log("watchdog confirmed teardown, marked the profile failed and released its lease")
 	requireStatus(t, we.env.request(t, http.MethodGet, "/v1/devices/"+ids[1]+"/screen/frame", admin.Token, nil, nil), 200)
+	// Confirm a rolling session can recover once onto a fresh private runtime
+	// and a different approved fixture proxy and DNS assignment.
+	alternateIP, alternatePort, _ := networkFixture(t, "192.0.2.54")
+	identity := map[string]any{"device": map[string]any{"build_type": "user", "build_tags": "release-keys"}, "locale": map[string]any{"region": "US", "timezone": "America/New_York"}, "location": map[string]any{"country_code": "US", "latitude": 40.7, "longitude": -74.0}, "network": map[string]any{"proxy": map[string]any{"country_code": "US"}}}
+	device := we.env.request(t, http.MethodPost, "/v1/devices", admin.Token, map[string]any{"name": "recovery-profile", "identity": identity, "purpose": "app_testing", "capabilities": []string{"app_testing"}}, nil)
+	requireStatus(t, device, 201)
+	recoveryID := nestedID(t, device.Body, "device", "id")
+	recoveryName := "zelodroid-" + recoveryID
+	t.Cleanup(func() {
+		_ = exec.Command("docker", "rm", "-f", recoveryName+"-gateway", recoveryName).Run()
+		_ = exec.Command("docker", "volume", "rm", recoveryName+"-data").Run()
+	})
+	for _, setting := range []struct {
+		suffix, ip, dns, egress string
+		port                    int
+	}{{".json", proxyIP, "192.0.2.53", "192.0.2.101", proxyPort}, {".retry.json", alternateIP, "192.0.2.54", "192.0.2.102", alternatePort}} {
+		data, _ := json.Marshal(map[string]any{"proxy_ip": setting.ip, "proxy_port": setting.port, "dns_ip": setting.dns, "country_code": "US", "egress_ip": setting.egress})
+		if err := os.WriteFile(filepath.Join(configDir, recoveryID+setting.suffix), data, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	source := `import json, os, subprocess, time
+serial=os.environ['ZELODROID_ADB_SERIAL']
+def adb(*args): return subprocess.check_output(['adb','-s',serial,*args],text=True,timeout=10).strip()
+assert adb('shell','getprop','sys.boot_completed')=='1'
+assert adb('shell','test -f /data/local/tmp/recovery-attempt-marker && echo present || echo fresh')=='fresh'
+adb('shell','touch /data/local/tmp/recovery-attempt-marker')
+time.sleep(45)
+print(json.dumps({'step':'fresh-runtime','status':'passed'}))`
+	queued := we.env.request(t, http.MethodPost, "/v1/fleets/run", admin.Token, map[string]any{"rolling": true, "parallel": 1, "warm_pool": 0, "profiles": []string{recoveryID}, "script_name": "retry.py", "script_language": "python", "script_source": source}, nil)
+	requireStatus(t, queued, 202)
+	runID := nestedID(t, queued.Body, "run_id")
+	faultInjected, alternateSeen := false, false
+	for deadline := time.Now().Add(4 * time.Minute); ; {
+		if err := we.api.AdvanceFleetScheduler(ctx); err != nil {
+			t.Fatal(err)
+		}
+		var attempt int
+		var state string
+		if err := we.env.pool.QueryRow(ctx, `SELECT attempt_number,state FROM workflow_sessions WHERE run_id=$1`, runID).Scan(&attempt, &state); err != nil {
+			t.Fatal(err)
+		}
+		if attempt == 1 && state == "running" && !faultInjected {
+			if exec.Command("docker", "exec", recoveryName, "test", "-f", "/data/local/tmp/recovery-attempt-marker").Run() == nil {
+				if out, err := exec.Command("docker", "kill", "--signal=STOP", recoveryName+"-gateway").CombinedOutput(); err != nil {
+					t.Fatalf("recovery gateway freeze: %s", out)
+				}
+				faultInjected = true
+			}
+		}
+		if attempt == 2 && state == "running" && !alternateSeen {
+			out, err := exec.Command("docker", "inspect", "--format", "{{range .Mounts}}{{.Source}}{{end}}", recoveryName+"-gateway").Output()
+			if err == nil && strings.Contains(string(out), recoveryID+".retry.json") {
+				alternateSeen = true
+			}
+		}
+		result := we.env.request(t, http.MethodGet, "/v1/tests/runs/"+runID+"/results", admin.Token, nil, nil)
+		requireStatus(t, result, 200)
+		if decodeBody(t, result.Body)["state"] == "passed" {
+			break
+		}
+		if decodeBody(t, result.Body)["state"] == "failed" || time.Now().After(deadline) {
+			t.Fatalf("retry run failed: %s", result.Body)
+		}
+		time.Sleep(time.Second)
+	}
+	if !faultInjected || !alternateSeen {
+		t.Fatal("retry did not use the approved alternate gateway")
+	}
+	var attempts, reports, leases int
+	if err := we.env.pool.QueryRow(ctx, `SELECT (SELECT attempt_number FROM workflow_sessions WHERE run_id=$1),(SELECT count(*) FROM workflow_artifacts WHERE run_id=$1 AND session_id IS NOT NULL AND name='report.json'),(SELECT count(*) FROM leases WHERE profile_id=$2 AND state='active')`, runID, recoveryID).Scan(&attempts, &reports, &leases); err != nil || attempts != 2 || reports != 2 || leases != 0 {
+		t.Fatalf("retry evidence or lease accounting: %d %d %d %v", attempts, reports, leases, err)
+	}
+	t.Log("rolling session recovered once with a fresh volume, separate gateway, alternate DNS and preserved two attempt reports")
+	// A normal assertion failure is terminal even when an alternate is ready.
+	assertion := we.env.request(t, http.MethodPost, "/v1/fleets/run", admin.Token, map[string]any{"rolling": true, "parallel": 1, "warm_pool": 0, "profiles": []string{recoveryID}, "script_name": "assertion.py", "script_language": "python", "script_source": "raise AssertionError('intentional fixture failure')"}, nil)
+	requireStatus(t, assertion, 202)
+	assertionID := nestedID(t, assertion.Body, "run_id")
+	for deadline := time.Now().Add(90 * time.Second); ; {
+		if err := we.api.AdvanceFleetScheduler(ctx); err != nil {
+			t.Fatal(err)
+		}
+		result := we.env.request(t, http.MethodGet, "/v1/tests/runs/"+assertionID+"/results", admin.Token, nil, nil)
+		if decodeBody(t, result.Body)["state"] == "failed" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("assertion did not terminate: %s", result.Body)
+		}
+		time.Sleep(time.Second)
+	}
+	if err := we.env.pool.QueryRow(ctx, `SELECT attempt_number FROM workflow_sessions WHERE run_id=$1`, assertionID).Scan(&attempts); err != nil || attempts != 1 {
+		t.Fatalf("assertion failure retried: %d %v", attempts, err)
+	}
+	t.Log("assertion failure remained terminal on attempt one")
+	// A crashed phone must remove its gateway and release only that lease.
+	requireStatus(t, we.env.request(t, http.MethodPost, "/v1/devices/"+ids[0]+"/start", admin.Token, nil, nil), 200)
+	if err := waitDeviceCommand(t, we, ids[0], "device.start", 150*time.Second, done); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command("docker", "kill", first).CombinedOutput(); err != nil {
+		t.Fatalf("phone crash: %s", out)
+	}
+	for deadline := time.Now().Add(30 * time.Second); ; {
+		result := we.env.request(t, http.MethodGet, "/v1/devices/"+ids[0], admin.Token, nil, nil)
+		out, err := exec.Command("docker", "ps", "-a", "--filter", "name=^/"+first+"-gateway$", "--format", "{{.Names}}").Output()
+		if nestedID(t, result.Body, "device", "state") == "failed" && err == nil && strings.TrimSpace(string(out)) == "" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("crashed phone or gateway remained: %s", result.Body)
+		}
+		time.Sleep(time.Second)
+	}
+	t.Log("phone crash destroyed its gateway and transitioned the correct profile to failed")
 	second := "zelodroid-" + ids[1]
 	_ = proxy.Close()
 	time.Sleep(5 * time.Second)

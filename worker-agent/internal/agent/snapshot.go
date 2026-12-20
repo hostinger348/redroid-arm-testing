@@ -199,6 +199,7 @@ func registerSnapshotExecutors(a *Agent, cfg RuntimeConfig, lifecycle *sync.Mute
 		}
 		bootStarted := time.Now()
 		lifecycle.Lock()
+		ctx = runtimeLeaseContext(ctx, command)
 		target, err := createIsolatedContainer(ctx, cfg, payload.DeviceID, storage)
 		lifecycle.Unlock()
 		if err != nil {
@@ -214,7 +215,16 @@ func registerSnapshotExecutors(a *Agent, cfg RuntimeConfig, lifecycle *sync.Mute
 		if err != nil || strings.TrimSpace(string(marker)) != payload.Marker {
 			return nil, fmt.Errorf("restored Android profile marker did not match")
 		}
-		if err := saveRuntimeStorage(a.cfg.StateDir, payload.DeviceID, storage); err != nil {
+		lifecycle.Lock()
+		err = trackRuntime(ctx, a.cfg.StateDir, payload.DeviceID)
+		if err == nil {
+			err = saveRuntimeStorage(a.cfg.StateDir, payload.DeviceID, storage)
+			if err != nil {
+				_ = forgetRuntime(a.cfg.StateDir, payload.DeviceID)
+			}
+		}
+		lifecycle.Unlock()
+		if err != nil {
 			return nil, err
 		}
 		committed = true

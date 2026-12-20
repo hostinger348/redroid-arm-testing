@@ -332,7 +332,8 @@ func (a *API) finishUndispatched(ctx context.Context, run rollingRun, item rolli
 	}
 	defer tx.Rollback(ctx)
 	var current string
-	if err := tx.QueryRow(ctx, `SELECT state FROM workflow_sessions WHERE id=$1 FOR UPDATE`, item.id).Scan(&current); err != nil {
+	var attempt int
+	if err := tx.QueryRow(ctx, `SELECT state,attempt_number FROM workflow_sessions WHERE id=$1 FOR UPDATE`, item.id).Scan(&current, &attempt); err != nil {
 		return err
 	}
 	if current == "passed" || current == "failed" || current == "cancelled" {
@@ -345,7 +346,11 @@ func (a *API) finishUndispatched(ctx context.Context, run rollingRun, item rolli
 	if state == "cancelled" {
 		exitCode = 2
 	}
-	result, err := json.Marshal(map[string]any{"run_id": run.id, "session_id": item.id, "profile_id": item.profile, "state": state, "exit_code": exitCode, "steps": []any{}, "error": reason, "completed_at": time.Now().UTC()})
+	fields := map[string]any{"run_id": run.id, "session_id": item.id, "profile_id": item.profile, "state": state, "exit_code": exitCode, "steps": []any{}, "error": reason, "completed_at": time.Now().UTC(), "attempt_number": attempt}
+	if attempt == 2 && state == "failed" {
+		fields["failure_reason"] = "failed_after_retry"
+	}
+	result, err := json.Marshal(fields)
 	if err != nil {
 		return err
 	}

@@ -129,8 +129,11 @@ func registerMultiProfileRuntime(a *Agent, cfg RuntimeConfig) {
 	a.cfg.Capabilities["network_isolation"] = cfg.GatewayImage != ""
 	a.schedulerCapacity = func(ctx context.Context) int { return availableSchedulerCapacity(ctx, cfg) }
 	var lifecycle sync.Mutex
-	if cfg.GatewayImage != "" {
-		a.gatewayWatchdog = func(ctx context.Context) { watchGateways(ctx, cfg, &lifecycle) }
+	a.gatewayWatchdog = func(ctx context.Context) {
+		if cfg.GatewayImage != "" {
+			go watchGateways(ctx, cfg, &lifecycle)
+		}
+		a.watchRuntimes(ctx, cfg, &lifecycle)
 	}
 
 	// Existing app, screen, input and automation executors share precisely the
@@ -152,6 +155,7 @@ func registerMultiProfileRuntime(a *Agent, cfg RuntimeConfig) {
 		})
 	}
 	a.RegisterExecutor("device.start", func(ctx context.Context, command Command) (map[string]any, error) {
+		ctx = runtimeLeaseContext(ctx, command)
 		id, err := commandProfile(command)
 		if err != nil {
 			return nil, err
@@ -160,6 +164,22 @@ func registerMultiProfileRuntime(a *Agent, cfg RuntimeConfig) {
 		storage, err := loadRuntimeStorage(a.cfg.StateDir, id, cfg.RedroidImage)
 		if err != nil {
 			return nil, err
+		}
+		selection, _ := ctx.Value(runtimeRecoveryKey{}).(runtimeRecovery)
+		complete := false
+		if selection.Attempt == 2 {
+			if _, err := retryGatewayConfig(cfg, id, selection.Country); err != nil {
+				return nil, err
+			}
+			lease, _ := ctx.Value(runtimeLeaseKey{}).(string)
+			storage = runtimeStorage{Volume: retryVolumeName(id, lease), Image: cfg.RedroidImage}
+			defer func() {
+				if !complete {
+					cleanup, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+					defer cancel()
+					_ = removeRetryVolume(cleanup, cfg, id, lease)
+				}
+			}()
 		}
 		lifecycle.Lock()
 		target, err := createIsolatedContainer(ctx, cfg, id, storage)
@@ -170,6 +190,11 @@ func registerMultiProfileRuntime(a *Agent, cfg RuntimeConfig) {
 		err = waitForBoot(ctx, cfg.ADBBinary, target.serial)
 		if err == nil {
 			err = enforcePhoneNetwork(ctx, cfg, target)
+		}
+		if err == nil {
+			lifecycle.Lock()
+			err = trackRuntime(ctx, a.cfg.StateDir, id)
+			lifecycle.Unlock()
 		}
 		if err != nil {
 			cleanup, cancel := context.WithTimeout(context.Background(), 20*time.Second)
@@ -182,9 +207,11 @@ func registerMultiProfileRuntime(a *Agent, cfg RuntimeConfig) {
 			}
 			return nil, err
 		}
+		complete = true
 		return map[string]any{"container": name, "serial": target.serial, "slot": target.slot, "ready": true}, nil
 	})
 	a.RegisterExecutor("device.stop", func(ctx context.Context, command Command) (map[string]any, error) {
+		ctx = runtimeLeaseContext(ctx, command)
 		id, err := commandProfile(command)
 		if err != nil {
 			return nil, err
@@ -196,6 +223,12 @@ func registerMultiProfileRuntime(a *Agent, cfg RuntimeConfig) {
 			_, _ = runCommand(ctx, cfg.ADBBinary, "disconnect", target.serial)
 		}
 		if err := removeIsolatedContainer(ctx, cfg, name); err != nil {
+			return nil, err
+		}
+		if err := cleanupTrackedRetry(ctx, cfg, a.cfg.StateDir, id); err != nil {
+			return nil, err
+		}
+		if err := markStoppedRuntime(ctx, a.cfg.StateDir, id); err != nil {
 			return nil, err
 		}
 		return map[string]any{"container": name, "stopped": true}, nil
@@ -330,6 +363,9 @@ func createIsolatedContainer(ctx context.Context, cfg RuntimeConfig, id string, 
 			return runtimeTarget{}, err
 		}
 		args := []string{"run", "-d", "--privileged", "--name", name, "--label", slotLabel + "=" + strconv.Itoa(slot), "--cpus", "2", "--memory", "2g"}
+		if lease, ok := ctx.Value(runtimeLeaseKey{}).(string); ok {
+			args = append(args, "--label", runtimeLeaseLabel+"="+lease)
+		}
 		if cfg.GatewayImage != "" {
 			if err := startGateway(ctx, cfg, id, slot); err != nil {
 				return runtimeTarget{}, err

@@ -20,6 +20,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sync"
 	"time"
 )
 
@@ -59,6 +60,8 @@ type Agent struct {
 	now               func() time.Time
 	schedulerCapacity func(context.Context) int
 	gatewayWatchdog   func(context.Context)
+	activeAppium      sync.Map // profile UUID -> active workflow command UUID
+	activeSnapshots   sync.Map // profile UUID -> active snapshot command UUID
 }
 
 // New builds an agent from config. Failed commands are reported honestly by
@@ -247,6 +250,18 @@ func (a *Agent) heartbeat(ctx context.Context) error {
 }
 
 func (a *Agent) executeCommand(ctx context.Context, command Command) error {
+	if command.Type == "workflow.run" {
+		if id, err := commandProfile(command); err == nil {
+			a.activeAppium.Store(id, command.ID)
+			defer a.activeAppium.CompareAndDelete(id, command.ID)
+		}
+	}
+	if command.Type == "backup.create" {
+		if id, err := commandProfile(command); err == nil {
+			a.activeSnapshots.Store(id, command.ID)
+			defer a.activeSnapshots.CompareAndDelete(id, command.ID)
+		}
+	}
 	result, runErr := a.executors.Execute(ctx, command)
 	report := commandResult{
 		State:  "succeeded",

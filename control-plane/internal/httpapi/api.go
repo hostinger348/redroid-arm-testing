@@ -136,6 +136,7 @@ func (a *API) WorkerRouter() http.Handler {
 	router.Group(func(r chi.Router) {
 		r.Use(a.authenticateWorker)
 		r.Post("/v1/workers/{id}/heartbeat", a.workerHeartbeat)
+		r.Post("/v1/workers/{id}/runtime-failures", a.workerRuntimeFailure)
 		r.Get("/v1/workers/{id}/commands", a.workerListCommands)
 		r.Get("/v1/workers/{id}/commands/{command_id}/apk", a.workerDownloadAPK)
 		r.Get("/v1/workers/{id}/commands/{command_id}/workflow", a.workerWorkflowStatus)

@@ -52,14 +52,19 @@ func storeWorkflowArtifact(ctx context.Context, conn db.Connection, runID uuid.U
 	sha := hex.EncodeToString(digest[:])
 	size := len(data)
 	artifactIdentity := runID.String() + ":" + name
+	attempt := 1
 	if sessionID != nil {
+		if err := conn.QueryRow(ctx, `SELECT attempt_number FROM workflow_sessions WHERE id=$1`, *sessionID).Scan(&attempt); err != nil {
+			return err
+		}
 		artifactIdentity += ":" + sessionID.String()
+		artifactIdentity += fmt.Sprintf(":%d", attempt)
 	}
 	if _, err := conn.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`, artifactIdentity); err != nil {
 		return err
 	}
 	var existing string
-	err := conn.QueryRow(ctx, `SELECT sha256 FROM workflow_artifacts WHERE run_id=$1 AND session_id IS NOT DISTINCT FROM $2 AND name=$3`, runID, sessionID, name).Scan(&existing)
+	err := conn.QueryRow(ctx, `SELECT sha256 FROM workflow_artifacts WHERE run_id=$1 AND session_id IS NOT DISTINCT FROM $2 AND name=$3 AND attempt_number=$4`, runID, sessionID, name, attempt).Scan(&existing)
 	if err == nil {
 		if existing != sha {
 			return fmt.Errorf("artifact name already contains different evidence")
@@ -82,7 +87,7 @@ func storeWorkflowArtifact(ctx context.Context, conn db.Connection, runID uuid.U
 	if store != nil {
 		prefix := tenantID.String() + "/" + runID.String() + "/"
 		if sessionID != nil {
-			prefix += sessionID.String() + "/"
+			prefix += sessionID.String() + fmt.Sprintf("/attempts/%d/", attempt)
 		}
 		object := prefix + sha + "-" + name
 		if err := store.put(ctx, object, contentType, data); err != nil {
@@ -91,7 +96,7 @@ func storeWorkflowArtifact(ctx context.Context, conn db.Connection, runID uuid.U
 		key = &object
 		data = nil
 	}
-	_, err = conn.Exec(ctx, `INSERT INTO workflow_artifacts(run_id,session_id,name,content_type,content,storage_key,size_bytes,sha256,expires_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,now()+$9::int*interval '1 day')`, runID, sessionID, name, contentType, data, key, size, sha, retention)
+	_, err = conn.Exec(ctx, `INSERT INTO workflow_artifacts(run_id,session_id,name,content_type,content,storage_key,size_bytes,sha256,expires_at,attempt_number) VALUES($1,$2,$3,$4,$5,$6,$7,$8,now()+$9::int*interval '1 day',$10)`, runID, sessionID, name, contentType, data, key, size, sha, retention, attempt)
 	return err
 }
 
@@ -106,7 +111,8 @@ func (a *API) applyWorkflowResult(ctx context.Context, command worker.Command) e
 	defer tx.Rollback(ctx)
 	var sessionID, runID, profileID uuid.UUID
 	var prior, workflowName, evidenceMode string
-	err = tx.QueryRow(ctx, `SELECT id,run_id,profile_id,state,workflow->>'name',evidence_mode FROM workflow_sessions WHERE command_id=$1 AND worker_id=$2 FOR UPDATE`, command.ID, command.WorkerID).Scan(&sessionID, &runID, &profileID, &prior, &workflowName, &evidenceMode)
+	var attempt int
+	err = tx.QueryRow(ctx, `SELECT id,run_id,profile_id,state,workflow->>'name',evidence_mode,attempt_number FROM workflow_sessions WHERE command_id=$1 AND worker_id=$2 FOR UPDATE`, command.ID, command.WorkerID).Scan(&sessionID, &runID, &profileID, &prior, &workflowName, &evidenceMode, &attempt)
 	if err != nil {
 		return err
 	}
@@ -126,7 +132,7 @@ func (a *API) applyWorkflowResult(ctx context.Context, command worker.Command) e
 		outcome.State = "cancelled"
 	}
 	var artifacts json.RawMessage
-	if err := tx.QueryRow(ctx, `SELECT COALESCE(jsonb_agg(jsonb_build_object('artifact_id',id,'name',name,'content_type',content_type,'sha256',sha256) ORDER BY name),'[]'::jsonb) FROM workflow_artifacts WHERE session_id=$1`, sessionID).Scan(&artifacts); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT COALESCE(jsonb_agg(jsonb_build_object('artifact_id',id,'name',name,'content_type',content_type,'sha256',sha256,'attempt_number',attempt_number) ORDER BY attempt_number,name),'[]'::jsonb) FROM workflow_artifacts WHERE session_id=$1`, sessionID).Scan(&artifacts); err != nil {
 		return err
 	}
 	exitCode := 0
@@ -140,6 +146,10 @@ func (a *API) applyWorkflowResult(ctx context.Context, command worker.Command) e
 		started = *command.DispatchedAt
 	}
 	report := map[string]any{"run_id": runID, "session_id": sessionID, "profile_id": profileID, "workflow": workflowName, "evidence_mode": evidenceMode, "state": outcome.State, "exit_code": exitCode, "steps": outcome.Steps, "started_at": started, "completed_at": command.CompletedAt, "artifacts": artifacts}
+	report["attempt_number"] = attempt
+	if attempt == 2 && outcome.State == "failed" {
+		report["failure_reason"] = "failed_after_retry"
+	}
 	raw, err := json.Marshal(report)
 	if err != nil {
 		return err
@@ -281,6 +291,11 @@ func (a *API) workerWorkflowStatus(w http.ResponseWriter, r *http.Request) {
 	var valid bool
 	err = a.pool.QueryRow(r.Context(), `SELECT s.state,EXISTS(SELECT 1 FROM leases l WHERE l.profile_id=s.profile_id AND l.worker_id=s.worker_id AND l.state='active' AND l.expires_at>now()) FROM workflow_sessions s WHERE s.command_id=$1 AND s.worker_id=$2`, commandID, workerID).Scan(&state, &valid)
 	if errors.Is(err, pgx.ErrNoRows) {
+		var fenced bool
+		if err := a.pool.QueryRow(r.Context(), `SELECT EXISTS(SELECT 1 FROM worker_commands WHERE id=$1 AND worker_id=$2 AND state='expired' AND last_error=$3)`, commandID, workerID, watchdogCommandError).Scan(&fenced); err == nil && fenced {
+			httpx.WriteJSON(w, http.StatusOK, map[string]bool{"cancelled": true})
+			return
+		}
 		httpx.Fail(w, r, http.StatusNotFound, "not_found", "Workflow session not found.")
 		return
 	}
@@ -345,6 +360,12 @@ func (a *API) workerWorkflowArtifact(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback(r.Context())
+	// Recheck the command and session under lock after reading the upload;
+	// a stale first attempt must never write evidence into the new attempt.
+	if err := tx.QueryRow(r.Context(), `SELECT state FROM workflow_sessions WHERE id=$1 AND command_id=$2 AND worker_id=$3 FOR UPDATE`, sessionID, commandID, workerID).Scan(&state); err != nil || (state != "running" && state != "cancel_requested") {
+		httpx.Fail(w, r, http.StatusConflict, "state_conflict", "Workflow attempt is no longer active.")
+		return
+	}
 	if err := storeWorkflowArtifact(r.Context(), tx, runID, &sessionID, name, contentType, data); err != nil {
 		a.mapError(w, r, err)
 		return
@@ -372,7 +393,7 @@ func (a *API) listRunArtifacts(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, r, http.StatusNotFound, "not_found", "Workflow run not found.")
 		return
 	}
-	rows, err := a.pool.Query(r.Context(), `SELECT a.id,a.session_id,a.name,a.content_type,a.sha256,a.size_bytes,a.expires_at FROM workflow_artifacts a JOIN workflow_runs r ON r.id=a.run_id WHERE a.run_id=$1 AND r.tenant_id=$2 AND a.expires_at>now() ORDER BY a.name,a.id`, id, principal.TenantID)
+	rows, err := a.pool.Query(r.Context(), `SELECT a.id,a.session_id,a.name,a.content_type,a.sha256,a.size_bytes,a.expires_at,a.attempt_number FROM workflow_artifacts a JOIN workflow_runs r ON r.id=a.run_id WHERE a.run_id=$1 AND r.tenant_id=$2 AND a.expires_at>now() ORDER BY a.attempt_number,a.name,a.id`, id, principal.TenantID)
 	if err != nil {
 		a.mapError(w, r, err)
 		return
@@ -384,12 +405,13 @@ func (a *API) listRunArtifacts(w http.ResponseWriter, r *http.Request) {
 		var sid *uuid.UUID
 		var name, kind, digest string
 		var size int
+		var attempt int
 		var expires time.Time
-		if err := rows.Scan(&aid, &sid, &name, &kind, &digest, &size, &expires); err != nil {
+		if err := rows.Scan(&aid, &sid, &name, &kind, &digest, &size, &expires, &attempt); err != nil {
 			a.mapError(w, r, err)
 			return
 		}
-		items = append(items, map[string]any{"id": aid, "session_id": sid, "name": name, "content_type": kind, "sha256": digest, "size_bytes": size, "expires_at": expires})
+		items = append(items, map[string]any{"id": aid, "session_id": sid, "name": name, "content_type": kind, "sha256": digest, "size_bytes": size, "expires_at": expires, "attempt_number": attempt})
 	}
 	if err := rows.Err(); err != nil {
 		a.mapError(w, r, err)

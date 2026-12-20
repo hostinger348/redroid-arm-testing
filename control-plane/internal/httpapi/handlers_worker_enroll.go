@@ -216,6 +216,15 @@ func (a *API) workerCommandResult(w http.ResponseWriter, r *http.Request) {
 	}
 	defer tx.Rollback(r.Context())
 	ctx := db.WithTransaction(r.Context(), tx)
+	var fenced bool
+	if err := tx.QueryRow(ctx, `SELECT COALESCE((SELECT state='expired' AND last_error=$3 FROM worker_commands WHERE id=$1 AND worker_id=$2 FOR UPDATE),false)`, commandID, workerID, watchdogCommandError).Scan(&fenced); err != nil {
+		a.mapError(w, r, err)
+		return
+	}
+	if fenced {
+		httpx.WriteJSON(w, http.StatusOK, map[string]bool{"accepted": false})
+		return
+	}
 	command, err := a.workers.CompleteCommand(ctx, workerID, commandID, request.State, request.Result, request.Error)
 	if err != nil {
 		a.mapError(w, r, err)
