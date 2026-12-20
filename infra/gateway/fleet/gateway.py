@@ -118,7 +118,9 @@ class Gateway:
         bridge_host = subprocess.check_output(["ip", "route", "show", "default"], text=True).split()[2]
         ipt("-A", "INPUT", "-i", "eth0", "-s", bridge_host, "-p", "tcp", "--dport", "5555", "-j", "ACCEPT")
         ipt("-A", "OUTPUT", "-o", "eth0", "-d", bridge_host, "-p", "tcp", "--sport", "5555", "-j", "ACCEPT")
-        ipt("-t", "nat", "-A", "PREROUTING", "-i", self.interface, "-s", self.phone, "!", "-d", self.address, "-p", "tcp", "!", "--dport", "53", "-j", "REDIRECT", "--to-ports", "12345")
+        # DNAT to our own cable address preserves the original destination in
+        # conntrack, using the same kernel target required by Docker itself.
+        ipt("-t", "nat", "-A", "PREROUTING", "-i", self.interface, "-s", self.phone, "!", "-d", self.address, "-p", "tcp", "!", "--dport", "53", "-j", "DNAT", "--to-destination", self.address + ":12345")
 
     def relay(self, left, right, require_healthy=True):
         with right:

@@ -240,3 +240,9 @@ assertions. Gateway startup diagnostics were lost during automatic teardown.
 Phase 5 documented unreliable conntrack inside the runner's network namespaces;
 the next attempt uses explicitly scoped gateway reply rules and captures gateway
 process diagnostics before teardown. Completion remains pending.
+
+Second ARM64 attempt [50605588478](https://github.com/hostinger348/redroid-arm-testing/actions/runs/50605588478)
+(`ff3224a`) captured the specific startup error: the runner kernel rejected
+the `iptables REDIRECT` NAT target. Gateway startup aborted before the DNS
+canary could run. Replaced REDIRECT with explicit DNAT to the gateway cable
+address, preserving the original destination for the SOCKS transport.
