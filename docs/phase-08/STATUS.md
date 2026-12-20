@@ -1,8 +1,8 @@
 # Phase 8 — Fleet orchestration
 
-**Current status (2026-12-20): Steps 1–8 verified complete for the Phase 8
+**Current status (2026-12-20): Steps 1–8 verified complete and Step 9 implementation and lab acceptance verified for the Phase 8
 runtime implementation.** Gateway, recovery, observability and P0 acceptance
-passed ARM64 run `50667076625` (`5488365`). Steps 9–10 and the final production-provider
+passed ARM64 run `50670707942` (`abd4f1c`). Live Step 9 deployment, Step 10 and the final production-provider
 and multi-host load acceptance remain open.
 
 ## Step 1 — Isolated multi-profile runtime and scheduler foundation
@@ -543,6 +543,30 @@ Provider deployment instructions: `infra/providers/README.md`. Real production
 network provider/geo-verifier credentials, externally reachable worker endpoint,
 approved GitHub workflow registration, production image/data-template artifacts
 and physical private ARM64 access remain operator-supplied deployment inputs.
-The lab tests use deterministic GitHub and network fixtures; the real Android
-worker and encrypted snapshot paths must pass ARM64 CI before closing the
-implemented Step 9 scope.
+The lab tests use deterministic GitHub and network fixtures. Actual Android, encrypted snapshot and private-worker portability results are recorded below.
+
+### Step 9 verification (2026-12-20)
+
+**Implementation and lab acceptance verified** in [ARM64 run 50670707942](https://github.com/hostinger348/redroid-arm-testing/actions/runs/50670707942), tested commit `abd4f1c`. Both CI jobs passed.
+
+| Check | Result |
+|---|---|
+| GitHub REST adapter dispatch, exact run correlation, status and cancellation against deterministic fixture | PASS |
+| Provider contract: authenticated runner claim, one dispatch, capped lease 899.7s, tenant isolation, expired lease cleanup, revoked credential | PASS, local database suite |
+| Real ARM64 provider allocation, pinned sanitized template seeding, encrypted checkpoint, temporary teardown, separately enrolled private-worker restore | PASS, 64.68s |
+| Signed policy staging/canary/publish/rollback, gateway and P0 regression | PASS, 254.75s |
+| Rolling fleet, live telemetry and measured SLO | PASS, 86.34s; 100% session success, cold boot p95 7.07s |
+| Native encrypted snapshot regression | PASS, 126.02s; snapshot boot p95 6.08s |
+| Local control-plane and worker Go suites | PASS |
+| Windows client typecheck and vitest | PASS, 148/148 |
+| Product/lab mirrored implementation file comparison | 28 paths, zero mismatches |
+
+Evidence: `qa-evidence/phase8-provider-run-50670707942/`. The real Android
+and encrypted artifact path ran in the ARM64 lab using a deterministic GitHub
+adapter and approved local gateway fixture. The production GitHub workflow was
+prepared but has not been registered or dispatched against an externally
+reachable control plane. Actual approved network provider, published golden
+image and sanitized production template, and a physical private ARM64 server
+remain operator deployment inputs. Step 9 software and lab acceptance are
+complete; live production rollout remains open. Step 10 final fleet/load/chaos
+acceptance remains pending.
