@@ -150,7 +150,7 @@ jobs:
           bash infra/provision/snapshot-registry.sh 5000
           docker pull ubuntu:24.04
           printf '{"identities":[{"name":"lab","credentials":[{"accessKey":"phase8lab","secretKey":"phase8lab-fixture-only"}],"actions":["Admin","Read","Write","List","Tagging"]}]}' > "$RUNNER_TEMP/s3.json"
-          docker run -d --name phase8-s3 -p 127.0.0.1:9000:9000 -v "$RUNNER_TEMP/s3.json:/etc/seaweedfs/s3.json:ro" chrislusf/seaweedfs@sha256:e4e570cd727558979068815bab8ab2a21c125d7f84aa5c90500f279735ee0674 server -s3 -filer -s3.port=9000 -s3.config=/etc/seaweedfs/s3.json
+          docker run -d --name phase8-s3 -p 127.0.0.1:9000:9000 -v "$RUNNER_TEMP/s3.json:/etc/seaweedfs/s3.json:ro" chrislusf/seaweedfs@sha256:e4e570cd727558979068815dab8ab2a21c125d7f84aa5c90500f279735ee0674 server -s3 -filer -s3.port=9000 -ip.bind=0.0.0.0 -dir=/data -s3.config=/etc/seaweedfs/s3.json
           for attempt in $(seq 1 30); do
             if curl -sS http://127.0.0.1:9000/ >/dev/null; then exit 0; fi
             sleep 2
