@@ -246,3 +246,10 @@ Second ARM64 attempt [50605588478](https://github.com/hostinger348/redroid-arm-t
 the `iptables REDIRECT` NAT target. Gateway startup aborted before the DNS
 canary could run. Replaced REDIRECT with explicit DNAT to the gateway cable
 address, preserving the original destination for the SOCKS transport.
+
+Third ARM64 attempt [50606096516](https://github.com/hostinger348/redroid-arm-testing/actions/runs/50606096516)
+(`dd673d7`) passed startup, the first phone's isolated namespace, ADB screen
+capture and approved TCP egress. The DNS/IPv6 fixture then raised `IndexError`
+because Android uses policy routing and the main table had no default route.
+The fixture now uses the host-allocated runtime slot to address the actual
+gateway. The complete network acceptance is still pending.

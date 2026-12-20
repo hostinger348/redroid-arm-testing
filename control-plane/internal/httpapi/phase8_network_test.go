@@ -155,8 +155,13 @@ func TestPhase8NetworkE2E(t *testing.T) {
 		if err != nil || !strings.Contains(string(out), "approved-egress") {
 			t.Fatalf("approved SOCKS egress unavailable: %v %s", err, out)
 		}
+		slotOutput, err := exec.Command("docker", "inspect", "--format", `{{index .Config.Labels "com.zelodroid.runtime-slot"}}`, name).Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		gateway := "10.0." + strings.TrimSpace(string(slotOutput)) + ".1"
 		out, err = exec.Command("docker", "run", "--rm", "--network", "container:"+name, "--entrypoint", "python3", image, "-c", `import socket,subprocess,sys
-gateway=subprocess.check_output(['ip','route','show','default'],text=True).split()[2]
+gateway=sys.argv[1]
 query=bytes.fromhex('010001000001000000000000076578616d706c6503636f6d0000010001')
 s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM); s.settimeout(3); s.sendto(query,(gateway,53)); reply=s.recv(512)
 assert reply[-4:]==bytes([192,0,2,9]), reply
@@ -164,7 +169,7 @@ try:
     s.sendto(query,('8.8.8.8',53)); s.recv(512)
 except (TimeoutError,OSError): pass
 else: sys.exit('external DNS unexpectedly answered')
-assert not subprocess.check_output(['ip','-6','route','show'],text=True).strip()`).CombinedOutput()
+assert not subprocess.check_output(['ip','-6','route','show'],text=True).strip()`, gateway).CombinedOutput()
 		if err != nil {
 			t.Fatalf("DNS/IPv6 isolation: %v %s", err, out)
 		}
