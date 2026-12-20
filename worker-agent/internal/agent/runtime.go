@@ -34,6 +34,8 @@ type RuntimeConfig struct {
 	SnapshotHelperImage  string
 	GatewayImage         string
 	GatewayConfigDir     string
+	DataTemplate         string
+	DataTemplateSHA256   string
 }
 
 // runCommand is replaceable in tests.

@@ -1,0 +1,40 @@
+name: ZeloDroid temporary provider
+run-name: ZeloDroid session ${{ inputs.session_id }}
+on:
+  workflow_dispatch:
+    inputs:
+      session_id:
+        description: Backend provider session UUID
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  runner:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.5'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Provision and run the bounded temporary worker
+        env:
+          ZELODROID_PROVIDER_SESSION_ID: ${{ inputs.session_id }}
+          ZELODROID_WORKER_URL: ${{ secrets.ZELODROID_WORKER_URL }}
+          ZELODROID_WORKER_CA: ${{ secrets.ZELODROID_WORKER_CA }}
+          ZELODROID_PROVIDER_CALLBACK_TOKEN: ${{ secrets.ZELODROID_PROVIDER_CALLBACK_TOKEN }}
+          ZELODROID_PROVIDER_GATEWAY_CONFIG: ${{ secrets.ZELODROID_PROVIDER_GATEWAY_CONFIG }}
+          ZELODROID_PROVIDER_IMAGE: ${{ vars.ZELODROID_PROVIDER_IMAGE }}
+          ZELODROID_PROVIDER_TEMPLATE_URL: ${{ secrets.ZELODROID_PROVIDER_TEMPLATE_URL }}
+          ZELODROID_PROVIDER_TEMPLATE_SHA256: ${{ vars.ZELODROID_PROVIDER_TEMPLATE_SHA256 }}
+        run: bash infra/providers/github-session.sh

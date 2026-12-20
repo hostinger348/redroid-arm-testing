@@ -59,15 +59,18 @@ func (m *Manager) acquire(ctx context.Context, tx pgx.Tx, tenantID, profileID uu
 	err := tx.QueryRow(ctx, `
 		SELECT id FROM workers
 		WHERE status = 'online' AND active_profiles < capacity_profiles
+		AND (tenant_id IS NULL OR tenant_id=$5)
 		AND (NOT COALESCE(capabilities @> '{"multi_profile_runtime":true}'::jsonb,false)
 		     OR CASE WHEN jsonb_typeof(capabilities->'runtime_capacity')='number'
 		             THEN active_profiles < (capabilities->>'runtime_capacity')::numeric ELSE false END)
 	AND (NOT $1 OR (capabilities @> '{"multi_profile_runtime":true}'::jsonb AND CASE WHEN jsonb_typeof(capabilities->'scheduler_capacity')='number' THEN active_profiles < (capabilities->>'scheduler_capacity')::numeric ELSE false END))
 	AND (NOT $2 OR capabilities @> '{"snapshot_runtime":true}'::jsonb)
 	AND ($2 OR NOT EXISTS(SELECT 1 FROM profiles p WHERE p.id=$4 AND p.storage_worker_id IS NOT NULL AND p.storage_worker_id<>workers.id))
+	AND (NOT EXISTS(SELECT 1 FROM provider_sessions s WHERE s.worker_id=workers.id) OR EXISTS(SELECT 1 FROM provider_sessions s WHERE s.worker_id=workers.id AND s.profile_id=$4 AND s.tenant_id=$5 AND s.status IN ('claimed','starting','running') AND s.warning_at>now() AND NOT s.cancel_requested))
+	AND (NOT EXISTS(SELECT 1 FROM provider_sessions s WHERE s.profile_id=$4 AND s.status NOT IN ('completed','failed')) OR EXISTS(SELECT 1 FROM provider_sessions s WHERE s.profile_id=$4 AND s.worker_id=workers.id AND s.status IN ('claimed','starting','running') AND s.warning_at>now() AND NOT s.cancel_requested))
 		ORDER BY CASE WHEN id=$3 THEN 0 ELSE 1 END,active_profiles, name
 		LIMIT 1
-		FOR UPDATE SKIP LOCKED`, rolling, snapshot, preferred, profileID).Scan(&workerID)
+		FOR UPDATE SKIP LOCKED`, rolling, snapshot, preferred, profileID, tenantID).Scan(&workerID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Lease{}, ErrWorkerUnavailable
 	}
@@ -77,7 +80,7 @@ func (m *Manager) acquire(ctx context.Context, tx pgx.Tx, tenantID, profileID uu
 	var result Lease
 	err = tx.QueryRow(ctx, `
 		INSERT INTO leases (tenant_id, profile_id, worker_id, expires_at)
-		VALUES ($1, $2, $3, now() + ($4::int * interval '1 second'))
+		VALUES ($1, $2, $3, LEAST(now() + ($4::int * interval '1 second'), COALESCE((SELECT expires_at FROM provider_sessions WHERE profile_id=$2 AND worker_id=$3 AND status IN ('claimed','starting','running')), 'infinity'::timestamptz)))
 		RETURNING id, tenant_id, profile_id, worker_id, state, starts_at, expires_at, released_at`,
 		tenantID, profileID, workerID, int(m.ttl.Seconds())).
 		Scan(&result.ID, &result.TenantID, &result.ProfileID, &result.WorkerID,

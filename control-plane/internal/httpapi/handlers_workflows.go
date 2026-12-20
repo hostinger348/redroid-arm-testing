@@ -277,6 +277,15 @@ func (a *API) startWorkflow(w http.ResponseWriter, r *http.Request) {
 			a.mapError(w, r, err)
 			return
 		}
+		var providerBlocked bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM provider_sessions WHERE profile_id=$1 AND status NOT IN ('completed','failed') AND ($2 OR status<>'running' OR warning_at<=now() OR cancel_requested))`, item.ProfileID, request.Rolling).Scan(&providerBlocked); err != nil {
+			a.mapError(w, r, err)
+			return
+		}
+		if providerBlocked {
+			httpx.Fail(w, r, 409, "provider_lease_window", "Temporary provider lease does not allow this workflow.")
+			return
+		}
 		limits, err := policyLimitsForProfile(ctx, tx, principal.TenantID, item.ProfileID)
 		if err != nil {
 			a.mapError(w, r, err)

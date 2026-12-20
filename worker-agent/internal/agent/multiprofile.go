@@ -404,6 +404,9 @@ func createIsolatedContainer(ctx context.Context, cfg RuntimeConfig, id string, 
 		if err := validateBinderSlot(ctx, cfg.BinderRoot, slot); err != nil {
 			return runtimeTarget{}, err
 		}
+		if err := seedRuntimeVolume(ctx, cfg, storage); err != nil {
+			return runtimeTarget{}, err
+		}
 		args := []string{"run", "-d", "--privileged", "--name", name, "--label", slotLabel + "=" + strconv.Itoa(slot), "--cpus", "2", "--memory", "2g"}
 		if lease, ok := ctx.Value(runtimeLeaseKey{}).(string); ok {
 			args = append(args, "--label", runtimeLeaseLabel+"="+lease)

@@ -524,3 +524,25 @@ retention respect the selected revision. Native snapshot restoration checks
 base image and policy before committing the restored storage pointer.
 
 Step 8 verified complete on [ARM64 run 50667076625](https://github.com/hostinger348/redroid-arm-testing/actions/runs/50667076625), tested commit `5488365`. Both jobs passed. The real worker booted distinct staging and canary profiles under the signed pinned-image policy, rejected early publish and disallowed evidence, published and rolled back. Database contract testing verified feature entitlement, tenant isolation and invalid transition rejection. Local control-plane and worker Go suites passed; Windows typecheck and 146/146 vitest tests passed. The full gateway/recovery, rolling fleet and native snapshot regression also passed (cold boot p95 8.25s, snapshot boot p95 6.07s, rolling session success 100% in lab). Evidence: `qa-evidence/phase8-policy-run-50667076625/`. Next: Step 9, Provider Integration and Operational Rollout.
+
+### Step 9 — Provider integration and operational rollout (under verification)
+
+Implemented the protected GitHub Actions adapter (dispatch, exact run
+correlation, polling and cancellation), approved tenant connection controls,
+usage reservation and idempotent accounting, temporary worker enrollment,
+15-minute accepted lease, 11-minute checkpoint warning, expiry and orphan
+reconciliation, credential revocation after confirmed cleanup, and shared
+profile/snapshot services for private and temporary workers. Windows Devices
+and Administration expose provider controls with client/admin entitlement.
+Private worker enrollment and allocation now carry tenant ownership; the
+provider worker is fenced to its reserved profile. A runner workflow template
+uses an independently configured callback secret and local hard deadline.
+Pinned sanitized data templates can seed fresh isolated profile volumes.
+
+Provider deployment instructions: `infra/providers/README.md`. Real production
+network provider/geo-verifier credentials, externally reachable worker endpoint,
+approved GitHub workflow registration, production image/data-template artifacts
+and physical private ARM64 access remain operator-supplied deployment inputs.
+The lab tests use deterministic GitHub and network fixtures; the real Android
+worker and encrypted snapshot paths must pass ARM64 CI before closing the
+implemented Step 9 scope.

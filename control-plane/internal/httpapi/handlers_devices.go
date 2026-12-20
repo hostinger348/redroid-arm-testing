@@ -171,6 +171,9 @@ func (a *API) startDevice(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, r, http.StatusBadRequest, "invalid_request", err.Error())
 		return
 	}
+	if !a.allowManualProviderLifecycle(w, r, principal.TenantID, deviceID) {
+		return
+	}
 	result, err := a.profiles.Start(r.Context(), principal.TenantID, deviceID)
 	if err != nil {
 		a.mapError(w, r, err)
@@ -197,6 +200,9 @@ func (a *API) stopDevice(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, r, http.StatusBadRequest, "invalid_request", err.Error())
 		return
 	}
+	if !a.allowManualProviderLifecycle(w, r, principal.TenantID, deviceID) {
+		return
+	}
 	workerID, leaseErr := a.profiles.ActiveWorkerID(r.Context(), principal.TenantID, deviceID)
 	device, err := a.profiles.Stop(r.Context(), principal.TenantID, deviceID)
 	if err != nil {
@@ -219,6 +225,9 @@ func (a *API) restartDevice(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, r, http.StatusBadRequest, "invalid_request", err.Error())
 		return
 	}
+	if !a.allowManualProviderLifecycle(w, r, principal.TenantID, deviceID) {
+		return
+	}
 	result, err := a.profiles.Restart(r.Context(), principal.TenantID, deviceID)
 	if err != nil {
 		a.mapError(w, r, err)
@@ -235,6 +244,9 @@ func (a *API) destroyDevice(w http.ResponseWriter, r *http.Request) {
 	deviceID, err := routeID(r, "id")
 	if err != nil {
 		httpx.Fail(w, r, http.StatusBadRequest, "invalid_request", err.Error())
+		return
+	}
+	if !a.allowManualProviderLifecycle(w, r, principal.TenantID, deviceID) {
 		return
 	}
 	device, err := a.profiles.Destroy(r.Context(), principal.TenantID, deviceID)

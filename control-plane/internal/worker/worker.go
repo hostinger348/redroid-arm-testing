@@ -176,7 +176,7 @@ func (s *Service) Undrain(ctx context.Context, workerID uuid.UUID) (Worker, erro
 }
 
 // Health aggregates worker capacity and status for operators.
-func (s *Service) Health(ctx context.Context) (Health, error) {
+func (s *Service) Health(ctx context.Context, tenantID uuid.UUID) (Health, error) {
 	var health Health
 	err := s.pool.QueryRow(ctx, `
 		SELECT COUNT(*),
@@ -186,7 +186,7 @@ func (s *Service) Health(ctx context.Context) (Health, error) {
 		       COUNT(*) FILTER (WHERE status = 'disabled'),
 		       COALESCE(SUM(capacity_profiles), 0),
 		       COALESCE(SUM(active_profiles), 0)
-		FROM workers`).
+		FROM workers w WHERE (w.tenant_id IS NULL OR w.tenant_id=$1) AND NOT EXISTS(SELECT 1 FROM provider_sessions s WHERE s.worker_id=w.id AND s.status IN ('completed','failed'))`, tenantID).
 		Scan(&health.Total, &health.Online, &health.Draining, &health.Offline,
 			&health.Disabled, &health.Capacity, &health.Active)
 	if err != nil {

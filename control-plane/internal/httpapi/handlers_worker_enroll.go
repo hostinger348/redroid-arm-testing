@@ -39,7 +39,7 @@ func (a *API) createWorkerEnrollment(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, r, http.StatusBadRequest, "invalid_request", "capacity_profiles must be between 0 and 100000.")
 		return
 	}
-	item, code, err := a.workers.CreateEnrollment(r.Context(), name, request.CapacityProfiles, principal.SubjectID, a.cfg.EnrollmentTTL)
+	item, code, err := a.workers.CreateEnrollment(r.Context(), name, request.CapacityProfiles, principal.TenantID, principal.SubjectID, a.cfg.EnrollmentTTL)
 	if err != nil {
 		a.mapError(w, r, err)
 		return
@@ -55,6 +55,7 @@ func (a *API) createWorkerEnrollment(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) listWorkerEnrollments(w http.ResponseWriter, r *http.Request) {
+	principal, _ := auth.PrincipalFrom(r.Context())
 	limit := 100
 	if raw := r.URL.Query().Get("limit"); raw != "" {
 		parsed, err := strconv.Atoi(raw)
@@ -64,7 +65,7 @@ func (a *API) listWorkerEnrollments(w http.ResponseWriter, r *http.Request) {
 		}
 		limit = parsed
 	}
-	items, err := a.workers.ListEnrollments(r.Context(), limit)
+	items, err := a.workers.ListEnrollments(r.Context(), principal.TenantID, limit)
 	if err != nil {
 		a.mapError(w, r, err)
 		return
@@ -221,7 +222,7 @@ func (a *API) workerCommandResult(w http.ResponseWriter, r *http.Request) {
 	defer tx.Rollback(r.Context())
 	ctx := db.WithTransaction(r.Context(), tx)
 	var fenced bool
-	if err := tx.QueryRow(ctx, `SELECT COALESCE((SELECT state='expired' AND last_error=$3 FROM worker_commands WHERE id=$1 AND worker_id=$2 FOR UPDATE),false)`, commandID, workerID, watchdogCommandError).Scan(&fenced); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT COALESCE((SELECT state='expired' AND last_error IN ($3,'provider session expired','provider session ended') FROM worker_commands WHERE id=$1 AND worker_id=$2 FOR UPDATE),false)`, commandID, workerID, watchdogCommandError).Scan(&fenced); err != nil {
 		a.mapError(w, r, err)
 		return
 	}

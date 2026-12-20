@@ -684,6 +684,13 @@ func (s *Service) Destroy(ctx context.Context, tenantID, profileID uuid.UUID) (P
 	if err != nil {
 		return Profile{}, err
 	}
+	var providerReserved bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM provider_sessions WHERE profile_id=$1 AND status NOT IN ('completed','failed'))`, profileID).Scan(&providerReserved); err != nil {
+		return Profile{}, err
+	}
+	if providerReserved {
+		return Profile{}, fmt.Errorf("%w: profile reserved by a temporary provider", ErrStateConflict)
+	}
 	if err := checkFleetReservation(ctx, tx, profileID, uuid.Nil); err != nil {
 		return Profile{}, err
 	}
@@ -710,7 +717,7 @@ func (s *Service) Destroy(ctx context.Context, tenantID, profileID uuid.UUID) (P
 	if _, err := tx.Exec(ctx, `DELETE FROM profile_account_bindings WHERE profile_id=$1 AND tenant_id=$2`, profileID, tenantID); err != nil {
 		return Profile{}, fmt.Errorf("release account binding: %w", err)
 	}
-	rows, err := tx.Query(ctx, `SELECT DISTINCT w.id FROM leases l JOIN workers w ON w.id=l.worker_id WHERE l.profile_id=$1 AND l.tenant_id=$2 AND w.capabilities @> '{"snapshot_runtime":true}'::jsonb`, profileID, tenantID)
+	rows, err := tx.Query(ctx, `SELECT DISTINCT w.id FROM leases l JOIN workers w ON w.id=l.worker_id WHERE l.profile_id=$1 AND l.tenant_id=$2 AND w.capabilities @> '{"snapshot_runtime":true}'::jsonb AND NOT EXISTS(SELECT 1 FROM provider_sessions s WHERE s.worker_id=w.id AND s.status IN ('completed','failed'))`, profileID, tenantID)
 	if err != nil {
 		return Profile{}, err
 	}

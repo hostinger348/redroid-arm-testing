@@ -59,7 +59,8 @@ func (a *API) undrainWorker(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) healthWorkers(w http.ResponseWriter, r *http.Request) {
-	health, err := a.workers.Health(r.Context())
+	principal, _ := auth.PrincipalFrom(r.Context())
+	health, err := a.workers.Health(r.Context(), principal.TenantID)
 	if err != nil {
 		a.mapError(w, r, err)
 		return

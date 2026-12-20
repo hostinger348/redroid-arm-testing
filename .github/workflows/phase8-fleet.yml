@@ -181,6 +181,18 @@ jobs:
           cd control-plane
           go build -o "$ZELODROID_E2E_FLEET_BINARY" ./cmd/fleet
           go test ./internal/httpapi -run '^TestPhase8SnapshotLifecycleE2E$' -timeout 25m -count=1 -json | tee "$GITHUB_WORKSPACE/evidence/phase8-snapshot.jsonl"
+      - name: Real temporary provider, template and private-worker restore E2E
+        env:
+          ZELODROID_ARTIFACT_S3_ENDPOINT: http://127.0.0.1:9000
+          ZELODROID_ARTIFACT_S3_BUCKET: phase8-snapshots
+          ZELODROID_ARTIFACT_S3_ACCESS_KEY: phase8lab
+          ZELODROID_ARTIFACT_S3_SECRET_KEY: phase8lab-fixture-only
+        run: |
+          set -euo pipefail
+          bash -n infra/providers/github-session.sh
+          export ZELODROID_E2E_WORKER_BINARY="$RUNNER_TEMP/phase8-worker"
+          cd control-plane
+          go test ./internal/httpapi -run '^TestPhase8ProviderE2E$' -timeout 15m -count=1 -json | tee "$GITHUB_WORKSPACE/evidence/phase8-provider.jsonl"
       - name: Reclaim unreferenced registry layers
         run: bash infra/provision/snapshot-registry-gc.sh
       - name: Runtime diagnostics and cleanup

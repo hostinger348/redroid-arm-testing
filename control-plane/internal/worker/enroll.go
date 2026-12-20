@@ -91,7 +91,7 @@ func scanEnrollment(row pgx.Row) (Enrollment, error) {
 
 // CreateEnrollment records a one-time enrollment and returns its plaintext code
 // once. The code is bound to a fixed name and capacity chosen by the operator.
-func (s *Service) CreateEnrollment(ctx context.Context, name string, capacity int, createdBy uuid.UUID, ttl time.Duration) (Enrollment, string, error) {
+func (s *Service) CreateEnrollment(ctx context.Context, name string, capacity int, tenantID, createdBy uuid.UUID, ttl time.Duration) (Enrollment, string, error) {
 	if ttl <= 0 {
 		return Enrollment{}, "", errors.New("enrollment TTL must be positive")
 	}
@@ -102,10 +102,10 @@ func (s *Service) CreateEnrollment(ctx context.Context, name string, capacity in
 	codeHash := sha256Hex(code)
 	var item Enrollment
 	err = db.Conn(ctx, s.pool).QueryRow(ctx, `
-		INSERT INTO worker_enrollments (code_hash, name, capacity_profiles, created_by, expires_at)
-		VALUES ($1, $2, $3, $4, now() + ($5::int * interval '1 second'))
+		INSERT INTO worker_enrollments (code_hash, name, capacity_profiles, created_by, expires_at,tenant_id)
+		VALUES ($1, $2, $3, $4, now() + ($5::int * interval '1 second'),$6)
 		RETURNING `+enrollmentColumns,
-		codeHash, name, capacity, createdBy, int(ttl.Seconds())).Scan(
+		codeHash, name, capacity, createdBy, int(ttl.Seconds()), tenantID).Scan(
 		&item.ID, &item.Name, &item.CapacityProfiles, &item.ExpiresAt,
 		&item.UsedAt, &item.WorkerID, &item.CreatedAt)
 	if err != nil {
@@ -117,7 +117,7 @@ func (s *Service) CreateEnrollment(ctx context.Context, name string, capacity in
 // ListEnrollments returns enrollments for the operator console, newest first,
 // including the consuming worker's current status and last heartbeat so the
 // enrollment screen can show when a worker has actually come online.
-func (s *Service) ListEnrollments(ctx context.Context, limit int) ([]Enrollment, error) {
+func (s *Service) ListEnrollments(ctx context.Context, tenantID uuid.UUID, limit int) ([]Enrollment, error) {
 	if limit < 1 || limit > 200 {
 		limit = 100
 	}
@@ -126,8 +126,9 @@ func (s *Service) ListEnrollments(ctx context.Context, limit int) ([]Enrollment,
 		       e.created_at, w.status, w.last_heartbeat_at
 		FROM worker_enrollments e
 		LEFT JOIN workers w ON w.id = e.worker_id
+		WHERE e.tenant_id=$2 AND NOT EXISTS(SELECT 1 FROM provider_sessions s WHERE s.enrollment_id=e.id)
 		ORDER BY e.created_at DESC
-		LIMIT $1`, limit)
+		LIMIT $1`, limit, tenantID)
 	if err != nil {
 		return nil, fmt.Errorf("list enrollments: %w", err)
 	}
@@ -181,11 +182,12 @@ func (s *Service) Enroll(ctx context.Context, code, csrPEM string, opts EnrollOp
 		enrollmentID uuid.UUID
 		name         string
 		capacity     int
+		tenantID     *uuid.UUID
 	)
 	err = tx.QueryRow(ctx, `
-		SELECT id, name, capacity_profiles FROM worker_enrollments
+		SELECT id, name, capacity_profiles,tenant_id FROM worker_enrollments
 		WHERE code_hash = $1 AND used_at IS NULL AND expires_at > now()
-		FOR UPDATE`, sha256Hex(code)).Scan(&enrollmentID, &name, &capacity)
+		FOR UPDATE`, sha256Hex(code)).Scan(&enrollmentID, &name, &capacity, &tenantID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return EnrolledWorker{}, ErrEnrollmentInvalid
 	}
@@ -210,11 +212,11 @@ func (s *Service) Enroll(ctx context.Context, code, csrPEM string, opts EnrollOp
 	worker, err := scanWorker(tx.QueryRow(ctx, `
 		INSERT INTO workers
 			(name, endpoint, status, capacity_profiles, certificate_sha256, enrolled_at,
-			 capabilities, agent_version, architecture)
-		VALUES ($1, $2, 'offline', $3, $4, now(), $5, NULLIF($6, ''), NULLIF($7, ''))
+			 capabilities, agent_version, architecture,tenant_id)
+		VALUES ($1, $2, 'offline', $3, $4, now(), $5, NULLIF($6, ''), NULLIF($7, ''),$8)
 		RETURNING `+workerColumns,
 		name, opts.Endpoint, capacity, fingerprint, string(opts.Capabilities),
-		opts.AgentVersion, opts.Architecture))
+		opts.AgentVersion, opts.Architecture, tenantID))
 	if err != nil {
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
@@ -226,6 +228,19 @@ func (s *Service) Enroll(ctx context.Context, code, csrPEM string, opts EnrollOp
 		UPDATE worker_enrollments SET used_at = now(), worker_id = $1 WHERE id = $2`,
 		worker.ID, enrollmentID); err != nil {
 		return EnrolledWorker{}, fmt.Errorf("mark enrollment used: %w", err)
+	}
+	var temporary bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM provider_sessions WHERE enrollment_id=$1)`, enrollmentID).Scan(&temporary); err != nil {
+		return EnrolledWorker{}, err
+	}
+	if temporary {
+		result, err := tx.Exec(ctx, `UPDATE provider_sessions SET worker_id=$1,updated_at=now() WHERE enrollment_id=$2 AND status='claimed' AND expires_at>now() AND NOT cancel_requested`, worker.ID, enrollmentID)
+		if err != nil {
+			return EnrolledWorker{}, fmt.Errorf("bind temporary provider worker: %w", err)
+		}
+		if result.RowsAffected() != 1 {
+			return EnrolledWorker{}, ErrEnrollmentInvalid
+		}
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return EnrolledWorker{}, fmt.Errorf("commit enroll: %w", err)
@@ -245,7 +260,7 @@ func (s *Service) Enroll(ctx context.Context, code, csrPEM string, opts EnrollOp
 func (s *Service) Authenticate(ctx context.Context, workerID uuid.UUID, certDER []byte) (bool, error) {
 	var stored string
 	err := s.pool.QueryRow(ctx, `
-		SELECT certificate_sha256 FROM workers WHERE id = $1`, workerID).Scan(&stored)
+		SELECT COALESCE(CASE WHEN EXISTS(SELECT 1 FROM provider_sessions s WHERE s.worker_id=w.id AND s.status IN ('completed','failed','orphaned')) THEN NULL ELSE certificate_sha256 END,'') FROM workers w WHERE id = $1`, workerID).Scan(&stored)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, ErrNotFound
 	}
@@ -405,6 +420,13 @@ func (s *Service) EnqueueCommandOn(ctx context.Context, conn db.Connection, work
 			return Command{}, err
 		}
 	}
+	var providerAllowed bool
+	if err = conn.QueryRow(ctx, `SELECT NOT EXISTS(SELECT 1 FROM provider_sessions s WHERE s.worker_id=$1 AND (s.profile_id::text<>COALESCE($2::jsonb->>'device_id','') OR s.status IN ('completed','failed','orphaned','cleanup') OR ($3 NOT IN ('device.stop','backup.create') AND (s.warning_at<=now() OR s.cancel_requested OR s.status IN ('checkpointing','stopping'))) OR ($3='backup.create' AND s.expires_at<=now())))`, workerID, encoded, cmdType).Scan(&providerAllowed); err != nil {
+		return Command{}, err
+	}
+	if !providerAllowed {
+		return Command{}, fmt.Errorf("%w: temporary provider lease does not permit command", ErrStateConflict)
+	}
 	var item Command
 	var rawJSON []byte
 	err = conn.QueryRow(ctx, `
@@ -439,6 +461,9 @@ func claimCommands(ctx context.Context, tx pgx.Tx, workerID uuid.UUID, limit int
 	// Expire commands this worker accepted but never completed.
 	if _, err := tx.Exec(ctx, `UPDATE worker_commands SET state='expired' WHERE worker_id=$1 AND state='dispatched' AND dispatched_at < now() - interval '15 minutes'`, workerID); err != nil {
 		return nil, fmt.Errorf("expire stale commands: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `UPDATE worker_commands c SET state='expired',last_error='provider session expired',completed_at=now() WHERE c.worker_id=$1 AND c.state IN ('pending','dispatched') AND c.type<>'device.stop' AND EXISTS(SELECT 1 FROM provider_sessions s WHERE s.worker_id=c.worker_id AND s.expires_at<=now())`, workerID); err != nil {
+		return nil, err
 	}
 	selection := `SELECT id FROM worker_commands WHERE worker_id=$1 AND state='pending' ORDER BY created_at,id LIMIT $2 FOR UPDATE SKIP LOCKED`
 	if multiProfile {

@@ -92,6 +92,9 @@ func (a *API) restoreBackup(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, r, 503, "snapshot_storage_unavailable", "Configure encrypted snapshot storage before restore.")
 		return
 	}
+	if !a.allowManualProviderLifecycle(w, r, principal.TenantID, deviceID) {
+		return
+	}
 	item, err := a.backups.Restore(r.Context(), principal.TenantID, deviceID, backupID)
 	if err != nil {
 		a.mapError(w, r, err)

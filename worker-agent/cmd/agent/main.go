@@ -43,6 +43,8 @@ func run() error {
 		snapshotHelper       = flag.String("snapshot-helper-image", "ubuntu:24.04", "helper image with GNU tar for volume checkpoints")
 		gatewayImage         = flag.String("gateway-image", "", "per-profile fail-closed gateway image")
 		gatewayConfigDir     = flag.String("gateway-config-dir", "", "directory of approved per-profile gateway configurations")
+		dataTemplate         = flag.String("data-template", "", "approved sanitized Android data tar template")
+		dataTemplateSHA256   = flag.String("data-template-sha256", "", "pinned SHA-256 of the approved data template")
 	)
 	flag.Parse()
 	if *multiProfileCapacity < 0 || *multiProfileCapacity > 100 {
@@ -62,6 +64,14 @@ func run() error {
 	}
 	if *multiProfileCapacity > 0 && *gatewayImage == "" {
 		return fmt.Errorf("isolated runtime slots require a fail-closed gateway image and approved configuration directory")
+	}
+	if (*dataTemplate != "") != (*dataTemplateSHA256 != "") || (*dataTemplate != "" && (*multiProfileCapacity == 0 || *redroidImage == "")) {
+		return fmt.Errorf("data template requires a pinned image, checksum and isolated runtime")
+	}
+	if *dataTemplate != "" {
+		if err := agent.ValidateDataTemplate(*dataTemplate, *dataTemplateSHA256); err != nil {
+			return err
+		}
 	}
 
 	capabilitiesMap, err := loadCapabilities(*capabilities)
@@ -106,6 +116,8 @@ func run() error {
 		SnapshotHelperImage:  *snapshotHelper,
 		GatewayImage:         *gatewayImage,
 		GatewayConfigDir:     *gatewayConfigDir,
+		DataTemplate:         *dataTemplate,
+		DataTemplateSHA256:   *dataTemplateSHA256,
 	})
 	return instance.Run(ctx)
 }

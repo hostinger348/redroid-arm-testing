@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"os"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -23,27 +24,33 @@ import (
 	"github.com/zelodroid/control-plane/internal/httpx"
 	"github.com/zelodroid/control-plane/internal/license"
 	"github.com/zelodroid/control-plane/internal/profile"
+	"github.com/zelodroid/control-plane/internal/provider"
 	"github.com/zelodroid/control-plane/internal/worker"
 )
 
 // API holds every dependency shared by the handlers.
 type API struct {
-	cfg      config.Config
-	pool     *pgxpool.Pool
-	logger   *slog.Logger
-	issuer   *auth.Issuer
-	firebase auth.FirebaseVerifier
-	auth     *auth.Service
-	profiles *profile.Service
-	workers  *worker.Service
-	backups  *backup.Service
-	events   *events.Store
-	licenses *license.Repository
-	audit    *audit.Recorder
-	limiter  *rateLimiter
-	workerCA *worker.CA
-	started  time.Time
-	now      func() time.Time
+	cfg                   config.Config
+	pool                  *pgxpool.Pool
+	logger                *slog.Logger
+	issuer                *auth.Issuer
+	firebase              auth.FirebaseVerifier
+	auth                  *auth.Service
+	profiles              *profile.Service
+	workers               *worker.Service
+	backups               *backup.Service
+	events                *events.Store
+	licenses              *license.Repository
+	audit                 *audit.Recorder
+	limiter               *rateLimiter
+	workerCA              *worker.CA
+	started               time.Time
+	now                   func() time.Time
+	githubProvider        provider.Adapter
+	providerRepository    string
+	providerWorkflow      string
+	providerRef           string
+	providerCallbackToken string
 }
 
 // New builds the API graph. All dependencies are already validated by config.
@@ -68,6 +75,9 @@ func New(cfg config.Config, pool *pgxpool.Pool, logger *slog.Logger, issuer *aut
 	api.backups.SetPolicyResolver(api.profiles.AttachEnvironmentPolicy)
 	if issuer != nil {
 		api.profiles.SetPolicyVerifier(issuer.VerifyPolicy)
+	}
+	if token := os.Getenv("ZELODROID_GITHUB_PROVIDER_TOKEN"); token != "" {
+		api.ConfigureGitHubProvider(provider.NewGitHub(token), os.Getenv("ZELODROID_GITHUB_PROVIDER_REPOSITORY"), os.Getenv("ZELODROID_GITHUB_PROVIDER_WORKFLOW"), os.Getenv("ZELODROID_GITHUB_PROVIDER_REF"), os.Getenv("ZELODROID_GITHUB_PROVIDER_CALLBACK_TOKEN"))
 	}
 	return api
 }
@@ -138,6 +148,7 @@ func (a *API) WorkerRouter() http.Handler {
 	// Enrollment is authenticated by the one-time code rather than a client
 	// certificate; the TLS layer still protects the code in transit.
 	router.With(a.limitAuthIP).Post("/v1/workers/enroll", a.workerEnroll)
+	router.With(a.limitAuthIP).Post("/v1/providers/github/{id}/claim", a.claimProviderSession)
 
 	router.Group(func(r chi.Router) {
 		r.Use(a.authenticateWorker)
@@ -212,6 +223,8 @@ func (a *API) Router() http.Handler {
 			r.With(a.requireHumanAdmin, a.requireAdminEntitlement, a.requireAdminFeature("policyManagement")).Get("/policies", a.listPolicies)
 			r.With(a.requireHumanAdmin, a.requireAdminEntitlement, a.requireAdminFeature("policyManagement"), a.idempotency).Post("/policies", a.createPolicy)
 			r.With(a.requireHumanAdmin, a.requireAdminEntitlement, a.requireAdminFeature("policyManagement"), a.idempotency).Post("/policies/{id}/transition", a.transitionPolicy)
+			r.With(a.requireHumanAdmin, a.requireAdminEntitlement, a.requireAdminFeature("githubProvider")).Get("/providers/github", a.getProviderConnection)
+			r.With(a.requireHumanAdmin, a.requireAdminEntitlement, a.requireAdminFeature("githubProvider"), a.idempotency).Post("/providers/github", a.saveProviderConnection)
 			r.With(a.requireHumanAdmin, a.requireAdminEntitlement, a.idempotency).Post("/operations/incidents/{id}/triage", a.incidentTriage)
 			r.With(a.requireHumanAdmin, a.requireAdminEntitlement, a.idempotency).Post("/workers/enrollments", a.createWorkerEnrollment)
 
@@ -224,6 +237,9 @@ func (a *API) Router() http.Handler {
 			r.Group(func(r chi.Router) {
 				r.Use(a.requireClientEntitlement)
 				r.With(a.requireScope(auth.ScopeDeviceRead)).Get("/devices", a.listDevices)
+				r.With(a.requireScope(auth.ScopeDeviceRead)).Get("/provider-sessions", a.listProviderSessions)
+				r.With(a.requireScope(auth.ScopeDeviceWrite), a.idempotency).Post("/provider-sessions", a.createProviderSession)
+				r.With(a.requireScope(auth.ScopeDeviceWrite), a.idempotency).Post("/provider-sessions/{id}/stop", a.stopProviderSession)
 				r.With(a.requireScope(auth.ScopeDeviceRead)).Get("/devices/{id}", a.getDevice)
 				r.With(a.requireScope(auth.ScopeDeviceRead)).Get("/devices/{id}/state", a.getDeviceState)
 				r.With(a.requireScope(auth.ScopeDeviceRead)).Get("/devices/{id}/observability", a.getDeviceObservability)

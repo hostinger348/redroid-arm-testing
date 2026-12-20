@@ -11,14 +11,32 @@ Requires=docker.service
 Type=simple
 User=zelodroid
 Group=zelodroid
+SupplementaryGroups=docker
 # Enrollment code is consumed once on first boot; afterwards the agent loads its
 # stored identity from StateDirectory and reports health/commands over mTLS.
 EnvironmentFile=-/etc/zelodroid/worker-agent.env
+Environment=ZELODROID_WORKER_CONTROL_PLANE=https://control-plane.internal:8443
+Environment=ZELODROID_RUNTIME_SLOTS=0
+Environment=ZELODROID_BINDER_ROOT=/var/lib/fleet/binderfs
+Environment=ZELODROID_REDROID_IMAGE=
+Environment=ZELODROID_GATEWAY_IMAGE=
+Environment=ZELODROID_GATEWAY_CONFIG_DIR=
+Environment=ZELODROID_SNAPSHOT_REGISTRY=
+Environment=ZELODROID_DATA_TEMPLATE=
+Environment=ZELODROID_DATA_TEMPLATE_SHA256=
 ExecStart=/opt/zelodroid/bin/android-fleet-worker-agent \
-  --control-plane https://control-plane.internal:8443 \
+  --control-plane=${ZELODROID_WORKER_CONTROL_PLANE} \
   --ca-cert /etc/zelodroid/worker-agent/ca.crt \
   --state-dir /var/lib/zelodroid/worker-agent \
-  --heartbeat-interval 30s
+  --heartbeat-interval 2s \
+  --runtime-slots=${ZELODROID_RUNTIME_SLOTS} \
+  --binder-root=${ZELODROID_BINDER_ROOT} \
+  --redroid-image=${ZELODROID_REDROID_IMAGE} \
+  --gateway-image=${ZELODROID_GATEWAY_IMAGE} \
+  --gateway-config-dir=${ZELODROID_GATEWAY_CONFIG_DIR} \
+  --snapshot-registry=${ZELODROID_SNAPSHOT_REGISTRY} \
+  --data-template=${ZELODROID_DATA_TEMPLATE} \
+  --data-template-sha256=${ZELODROID_DATA_TEMPLATE_SHA256}
 StateDirectory=zelodroid/worker-agent
 Restart=on-failure
 RestartSec=5
