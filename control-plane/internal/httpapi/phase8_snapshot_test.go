@@ -25,7 +25,8 @@ import (
 
 func TestPhase8SnapshotLifecycleE2E(t *testing.T) {
 	binary, root, apk, fleet := os.Getenv("ZELODROID_E2E_WORKER_BINARY"), os.Getenv("ZELODROID_E2E_BINDER_ROOT"), os.Getenv("ZELODROID_E2E_APK"), os.Getenv("ZELODROID_E2E_FLEET_BINARY")
-	if binary == "" || root == "" || apk == "" || fleet == "" || os.Getenv("ZELODROID_ARTIFACT_S3_ENDPOINT") == "" {
+	gatewayImage := os.Getenv("ZELODROID_E2E_GATEWAY_IMAGE")
+	if binary == "" || root == "" || apk == "" || fleet == "" || gatewayImage == "" || os.Getenv("ZELODROID_ARTIFACT_S3_ENDPOINT") == "" {
 		t.Skip("real worker, OCI registry, fixture, CLI and S3 required")
 	}
 	key := make([]byte, 32)
@@ -54,6 +55,8 @@ func TestPhase8SnapshotLifecycleE2E(t *testing.T) {
 	we := setupWorkerEnvironment(t)
 	admin := we.env.seedIdentity(t, "snapshot-admin", "admin")
 	other := we.env.seedIdentity(t, "snapshot-other", "admin")
+	configDir := t.TempDir()
+	proxyIP, proxyPort, _ := networkFixture(t, "192.0.2.53")
 	startWorker := func(name string) string {
 		created := we.env.request(t, http.MethodPost, "/v1/workers/enrollments", admin.Token, map[string]any{"name": name, "capacity_profiles": 5}, nil)
 		requireStatus(t, created, 201)
@@ -63,7 +66,7 @@ func TestPhase8SnapshotLifecycleE2E(t *testing.T) {
 			t.Fatal(err)
 		}
 		ctx, cancel := context.WithCancel(context.Background())
-		worker := exec.CommandContext(ctx, binary, "--control-plane", we.mtls.URL, "--enroll-code", nestedID(t, created.Body, "enrollment_code"), "--ca-cert", caPath, "--state-dir", stateDir, "--heartbeat-interval", "1s", "--runtime-slots", "5", "--binder-root", root, "--slot-disk-gib", "1", "--snapshot-registry", "127.0.0.1:5000")
+		worker := exec.CommandContext(ctx, binary, "--control-plane", we.mtls.URL, "--enroll-code", nestedID(t, created.Body, "enrollment_code"), "--ca-cert", caPath, "--state-dir", stateDir, "--heartbeat-interval", "1s", "--runtime-slots", "5", "--binder-root", root, "--slot-disk-gib", "1", "--snapshot-registry", "127.0.0.1:5000", "--gateway-image", gatewayImage, "--gateway-config-dir", configDir)
 		worker.Stdout, worker.Stderr = os.Stdout, os.Stderr
 		if err := worker.Start(); err != nil {
 			cancel()
@@ -94,10 +97,11 @@ func TestPhase8SnapshotLifecycleE2E(t *testing.T) {
 	created := we.env.request(t, http.MethodPost, "/v1/devices", admin.Token, map[string]any{"name": "snapshot-device", "android_version": 14}, nil)
 	requireStatus(t, created, 201)
 	id := nestedID(t, created.Body, "device", "id")
+	writeGatewayFixture(t, configDir, id, proxyIP, proxyPort)
 	base := "/v1/devices/" + id
 	name := "zelodroid-" + id
 	t.Cleanup(func() {
-		_ = exec.Command("docker", "rm", "-f", name).Run()
+		_ = exec.Command("docker", "rm", "-f", name+"-gateway", name).Run()
 		out, _ := exec.Command("docker", "volume", "ls", "--filter", "name="+name+"-data", "--format", "{{.Name}}").Output()
 		for _, volume := range strings.Fields(string(out)) {
 			if volume == name+"-data" || strings.HasPrefix(volume, name+"-data-") {
@@ -118,7 +122,7 @@ func TestPhase8SnapshotLifecycleE2E(t *testing.T) {
 		return result
 	}
 	serial := func() string {
-		out, err := exec.Command("docker", "port", name, "5555/tcp").Output()
+		out, err := exec.Command("docker", "port", name+"-gateway", "5555/tcp").Output()
 		if err != nil {
 			t.Fatal(err)
 		}

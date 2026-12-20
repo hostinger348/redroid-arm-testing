@@ -18,11 +18,14 @@ const gatewayLabel = "com.zelodroid.gateway-profile"
 func gatewayName(phone string) string { return phone + "-gateway" }
 
 type gatewaySettings struct {
-	ProxyIP   string `json:"proxy_ip"`
-	ProxyPort int    `json:"proxy_port"`
-	DNSIP     string `json:"dns_ip"`
-	Country   string `json:"country_code"`
-	EgressIP  string `json:"egress_ip"`
+	ProxyIP          string `json:"proxy_ip"`
+	ProxyPort        int    `json:"proxy_port"`
+	DNSIP            string `json:"dns_ip"`
+	Country          string `json:"country_code"`
+	EgressIP         string `json:"egress_ip"`
+	VerificationIP   string `json:"verification_ip"`
+	VerificationHost string `json:"verification_host"`
+	VerificationPath string `json:"verification_path"`
 }
 
 func readGatewayConfig(cfg RuntimeConfig, id string, retry bool) (string, gatewaySettings, error) {
@@ -67,6 +70,9 @@ func retryGatewayConfig(cfg RuntimeConfig, id, country string) (string, error) {
 	if primary.Country != country || alternate.Country != country || net.ParseIP(primary.EgressIP).To4() == nil || net.ParseIP(alternate.EgressIP).To4() == nil || primary.EgressIP == alternate.EgressIP || primary.DNSIP == alternate.DNSIP || (primary.ProxyIP == alternate.ProxyIP && primary.ProxyPort == alternate.ProxyPort) {
 		return "", fmt.Errorf("retry requires a distinct approved egress and DNS in the profile country")
 	}
+	if net.ParseIP(alternate.VerificationIP).To4() == nil || alternate.VerificationHost == "" || !strings.HasPrefix(alternate.VerificationPath, "/") || strings.ContainsAny(alternate.VerificationHost+alternate.VerificationPath, "\r\n\t ") {
+		return "", fmt.Errorf("retry requires an approved HTTPS egress verification endpoint")
+	}
 	return path, nil
 }
 
@@ -80,10 +86,18 @@ func startGateway(ctx context.Context, cfg RuntimeConfig, id string, slot int) e
 		return err
 	}
 	name := gatewayName(multiContainerName(id))
-	_, err = runCommand(ctx, cfg.DockerBinary, "run", "-d", "--name", name,
-		"--label", gatewayLabel+"="+id, "--cap-add", "NET_ADMIN", "--sysctl", "net.ipv4.ip_forward=0",
+	args := []string{"run", "-d", "--name", name,
+		"--label", gatewayLabel + "=" + id, "--cap-add", "NET_ADMIN", "--sysctl", "net.ipv4.ip_forward=0",
 		"--memory", "200m", "--cpus", "0.25", "-p", "127.0.0.1::5555",
-		"-e", "SLOT="+strconv.Itoa(slot), "-v", path+":/run/gateway/config.json:ro", cfg.GatewayImage)
+		"-e", "SLOT=" + strconv.Itoa(slot), "-v", path + ":/run/gateway/config.json:ro"}
+	if owner, ok := ctx.Value(runtimeOwnerKey{}).(string); ok && profileIDPattern.MatchString(owner) {
+		args = append(args, "--label", runtimeWorkerLabel+"="+owner)
+	}
+	if selection.Attempt == 2 {
+		args = append(args, "-e", "VERIFY_EGRESS=1")
+	}
+	args = append(args, cfg.GatewayImage)
+	_, err = runCommand(ctx, cfg.DockerBinary, args...)
 	return err
 }
 
@@ -181,7 +195,7 @@ func removeGateway(ctx context.Context, cfg RuntimeConfig, phone string) error {
 
 // The worker monitors the gateway from the host. A failed heartbeat results in
 // removing the gateway namespace and therefore both ends of the virtual cable.
-func watchGateways(ctx context.Context, cfg RuntimeConfig, lifecycle *sync.Mutex) {
+func watchGateways(ctx context.Context, cfg RuntimeConfig, lifecycle *sync.Mutex, owner string) {
 	ticker := time.NewTicker(5 * time.Second)
 	defer ticker.Stop()
 	missing := make(map[string]time.Time)
@@ -192,7 +206,7 @@ func watchGateways(ctx context.Context, cfg RuntimeConfig, lifecycle *sync.Mutex
 		case <-ticker.C:
 		}
 		inventory, cancel := context.WithTimeout(ctx, 3*time.Second)
-		out, err := runCommand(inventory, cfg.DockerBinary, "ps", "-a", "--filter", "label="+gatewayLabel, "--format", `{{.Label "`+gatewayLabel+`"}}`)
+		out, err := runCommand(inventory, cfg.DockerBinary, "ps", "-a", "--filter", "label="+gatewayLabel, "--filter", "label="+runtimeWorkerLabel+"="+owner, "--format", `{{.Label "`+gatewayLabel+`"}}`)
 		cancel()
 		if err != nil {
 			continue

@@ -4,21 +4,24 @@ import (
 	"context"
 	"encoding/binary"
 	"encoding/json"
+	"encoding/pem"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
 
 // A deterministic SOCKS fixture accepts only the DNS and application canaries.
 // No public service or provider credentials are needed to test isolation.
-func networkFixture(t *testing.T, dnsIP string) (string, int, net.Listener) {
+func networkFixture(t *testing.T, dnsIP string, verifier ...string) (string, int, net.Listener) {
 	t.Helper()
 	bridge, err := exec.Command("docker", "network", "inspect", "bridge", "--format", "{{(index .IPAM.Config 0).Gateway}}").Output()
 	if err != nil {
@@ -56,6 +59,17 @@ func networkFixture(t *testing.T, dnsIP string) (string, int, net.Listener) {
 				}
 				destination := net.IP(request[4:8]).String()
 				port := binary.BigEndian.Uint16(request[8:])
+				if destination == "192.0.2.55" && port == 443 && len(verifier) == 1 {
+					upstream, err := net.DialTimeout("tcp", verifier[0], 3*time.Second)
+					if err != nil {
+						return
+					}
+					defer upstream.Close()
+					_, _ = conn.Write([]byte{5, 0, 0, 1, 0, 0, 0, 0, 0, 0})
+					go func() { _, _ = io.Copy(upstream, conn) }()
+					_, _ = io.Copy(conn, upstream)
+					return
+				}
 				if (destination != dnsIP || port != 53) && (destination != "1.1.1.1" || port != 80) {
 					_, _ = conn.Write([]byte{5, 2, 0, 1, 0, 0, 0, 0, 0, 0})
 					return
@@ -81,6 +95,14 @@ func networkFixture(t *testing.T, dnsIP string) (string, int, net.Listener) {
 		}
 	}()
 	return ip, listener.Addr().(*net.TCPAddr).Port, listener
+}
+
+func writeGatewayFixture(t *testing.T, dir, id, proxyIP string, proxyPort int) {
+	t.Helper()
+	data, _ := json.Marshal(map[string]any{"proxy_ip": proxyIP, "proxy_port": proxyPort, "dns_ip": "192.0.2.53"})
+	if err := os.WriteFile(filepath.Join(dir, id+".json"), data, 0600); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestPhase8NetworkE2E(t *testing.T) {
@@ -217,7 +239,19 @@ assert not ipv6_routes, ipv6_routes`, gateway).CombinedOutput()
 	requireStatus(t, we.env.request(t, http.MethodGet, "/v1/devices/"+ids[1]+"/screen/frame", admin.Token, nil, nil), 200)
 	// Confirm a rolling session can recover once onto a fresh private runtime
 	// and a different approved fixture proxy and DNS assignment.
-	alternateIP, alternatePort, _ := networkFixture(t, "192.0.2.54")
+	var wrongCountry atomic.Bool
+	var verifierChecks atomic.Int32
+	verifier := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		verifierChecks.Add(1)
+		country := "US"
+		if wrongCountry.Load() {
+			country = "GB"
+		}
+		_ = json.NewEncoder(w).Encode(map[string]string{"egress_ip": "192.0.2.102", "country_code": country, "dns_country_code": country})
+	}))
+	t.Cleanup(verifier.Close)
+	verifierCA := string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: verifier.Certificate().Raw}))
+	alternateIP, alternatePort, _ := networkFixture(t, "192.0.2.54", verifier.Listener.Addr().String())
 	identity := map[string]any{"device": map[string]any{"build_type": "user", "build_tags": "release-keys"}, "locale": map[string]any{"region": "US", "timezone": "America/New_York"}, "location": map[string]any{"country_code": "US", "latitude": 40.7, "longitude": -74.0}, "network": map[string]any{"proxy": map[string]any{"country_code": "US"}}}
 	device := we.env.request(t, http.MethodPost, "/v1/devices", admin.Token, map[string]any{"name": "recovery-profile", "identity": identity, "purpose": "app_testing", "capabilities": []string{"app_testing"}}, nil)
 	requireStatus(t, device, 201)
@@ -231,7 +265,11 @@ assert not ipv6_routes, ipv6_routes`, gateway).CombinedOutput()
 		suffix, ip, dns, egress string
 		port                    int
 	}{{".json", proxyIP, "192.0.2.53", "192.0.2.101", proxyPort}, {".retry.json", alternateIP, "192.0.2.54", "192.0.2.102", alternatePort}} {
-		data, _ := json.Marshal(map[string]any{"proxy_ip": setting.ip, "proxy_port": setting.port, "dns_ip": setting.dns, "country_code": "US", "egress_ip": setting.egress})
+		config := map[string]any{"proxy_ip": setting.ip, "proxy_port": setting.port, "dns_ip": setting.dns, "country_code": "US", "egress_ip": setting.egress}
+		if setting.suffix == ".retry.json" {
+			config["verification_ip"], config["verification_host"], config["verification_path"], config["verification_ca_pem"] = "192.0.2.55", "127.0.0.1", "/identity", verifierCA
+		}
+		data, _ := json.Marshal(config)
 		if err := os.WriteFile(filepath.Join(configDir, recoveryID+setting.suffix), data, 0600); err != nil {
 			t.Fatal(err)
 		}
@@ -281,14 +319,14 @@ print(json.dumps({'step':'fresh-runtime','status':'passed'}))`
 		}
 		time.Sleep(time.Second)
 	}
-	if !faultInjected || !alternateSeen {
+	if !faultInjected || !alternateSeen || verifierChecks.Load() == 0 {
 		t.Fatal("retry did not use the approved alternate gateway")
 	}
 	var attempts, reports, leases int
 	if err := we.env.pool.QueryRow(ctx, `SELECT (SELECT attempt_number FROM workflow_sessions WHERE run_id=$1),(SELECT count(*) FROM workflow_artifacts WHERE run_id=$1 AND session_id IS NOT NULL AND name='report.json'),(SELECT count(*) FROM leases WHERE profile_id=$2 AND state='active')`, runID, recoveryID).Scan(&attempts, &reports, &leases); err != nil || attempts != 2 || reports != 2 || leases != 0 {
 		t.Fatalf("retry evidence or lease accounting: %d %d %d %v", attempts, reports, leases, err)
 	}
-	t.Log("rolling session recovered once with a fresh volume, separate gateway, alternate DNS and preserved two attempt reports")
+	t.Log("rolling session recovered once with a fresh volume, separate gateway, alternate DNS, HTTPS-verified egress country and preserved two attempt reports")
 	// A normal assertion failure is terminal even when an alternate is ready.
 	assertion := we.env.request(t, http.MethodPost, "/v1/fleets/run", admin.Token, map[string]any{"rolling": true, "parallel": 1, "warm_pool": 0, "profiles": []string{recoveryID}, "script_name": "assertion.py", "script_language": "python", "script_source": "raise AssertionError('intentional fixture failure')"}, nil)
 	requireStatus(t, assertion, 202)
@@ -310,11 +348,66 @@ print(json.dumps({'step':'fresh-runtime','status':'passed'}))`
 		t.Fatalf("assertion failure retried: %d %v", attempts, err)
 	}
 	t.Log("assertion failure remained terminal on attempt one")
+	// Direct sessions also receive one recoverable attempt. Reject a verified
+	// egress-country mismatch, then prove that no third attempt is scheduled.
+	requireStatus(t, we.env.request(t, http.MethodPost, "/v1/devices/"+recoveryID+"/start", admin.Token, nil, nil), 200)
+	if err := waitDeviceCommand(t, we, recoveryID, "device.start", 150*time.Second, done); err != nil {
+		t.Fatal(err)
+	}
+	direct := we.env.request(t, http.MethodPost, "/v1/tests/run", admin.Token, map[string]any{"profiles": []string{recoveryID}, "script_name": "direct.py", "script_language": "python", "script_source": "import time\ntime.sleep(45)\nprint('done')"}, nil)
+	requireStatus(t, direct, 202)
+	directID := nestedID(t, direct.Body, "run_id")
+	wrongCountry.Store(true)
+	checksBefore := verifierChecks.Load()
+	directFault := false
+	for deadline := time.Now().Add(3 * time.Minute); ; {
+		if err := we.api.AdvanceFleetScheduler(ctx); err != nil {
+			t.Fatal(err)
+		}
+		var state string
+		if err := we.env.pool.QueryRow(ctx, `SELECT state,attempt_number FROM workflow_sessions WHERE run_id=$1`, directID).Scan(&state, &attempts); err != nil {
+			t.Fatal(err)
+		}
+		if state == "running" && attempts == 1 && !directFault {
+			if out, err := exec.Command("docker", "kill", "--signal=STOP", recoveryName+"-gateway").CombinedOutput(); err != nil {
+				t.Fatalf("direct gateway freeze: %s", out)
+			}
+			directFault = true
+		}
+		result := we.env.request(t, http.MethodGet, "/v1/tests/runs/"+directID+"/results", admin.Token, nil, nil)
+		if decodeBody(t, result.Body)["state"] == "failed" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("direct retry did not reach terminal failure: %s", result.Body)
+		}
+		time.Sleep(time.Second)
+	}
+	var failureReason string
+	if err := we.env.pool.QueryRow(ctx, `SELECT attempt_number,result->>'failure_reason' FROM workflow_sessions WHERE run_id=$1`, directID).Scan(&attempts, &failureReason); err != nil || attempts != 2 || failureReason != "failed_after_retry" || !directFault || verifierChecks.Load() <= checksBefore {
+		t.Fatalf("direct retry geo rejection: attempts=%d reason=%s verifier=%d error=%v", attempts, failureReason, verifierChecks.Load(), err)
+	}
+	wrongCountry.Store(false)
+	t.Log("direct session retried once; HTTPS-observed country mismatch failed closed and prevented a third attempt")
 	// A crashed phone must remove its gateway and release only that lease.
 	requireStatus(t, we.env.request(t, http.MethodPost, "/v1/devices/"+ids[0]+"/start", admin.Token, nil, nil), 200)
 	if err := waitDeviceCommand(t, we, ids[0], "device.start", 150*time.Second, done); err != nil {
 		t.Fatal(err)
 	}
+	// Restart the enrolled agent without changing its persisted identity or
+	// watch journals. The existing profile must remain manageable.
+	if err := worker.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	<-done
+	worker = exec.CommandContext(ctx, binaryPath, worker.Args[1:]...)
+	worker.Stdout, worker.Stderr = os.Stdout, os.Stderr
+	if err := worker.Start(); err != nil {
+		t.Fatal(err)
+	}
+	done = make(chan struct{})
+	go func(process *exec.Cmd, finished chan struct{}) { _ = process.Wait(); close(finished) }(worker, done)
+	requireStatus(t, we.env.request(t, http.MethodGet, "/v1/devices/"+ids[1]+"/screen/frame", admin.Token, nil, nil), 200)
 	if out, err := exec.Command("docker", "kill", first).CombinedOutput(); err != nil {
 		t.Fatalf("phone crash: %s", out)
 	}
@@ -329,7 +422,7 @@ print(json.dumps({'step':'fresh-runtime','status':'passed'}))`
 		}
 		time.Sleep(time.Second)
 	}
-	t.Log("phone crash destroyed its gateway and transitioned the correct profile to failed")
+	t.Log("after worker restart, phone crash destroyed its gateway and transitioned the correct profile to failed")
 	second := "zelodroid-" + ids[1]
 	_ = proxy.Close()
 	time.Sleep(5 * time.Second)

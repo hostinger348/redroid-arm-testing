@@ -59,6 +59,9 @@ func run() error {
 	if (*gatewayImage == "") != (*gatewayConfigDir == "") || (*gatewayImage != "" && *multiProfileCapacity == 0) {
 		return fmt.Errorf("gateway isolation requires an image, configuration directory and isolated runtime slots")
 	}
+	if *multiProfileCapacity > 0 && *gatewayImage == "" {
+		return fmt.Errorf("isolated runtime slots require a fail-closed gateway image and approved configuration directory")
+	}
 
 	capabilitiesMap, err := loadCapabilities(*capabilities)
 	if err != nil {

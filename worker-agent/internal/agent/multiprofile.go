@@ -131,7 +131,7 @@ func registerMultiProfileRuntime(a *Agent, cfg RuntimeConfig) {
 	var lifecycle sync.Mutex
 	a.gatewayWatchdog = func(ctx context.Context) {
 		if cfg.GatewayImage != "" {
-			go watchGateways(ctx, cfg, &lifecycle)
+			go watchGateways(ctx, cfg, &lifecycle, a.workerID)
 		}
 		a.watchRuntimes(ctx, cfg, &lifecycle)
 	}
@@ -156,6 +156,7 @@ func registerMultiProfileRuntime(a *Agent, cfg RuntimeConfig) {
 	}
 	a.RegisterExecutor("device.start", func(ctx context.Context, command Command) (map[string]any, error) {
 		ctx = runtimeLeaseContext(ctx, command)
+		ctx = context.WithValue(ctx, runtimeOwnerKey{}, a.workerID)
 		id, err := commandProfile(command)
 		if err != nil {
 			return nil, err
@@ -185,6 +186,7 @@ func registerMultiProfileRuntime(a *Agent, cfg RuntimeConfig) {
 		target, err := createIsolatedContainer(ctx, cfg, id, storage)
 		lifecycle.Unlock()
 		if err != nil {
+			a.reportFailedStart(ctx, cfg, id, &lifecycle)
 			return nil, err
 		}
 		err = waitForBoot(ctx, cfg.ADBBinary, target.serial)
@@ -205,6 +207,7 @@ func registerMultiProfileRuntime(a *Agent, cfg RuntimeConfig) {
 			if removeErr != nil {
 				return nil, fmt.Errorf("%v; cleanup: %w", err, removeErr)
 			}
+			a.reportFailedStart(ctx, cfg, id, &lifecycle)
 			return nil, err
 		}
 		complete = true
@@ -365,6 +368,9 @@ func createIsolatedContainer(ctx context.Context, cfg RuntimeConfig, id string, 
 		args := []string{"run", "-d", "--privileged", "--name", name, "--label", slotLabel + "=" + strconv.Itoa(slot), "--cpus", "2", "--memory", "2g"}
 		if lease, ok := ctx.Value(runtimeLeaseKey{}).(string); ok {
 			args = append(args, "--label", runtimeLeaseLabel+"="+lease)
+		}
+		if owner, ok := ctx.Value(runtimeOwnerKey{}).(string); ok && profileIDPattern.MatchString(owner) {
+			args = append(args, "--label", runtimeWorkerLabel+"="+owner)
 		}
 		if cfg.GatewayImage != "" {
 			if err := startGateway(ctx, cfg, id, slot); err != nil {

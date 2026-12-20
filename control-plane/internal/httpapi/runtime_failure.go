@@ -40,7 +40,7 @@ func (a *API) workerRuntimeFailure(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch request.Reason {
-	case "gateway_heartbeat_lost", "phone_unavailable", "adb_unavailable", "appium_unavailable", "startup_interrupted", "normal_stop":
+	case "gateway_heartbeat_lost", "phone_unavailable", "adb_unavailable", "appium_unavailable", "startup_interrupted", "normal_stop", "runtime_start_failed":
 	default:
 		httpx.Fail(w, r, http.StatusBadRequest, "invalid_request", "Unknown runtime failure reason.")
 		return
@@ -98,13 +98,35 @@ func (a *API) workerRuntimeFailure(w http.ResponseWriter, r *http.Request) {
 	var sessionState string
 	var rolling *string
 	var attempt int
-	err = tx.QueryRow(ctx, `SELECT id,run_id,state,rolling_state,attempt_number FROM workflow_sessions WHERE profile_id=$1 AND worker_id=$2 AND state IN ('queued','running','cancel_requested') FOR UPDATE`, request.DeviceID, workerID).Scan(&sessionID, &runID, &sessionState, &rolling, &attempt)
+	var previousCommand *uuid.UUID
+	err = tx.QueryRow(ctx, `SELECT id,run_id,state,rolling_state,attempt_number,command_id FROM workflow_sessions WHERE profile_id=$1 AND worker_id=$2 AND state IN ('queued','running','cancel_requested') FOR UPDATE`, request.DeviceID, workerID).Scan(&sessionID, &runID, &sessionState, &rolling, &attempt, &previousCommand)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		a.mapError(w, r, err)
 		return
 	}
 	if err == nil {
-		retry := request.RetryAvailable && request.Attempt == 1 && attempt == 1 && rolling != nil && sessionState != "cancel_requested" && profileState != "stopping" && profile.RetryIdentityCompatible(identity, request.Country)
+		retry := request.RetryAvailable && request.Attempt == 1 && attempt == 1 && sessionState != "cancel_requested" && profileState != "stopping" && profile.RetryIdentityCompatible(identity, request.Country)
+		var directKind *string
+		var directPayload json.RawMessage
+		if retry && rolling == nil {
+			// A directly dispatched session can also recover. Its original
+			// immutable worker payload becomes the queued retry workload.
+			if previousCommand == nil {
+				retry = false
+			} else {
+				var kind string
+				err := tx.QueryRow(ctx, `SELECT type,payload FROM worker_commands WHERE id=$1 AND worker_id=$2 AND type IN ('workflow.run','script.run')`, *previousCommand, workerID).Scan(&kind, &directPayload)
+				if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+					a.mapError(w, r, err)
+					return
+				}
+				if err != nil {
+					retry = false
+				} else {
+					directKind = &kind
+				}
+			}
+		}
 		state, exitCode := "failed", 1
 		if sessionState == "cancel_requested" {
 			state, exitCode = "cancelled", 2
@@ -135,6 +157,16 @@ func (a *API) workerRuntimeFailure(w http.ResponseWriter, r *http.Request) {
 			if _, err := tx.Exec(ctx, `UPDATE profiles SET state='stopped' WHERE id=$1`, request.DeviceID); err != nil {
 				a.mapError(w, r, err)
 				return
+			}
+			if directKind != nil {
+				if _, err := tx.Exec(ctx, `UPDATE workflow_runs SET rolling_parallel=COALESCE(rolling_parallel,1),state='running',completed_at=NULL WHERE id=$1`, runID); err != nil {
+					a.mapError(w, r, err)
+					return
+				}
+				if _, err := tx.Exec(ctx, `UPDATE workflow_sessions SET capture_kind=$2,dispatch_payload=$3 WHERE id=$1`, sessionID, *directKind, directPayload); err != nil {
+					a.mapError(w, r, err)
+					return
+				}
 			}
 			if _, err := tx.Exec(ctx, `UPDATE workflow_sessions SET attempt_number=2,state='queued',rolling_state='waiting',worker_id=NULL,command_id=NULL,health_command_id=NULL,install_command_id=NULL,warm_since=NULL,warm_checked_at=NULL,stop_attempts=0,result=NULL,completed_at=NULL WHERE id=$1`, sessionID); err != nil {
 				a.mapError(w, r, err)

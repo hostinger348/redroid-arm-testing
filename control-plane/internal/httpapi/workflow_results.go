@@ -147,6 +147,9 @@ func (a *API) applyWorkflowResult(ctx context.Context, command worker.Command) e
 	}
 	report := map[string]any{"run_id": runID, "session_id": sessionID, "profile_id": profileID, "workflow": workflowName, "evidence_mode": evidenceMode, "state": outcome.State, "exit_code": exitCode, "steps": outcome.Steps, "started_at": started, "completed_at": command.CompletedAt, "artifacts": artifacts}
 	report["attempt_number"] = attempt
+	if outcome.State == "passed" {
+		report["artifact_status"] = "complete"
+	}
 	if attempt == 2 && outcome.State == "failed" {
 		report["failure_reason"] = "failed_after_retry"
 	}

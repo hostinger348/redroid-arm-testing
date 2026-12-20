@@ -1,10 +1,13 @@
 """Per-profile gateway. SOCKS5 is the only external transport, including DNS."""
 import ipaddress
+import http.client
 import json
 import os
 import select
 import socket
 import socketserver
+import ssl
+import re
 import struct
 import subprocess
 import sys
@@ -36,6 +39,33 @@ class Gateway:
         if bool(self.username) != bool(self.password):
             raise ValueError("incomplete SOCKS authentication")
         self.healthy = threading.Event()
+        self.verifier = config if os.environ.get("VERIFY_EGRESS") == "1" else None
+
+    def verify_egress(self):
+        config = self.verifier
+        host = config["verification_host"]
+        path = config["verification_path"]
+        ip = str(ipaddress.IPv4Address(config["verification_ip"]))
+        if not re.fullmatch(r"[A-Za-z0-9.-]+", host) or not path.startswith("/") or any(c.isspace() for c in path):
+            raise OSError("invalid egress verifier")
+        context = ssl.create_default_context(cadata=config.get("verification_ca_pem"))
+        try:
+            with self.connect(ip, 443) as sock:
+                with context.wrap_socket(sock, server_hostname=host) as secure:
+                    secure.sendall(f"GET {path} HTTP/1.1\r\nHost: {host}\r\nAccept: application/json\r\nConnection: close\r\n\r\n".encode("ascii"))
+                    response = http.client.HTTPResponse(secure)
+                    response.begin()
+                    body = response.read(8193)
+                    if response.status != 200 or len(body) > 8192:
+                        raise OSError("egress verifier response invalid")
+                    observed = json.loads(body)
+                    if (not isinstance(observed, dict) or observed.get("egress_ip") != config["egress_ip"] or
+                            observed.get("country_code") != config["country_code"] or
+                            observed.get("dns_country_code") != config["country_code"]):
+                        raise OSError("egress identity verification rejected")
+        except (ValueError, http.client.HTTPException, OSError) as error:
+            print("gateway HTTPS egress verification failed", file=sys.stderr, flush=True)
+            raise OSError("egress identity could not be verified") from error
 
     def connect(self, address, port):
         sock = socket.create_connection(self.proxy, timeout=3)
@@ -83,6 +113,8 @@ class Gateway:
                 reply = self.resolve(query)
                 if reply[3] & 15 or reply[6:8] == b"\x00\x00":
                     raise OSError("DNS canary failed")
+                if self.verifier and not self.healthy.is_set():
+                    self.verify_egress()
                 self.healthy.set()
                 if last_failure is not None:
                     print("gateway upstream DNS canary recovered", file=sys.stderr, flush=True)

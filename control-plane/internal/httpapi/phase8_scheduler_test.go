@@ -50,8 +50,9 @@ func TestPhase8RollingQueueContract(t *testing.T) {
 
 func TestPhase8RollingFleetE2E(t *testing.T) {
 	binary, root := os.Getenv("ZELODROID_E2E_WORKER_BINARY"), os.Getenv("ZELODROID_E2E_BINDER_ROOT")
+	gatewayImage := os.Getenv("ZELODROID_E2E_GATEWAY_IMAGE")
 	apk := os.Getenv("ZELODROID_E2E_APK")
-	if binary == "" || root == "" || apk == "" {
+	if binary == "" || root == "" || apk == "" || gatewayImage == "" {
 		t.Skip("real worker, binderfs slots and signed APK required")
 	}
 	we := setupWorkerEnvironment(t)
@@ -59,13 +60,15 @@ func TestPhase8RollingFleetE2E(t *testing.T) {
 	created := we.env.request(t, http.MethodPost, "/v1/workers/enrollments", admin.Token, map[string]any{"name": "rolling-worker", "capacity_profiles": 5}, nil)
 	requireStatus(t, created, 201)
 	stateDir := t.TempDir()
+	configDir := t.TempDir()
+	proxyIP, proxyPort, _ := networkFixture(t, "192.0.2.53")
 	caPath := filepath.Join(stateDir, "ca.pem")
 	if err := os.WriteFile(caPath, we.ca.CertificatePEM(), 0600); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
-	cmd := exec.CommandContext(ctx, binary, "--control-plane", we.mtls.URL, "--enroll-code", nestedID(t, created.Body, "enrollment_code"), "--ca-cert", caPath, "--state-dir", stateDir, "--heartbeat-interval", "1s", "--runtime-slots", "5", "--binder-root", root, "--slot-disk-gib", "1")
+	cmd := exec.CommandContext(ctx, binary, "--control-plane", we.mtls.URL, "--enroll-code", nestedID(t, created.Body, "enrollment_code"), "--ca-cert", caPath, "--state-dir", stateDir, "--heartbeat-interval", "1s", "--runtime-slots", "5", "--binder-root", root, "--slot-disk-gib", "1", "--gateway-image", gatewayImage, "--gateway-config-dir", configDir)
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
@@ -96,9 +99,10 @@ func TestPhase8RollingFleetE2E(t *testing.T) {
 		device := we.env.request(t, http.MethodPost, "/v1/devices", admin.Token, map[string]any{"name": fmt.Sprintf("rolling-profile-%d", i)}, nil)
 		requireStatus(t, device, 201)
 		id := nestedID(t, device.Body, "device", "id")
+		writeGatewayFixture(t, configDir, id, proxyIP, proxyPort)
 		ids = append(ids, id)
 		t.Cleanup(func() {
-			_ = exec.Command("docker", "rm", "-f", "zelodroid-"+id).Run()
+			_ = exec.Command("docker", "rm", "-f", "zelodroid-"+id+"-gateway", "zelodroid-"+id).Run()
 			_ = exec.Command("docker", "volume", "rm", "zelodroid-"+id+"-data").Run()
 		})
 	}

@@ -20,7 +20,8 @@ import (
 // an ARM64 lab host with independently provisioned binderfs mounts.
 func TestPhase8FiveProfileE2E(t *testing.T) {
 	binary, root, apkPath := os.Getenv("ZELODROID_E2E_WORKER_BINARY"), os.Getenv("ZELODROID_E2E_BINDER_ROOT"), os.Getenv("ZELODROID_E2E_APK")
-	if binary == "" || root == "" || apkPath == "" {
+	gatewayImage := os.Getenv("ZELODROID_E2E_GATEWAY_IMAGE")
+	if binary == "" || root == "" || apkPath == "" || gatewayImage == "" {
 		t.Skip("real worker, binderfs slots and signed APK required")
 	}
 	we := setupWorkerEnvironment(t)
@@ -28,12 +29,14 @@ func TestPhase8FiveProfileE2E(t *testing.T) {
 	created := we.env.request(t, http.MethodPost, "/v1/workers/enrollments", admin.Token, map[string]any{"name": "phase8-fleet-worker", "capacity_profiles": 5}, nil)
 	requireStatus(t, created, 201)
 	stateDir := t.TempDir()
+	configDir := t.TempDir()
+	proxyIP, proxyPort, _ := networkFixture(t, "192.0.2.53")
 	caPath := filepath.Join(stateDir, "ca.pem")
 	if err := os.WriteFile(caPath, we.ca.CertificatePEM(), 0600); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	worker := exec.CommandContext(ctx, binary, "--control-plane", we.mtls.URL, "--enroll-code", nestedID(t, created.Body, "enrollment_code"), "--ca-cert", caPath, "--state-dir", stateDir, "--heartbeat-interval", "1s", "--runtime-slots", "5", "--binder-root", root)
+	worker := exec.CommandContext(ctx, binary, "--control-plane", we.mtls.URL, "--enroll-code", nestedID(t, created.Body, "enrollment_code"), "--ca-cert", caPath, "--state-dir", stateDir, "--heartbeat-interval", "1s", "--runtime-slots", "5", "--binder-root", root, "--gateway-image", gatewayImage, "--gateway-config-dir", configDir)
 	worker.Stdout, worker.Stderr = os.Stdout, os.Stderr
 	if err := worker.Start(); err != nil {
 		cancel()
@@ -66,6 +69,7 @@ func TestPhase8FiveProfileE2E(t *testing.T) {
 		device := we.env.request(t, http.MethodPost, "/v1/devices", admin.Token, map[string]any{"name": fmt.Sprintf("fleet-profile-%d", i+1), "purpose": "app_testing", "capabilities": []string{"app_testing"}}, nil)
 		requireStatus(t, device, 201)
 		id := nestedID(t, device.Body, "device", "id")
+		writeGatewayFixture(t, configDir, id, proxyIP, proxyPort)
 		ids = append(ids, id)
 		t.Cleanup(func() {
 			result, err := we.env.doRequest(http.MethodGet, "/v1/devices/"+id, admin.Token, nil, nil)
@@ -73,7 +77,7 @@ func TestPhase8FiveProfileE2E(t *testing.T) {
 				_, _ = we.env.doRequest(http.MethodPost, "/v1/devices/"+id+"/stop", admin.Token, nil, nil)
 				_ = waitDeviceCommand(t, we, id, "device.stop", 30*time.Second, workerDone)
 			}
-			_ = exec.Command("docker", "rm", "-f", "zelodroid-"+id).Run()
+			_ = exec.Command("docker", "rm", "-f", "zelodroid-"+id+"-gateway", "zelodroid-"+id).Run()
 			_ = exec.Command("docker", "volume", "rm", "zelodroid-"+id+"-data").Run()
 		})
 	}

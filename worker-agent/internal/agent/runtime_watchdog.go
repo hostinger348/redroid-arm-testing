@@ -14,8 +14,10 @@ import (
 )
 
 const runtimeLeaseLabel = "com.zelodroid.runtime-lease"
+const runtimeWorkerLabel = "com.zelodroid.runtime-worker"
 
 type runtimeLeaseKey struct{}
+type runtimeOwnerKey struct{}
 type runtimeRecoveryKey struct{}
 type runtimeRecovery struct {
 	Attempt int
@@ -198,7 +200,7 @@ func (a *Agent) watchRuntimes(ctx context.Context, cfg RuntimeConfig, lifecycle 
 func (a *Agent) reconcileUntrackedRuntimes(ctx context.Context, cfg RuntimeConfig) {
 	probe, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	out, err := runCommand(probe, cfg.DockerBinary, "ps", "-a", "--filter", "label="+runtimeLeaseLabel, "--format", `{{.Names}} {{.Label "`+runtimeLeaseLabel+`"}}`)
+	out, err := runCommand(probe, cfg.DockerBinary, "ps", "-a", "--filter", "label="+runtimeLeaseLabel, "--filter", "label="+runtimeWorkerLabel+"="+a.workerID, "--format", `{{.Names}} {{.Label "`+runtimeLeaseLabel+`"}}`)
 	if err != nil {
 		return
 	}
@@ -262,12 +264,13 @@ func (a *Agent) inspectRuntimeRecord(ctx context.Context, cfg RuntimeConfig, pat
 	if lease != "" && lease != record.LeaseID {
 		return
 	}
+	if record.Removed && state == "running" {
+		return
+	}
 	if record.Reason == "" {
 		// Capture deliberately pauses Android, so its ADB health is not a
 		// liveness failure until the managed capture operation has ended.
-		if _, capturing := a.activeSnapshots.Load(record.DeviceID); capturing && (state == "running" || state == "paused") {
-			return
-		}
+		_, capturing := a.activeSnapshots.Load(record.DeviceID)
 		if record.PendingSince != nil {
 			if time.Since(*record.PendingSince) < 2*time.Minute {
 				return
@@ -276,7 +279,7 @@ func (a *Agent) inspectRuntimeRecord(ctx context.Context, cfg RuntimeConfig, pat
 		}
 		if record.Reason == "" {
 			switch {
-			case state != "running":
+			case state != "running" && !(state == "paused" && capturing):
 				record.Reason = "phone_unavailable"
 			case cfg.GatewayImage != "":
 				out, err := runCommand(probe, cfg.DockerBinary, "ps", "--filter", "name=^/"+gatewayName(multiContainerName(record.DeviceID))+"$", "--format", "{{.Names}}")
@@ -288,7 +291,7 @@ func (a *Agent) inspectRuntimeRecord(ctx context.Context, cfg RuntimeConfig, pat
 				}
 			}
 		}
-		if record.Reason == "" && checkADB {
+		if record.Reason == "" && checkADB && !capturing {
 			target, err := isolatedTarget(probe, cfg, record.DeviceID)
 			if err != nil {
 				return
@@ -333,5 +336,44 @@ func (a *Agent) inspectRuntimeRecord(ctx context.Context, cfg RuntimeConfig, pat
 	defer stop()
 	if err := a.postJSON(report, a.http, "/v1/workers/"+a.workerID+"/runtime-failures", record, nil); err == nil {
 		_ = forgetRuntime(a.cfg.StateDir, record.DeviceID)
+	}
+}
+
+// A boot/canary failure can occur before a readiness journal exists. Only
+// report it after inventory proves the phone and gateway are gone, so the
+// scheduler may safely release the lease and select an approved retry.
+func (a *Agent) reportFailedStart(ctx context.Context, cfg RuntimeConfig, id string, lifecycle *sync.Mutex) {
+	lease, ok := ctx.Value(runtimeLeaseKey{}).(string)
+	if !ok || a.http == nil || a.workerID == "" {
+		return
+	}
+	selection, _ := ctx.Value(runtimeRecoveryKey{}).(runtimeRecovery)
+	probe, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+	defer cancel()
+	lifecycle.Lock()
+	defer lifecycle.Unlock()
+	_, state, err := inspectWatchedRuntime(probe, cfg, id)
+	if err != nil || state != "missing" {
+		return
+	}
+	if cfg.GatewayImage != "" {
+		out, err := runCommand(probe, cfg.DockerBinary, "ps", "-a", "--filter", "name=^/"+gatewayName(multiContainerName(id))+"$", "--format", "{{.Names}}")
+		if err != nil || strings.TrimSpace(string(out)) != "" {
+			return
+		}
+	}
+	if selection.Attempt == 2 && removeRetryVolume(probe, cfg, id, lease) != nil {
+		return
+	}
+	record := runtimeWatchRecord{DeviceID: id, LeaseID: lease, Reason: "runtime_start_failed", Removed: true, Attempt: max(1, selection.Attempt), Country: selection.Country}
+	if record.Attempt == 1 {
+		_, err := retryGatewayConfig(cfg, id, record.Country)
+		record.RetryAvailable = err == nil
+	}
+	if err := saveRuntimeWatch(a.cfg.StateDir, record); err != nil {
+		return
+	}
+	if err := a.postJSON(probe, a.http, "/v1/workers/"+a.workerID+"/runtime-failures", record, nil); err == nil {
+		_ = forgetRuntime(a.cfg.StateDir, id)
 	}
 }

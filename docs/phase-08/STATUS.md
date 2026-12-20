@@ -303,3 +303,39 @@ Attempt numbers are included in session results and artifacts, and stored
 evidence uses attempt-specific storage paths. Assertion failures are terminal.
 The automatic retry currently applies to rolling sessions. Step 5 remains
 open pending ARM64 recovery evidence and the remaining acceptance checks.
+
+### Step 5 initial ARM64 recovery verification (2026-12-20)
+
+[ARM64 run 50609475404](https://github.com/hostinger348/redroid-arm-testing/actions/runs/50609475404)
+passed with commit `768a6c6`. The real gateway/watchdog/retry E2E passed in
+158.30s. It confirmed gateway freeze cleanup, failure state and lease release,
+one rolling retry on a fresh data volume with its alternate gateway and two
+attempt reports, terminal assertion failure on attempt 1, and phone crash
+cleanup. The rolling, snapshot and registry GC regressions also passed.
+Local control-plane/worker Go suites, the focused lease-fencing and rolling
+retry contract, Windows typecheck and 144/144 vitest passed. Evidence is in
+`qa-evidence/phase8-recovery-run-50609475404/`.
+
+### Step 5 final acceptance extension under verification
+
+Directly dispatched sessions now also recover their original immutable workload
+through the same bounded scheduler. An approved alternate gateway additionally
+requires `verification_ip`, `verification_host` and `verification_path` for a
+trusted HTTPS egress verifier (optional `verification_ca_pem` for an operator
+CA). The gateway connects through the alternate SOCKS transport, verifies the
+TLS certificate and compares the returned `egress_ip`, `country_code` and
+`dns_country_code` with the approved assignment before becoming healthy.
+The lab provides a deterministic TLS verifier via the fixture proxy. A
+provider-observed production verification endpoint is an operator dependency
+for actual provider traffic. Missing or mismatched verification fails closed.
+
+Final acceptance checks cover direct and rolling retry, observed country
+mismatch preventing a third attempt, and watchdog cleanup after restart of the
+same enrolled worker. The current default is one automatic retry; tenant-level
+retry policy remains part of the planned Policy Center integration.
+
+Multi-profile worker startup now requires the gateway image and approved
+configuration directory whenever `--runtime-slots` is positive. The rolling
+and snapshot ARM64 regressions exercise the real gateway path as well. Runtime
+and gateway ownership is labelled with the enrolled worker identity, preventing
+another worker process on a shared lab host from adopting its resources.
