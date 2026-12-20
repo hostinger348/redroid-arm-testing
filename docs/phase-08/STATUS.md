@@ -1,5 +1,10 @@
 # Phase 8 — Fleet orchestration
 
+**Current status (2026-12-20): Steps 1–5 verified complete for the Phase 8
+runtime implementation.** Final gateway and recovery acceptance passed ARM64
+run `50630224439` (`dc1eb87`). Steps 6–10 and the final production-provider
+and multi-host load acceptance remain open.
+
 ## Step 1 — Isolated multi-profile runtime and scheduler foundation
 
 Status: Step 1 verified and complete; full Phase 8 remains open. Baseline: Phase 7 audit
@@ -339,3 +344,42 @@ configuration directory whenever `--runtime-slots` is positive. The rolling
 and snapshot ARM64 regressions exercise the real gateway path as well. Runtime
 and gateway ownership is labelled with the enrolled worker identity, preventing
 another worker process on a shared lab host from adopting its resources.
+
+### Step 4 and Step 5 final verification and completion (2026-12-20)
+
+**Both steps are verified complete for the implemented Phase 8 runtime path**
+on [ARM64 run 50630224439](https://github.com/hostinger348/redroid-arm-testing/actions/runs/50630224439),
+tested commit `dc1eb87`. The two CI jobs and all runtime and registry cleanup
+steps succeeded. The gateway is now required for normal multi-profile worker
+startup. The rolling and snapshot regressions ran with that gateway enabled.
+
+| Check | Observed result |
+|---|---|
+| Per-profile isolated cable, approved TCP and gateway DNS, external DNS and IPv6 rejection | PASS |
+| Frozen gateway, cable destruction, unrelated profile remains reachable | PASS |
+| Watchdog teardown, failed profile state, exact lease release | PASS |
+| Rolling recovery once, fresh data volume, alternate proxy and DNS, HTTPS-verified country, two attempt reports | PASS |
+| Assertion failure stays at attempt 1 | PASS |
+| Direct-session retry, observed country mismatch closes network, no third attempt | PASS |
+| Same enrolled worker restarts, phone crash still tears down its gateway and marks correct profile failed | PASS |
+| Gateway/watchdog/retry E2E | PASS, 209.44s |
+| Gateway-enabled rolling batch and warm pool | PASS, 86.31s |
+| Gateway-enabled encrypted snapshot lifecycle | PASS, 129.36s |
+| Snapshot capture, cached local restore, fresh-worker restore | 64.54s, 8.63s, 28.75s |
+| Registry GC | PASS |
+| Local control-plane and worker Go suites, focused lease-fencing/retry contract | PASS |
+| Native Windows client typecheck and vitest | PASS, 144/144 |
+
+Evidence: `qa-evidence/phase8-final-recovery-run-50630224439/`.
+Product/lab implementation hash comparison: 21 matched paths, zero mismatches.
+The Windows recovery evidence UI and CLI attempt-aware filenames were checked
+locally. The runtime includes periodic ADB and active Appium health probes;
+the real fault injections in this run specifically exercised gateway and phone
+crashes, worker restart and egress-verification failure.
+
+Operator-supplied production proxy credentials and trusted HTTPS identity
+verification endpoints belong to the provider integration. The lab verifier
+exercises the actual TLS-over-SOCKS and country comparison using deterministic
+fixtures. The default retry limit is one; configurable tenant retry policy
+belongs to Policy Center. Physical multi-host scale and fleet SLO distribution
+remain part of final acceptance. Next: Step 6, observability and metrics.
