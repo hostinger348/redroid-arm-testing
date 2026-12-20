@@ -260,3 +260,22 @@ for the first phone, then failed the empty IPv6-route-table check. Android
 network initialization can change per-interface IPv6 state after early
 namespace creation. A shared post-boot network lockdown now reapplies IPv6
 and external DNS guards to the actual interface after both start and restore.
+
+### Step 4 verification (2026-12-20)
+
+**Step 4 gateway isolation and two-layer fail-closed runtime verified** on
+[ARM64 run 50607072284](https://github.com/hostinger348/redroid-arm-testing/actions/runs/50607072284),
+tested commit `48cabc6`. Two real Redroid profiles passed individual namespace,
+loopback ADB screen capture, approved SOCKS TCP transport, gateway DNS,
+external DNS rejection and empty IPv6 route-table checks. Freezing the first
+gateway caused its virtual cable to disappear while the second profile
+remained reachable. Closing the upstream fixture prevented approved TCP
+egress. `TestPhase8NetworkE2E` passed in 40.64 seconds. The rolling batch,
+encrypted snapshot lifecycle, registry GC and general Go suites also passed.
+
+Evidence: `qa-evidence/phase8-network-run-50607072284/`. Gateway isolation is
+enabled using the explicit fleet gateway configuration described above;
+production egress/provider configurations remain operator-supplied. The test
+uses an approved local SOCKS fixture, with production provider and multi-host
+load acceptance remaining in their planned later steps. Step 5 extends the
+host health check into control-plane failure reporting and session recovery.

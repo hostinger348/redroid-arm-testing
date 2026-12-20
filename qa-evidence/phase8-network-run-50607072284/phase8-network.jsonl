@@ -1,0 +1,12 @@
+{"Time":"2026-12-20T09:26:00.558908721Z","Action":"start","Package":"github.com/zelodroid/control-plane/internal/httpapi"}
+{"Time":"2026-12-20T09:26:00.856663398Z","Action":"run","Package":"github.com/zelodroid/control-plane/internal/httpapi","Test":"TestPhase8NetworkE2E"}
+{"Time":"2026-12-20T09:26:00.856722783Z","Action":"output","Package":"github.com/zelodroid/control-plane/internal/httpapi","Test":"TestPhase8NetworkE2E","Output":"=== RUN   TestPhase8NetworkE2E\n","OutputType":"frame"}
+{"Time":"2026-12-20T09:26:00.864546036Z","Action":"output","Package":"github.com/zelodroid/control-plane/internal/httpapi","Test":"TestPhase8NetworkE2E","Output":"2026/12/20 09:26:00 goose: no migrations to run. current version: 18\n"}
+{"Time":"2026-12-20T09:26:16.57443429Z","Action":"output","Package":"github.com/zelodroid/control-plane/internal/httpapi","Test":"TestPhase8NetworkE2E","Output":"    phase8_network_test.go:177: profile a89ebad8-512b-4d89-8c05-5132eafca467: private namespace, ADB and approved egress passed\n"}
+{"Time":"2026-12-20T09:26:18.331533982Z","Action":"output","Package":"github.com/zelodroid/control-plane/internal/httpapi","Test":"TestPhase8NetworkE2E","Output":"    phase8_network_test.go:177: profile a37895fd-8f56-4979-b98d-56552f5b60fb: private namespace, ADB and approved egress passed\n"}
+{"Time":"2026-12-20T09:26:41.035371193Z","Action":"output","Package":"github.com/zelodroid/control-plane/internal/httpapi","Test":"TestPhase8NetworkE2E","Output":"    phase8_network_test.go:203: gateway freeze destroyed only its cable; upstream outage closed approved TCP transport\n"}
+{"Time":"2026-12-20T09:26:41.49635148Z","Action":"output","Package":"github.com/zelodroid/control-plane/internal/httpapi","Test":"TestPhase8NetworkE2E","Output":"--- PASS: TestPhase8NetworkE2E (40.64s)\n","OutputType":"frame"}
+{"Time":"2026-12-20T09:26:41.496442707Z","Action":"pass","Package":"github.com/zelodroid/control-plane/internal/httpapi","Test":"TestPhase8NetworkE2E","Elapsed":40.64}
+{"Time":"2026-12-20T09:26:41.496459091Z","Action":"output","Package":"github.com/zelodroid/control-plane/internal/httpapi","Output":"PASS\n","OutputType":"frame"}
+{"Time":"2026-12-20T09:26:41.510761921Z","Action":"output","Package":"github.com/zelodroid/control-plane/internal/httpapi","Output":"ok  \tgithub.com/zelodroid/control-plane/internal/httpapi\t40.952s\n"}
+{"Time":"2026-12-20T09:26:41.510809771Z","Action":"pass","Package":"github.com/zelodroid/control-plane/internal/httpapi","Elapsed":40.952}
