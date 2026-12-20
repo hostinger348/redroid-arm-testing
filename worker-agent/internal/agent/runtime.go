@@ -32,6 +32,8 @@ type RuntimeConfig struct {
 	SlotDiskGiB          int
 	SnapshotRegistry     string
 	SnapshotHelperImage  string
+	GatewayImage         string
+	GatewayConfigDir     string
 }
 
 // runCommand is replaceable in tests.

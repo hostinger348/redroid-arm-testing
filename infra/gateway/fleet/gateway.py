@@ -1,0 +1,211 @@
+"""Per-profile gateway. SOCKS5 is the only external transport, including DNS."""
+import ipaddress
+import json
+import os
+import select
+import socket
+import socketserver
+import struct
+import subprocess
+import threading
+import time
+
+
+def read_exact(sock, size):
+    result = bytearray()
+    while len(result) < size:
+        chunk = sock.recv(size - len(result))
+        if not chunk:
+            raise OSError("connection closed")
+        result.extend(chunk)
+    return bytes(result)
+
+
+class Gateway:
+    def __init__(self, slot, config):
+        self.address = f"10.0.{slot}.1"
+        self.phone = f"10.0.{slot}.2"
+        self.interface = f"zelo{slot}g"
+        self.proxy = (str(ipaddress.IPv4Address(config["proxy_ip"])), int(config["proxy_port"]))
+        self.dns = str(ipaddress.IPv4Address(config["dns_ip"]))
+        self.username = config.get("username", "").encode()
+        self.password = config.get("password", "").encode()
+        if not 1 <= self.proxy[1] <= 65535 or len(self.username) > 255 or len(self.password) > 255:
+            raise ValueError("invalid gateway configuration")
+        if bool(self.username) != bool(self.password):
+            raise ValueError("incomplete SOCKS authentication")
+        self.healthy = threading.Event()
+
+    def connect(self, address, port):
+        sock = socket.create_connection(self.proxy, timeout=3)
+        try:
+            method = 2 if self.username else 0
+            sock.sendall(bytes([5, 1, method]))
+            if read_exact(sock, 2) != bytes([5, method]):
+                raise OSError("SOCKS negotiation failed")
+            if method == 2:
+                sock.sendall(bytes([1, len(self.username)]) + self.username + bytes([len(self.password)]) + self.password)
+                if read_exact(sock, 2) != b"\x01\x00":
+                    raise OSError("SOCKS authentication failed")
+            sock.sendall(b"\x05\x01\x00\x01" + socket.inet_aton(address) + struct.pack("!H", port))
+            header = read_exact(sock, 4)
+            if header[:3] != b"\x05\x00\x00":
+                raise OSError("SOCKS connection refused")
+            if header[3] == 1:
+                read_exact(sock, 4)
+            elif header[3] == 4:
+                read_exact(sock, 16)
+            elif header[3] == 3:
+                read_exact(sock, read_exact(sock, 1)[0])
+            else:
+                raise OSError("invalid SOCKS reply")
+            read_exact(sock, 2)
+            return sock
+        except Exception:
+            sock.close()
+            raise
+
+    def resolve(self, query):
+        with self.connect(self.dns, 53) as sock:
+            sock.sendall(struct.pack("!H", len(query)) + query)
+            reply = read_exact(sock, struct.unpack("!H", read_exact(sock, 2))[0])
+            if len(reply) < 12 or reply[:2] != query[:2] or not reply[2] & 128:
+                raise OSError("invalid DNS response")
+            return reply
+
+    def update_health(self):
+        # Query through the same SOCKS and resolver used by application DNS.
+        query = b"\x01\x00\x01\x00\x00\x01\x00\x00\x00\x00\x00\x00\x07example\x03com\x00\x00\x01\x00\x01"
+        while True:
+            try:
+                reply = self.resolve(query)
+                if reply[3] & 15 or reply[6:8] == b"\x00\x00":
+                    raise OSError("DNS canary failed")
+                self.healthy.set()
+            except OSError:
+                self.healthy.clear()
+            time.sleep(2)
+
+    def firewall(self):
+        def ipt(*args):
+            subprocess.run(["iptables", *args], check=True)
+
+        # Never forward packets. All external connections originate from the
+        # gateway process and are restricted to the approved SOCKS endpoint.
+        for chain in ("INPUT", "OUTPUT", "FORWARD"):
+            ipt("-P", chain, "DROP")
+            subprocess.run(["ip6tables", "-P", chain, "DROP"], check=True)
+        for chain, interface in (("INPUT", "-i"), ("OUTPUT", "-o")):
+            ipt("-A", chain, interface, "lo", "-j", "ACCEPT")
+            ipt("-A", chain, "-m", "conntrack", "--ctstate", "ESTABLISHED,RELATED", "-j", "ACCEPT")
+        ipt("-A", "OUTPUT", "-d", self.proxy[0], "-p", "tcp", "--dport", str(self.proxy[1]), "-j", "ACCEPT")
+        ipt("-A", "OUTPUT", "-o", self.interface, "-d", self.phone, "-p", "tcp", "--dport", "5555", "-j", "ACCEPT")
+        ipt("-A", "INPUT", "-i", self.interface, "-p", "udp", "--sport", "68", "--dport", "67", "-j", "ACCEPT")
+        ipt("-A", "OUTPUT", "-o", self.interface, "-p", "udp", "--sport", "67", "--dport", "68", "-j", "ACCEPT")
+        for protocol, port in (("udp", "53"), ("tcp", "53"), ("tcp", "12345"), ("tcp", "8080")):
+            ipt("-A", "INPUT", "-i", self.interface, "-s", self.phone, "-p", protocol, "--dport", port, "-j", "ACCEPT")
+        bridge_host = subprocess.check_output(["ip", "route", "show", "default"], text=True).split()[2]
+        ipt("-A", "INPUT", "-i", "eth0", "-s", bridge_host, "-p", "tcp", "--dport", "5555", "-j", "ACCEPT")
+        ipt("-t", "nat", "-A", "PREROUTING", "-i", self.interface, "-s", self.phone, "!", "-d", self.address, "-p", "tcp", "!", "--dport", "53", "-j", "REDIRECT", "--to-ports", "12345")
+
+    def relay(self, left, right, require_healthy=True):
+        with right:
+            left.settimeout(3)
+            right.settimeout(3)
+            while not require_healthy or self.healthy.is_set():
+                readable, _, _ = select.select([left, right], [], [], 1)
+                for source in readable:
+                    data = source.recv(65536)
+                    if not data:
+                        return
+                    (right if source is left else left).sendall(data)
+
+    def serve(self):
+        # The helper creates the phone-facing veth after Docker starts us.
+        deadline = time.monotonic() + 30
+        while not os.path.exists(f"/sys/class/net/{self.interface}"):
+            if time.monotonic() >= deadline:
+                raise OSError("gateway cable missing")
+            time.sleep(0.1)
+        self.firewall()
+        # Ethernet's DHCP client receives the same address and gateway DNS
+        # that the host provisioned, including after Android restarts netd.
+        dhcp = subprocess.Popen(["dnsmasq", "--no-daemon", "--port=0", "--bind-interfaces",
+                                 "--interface=" + self.interface, "--dhcp-authoritative",
+                                 "--dhcp-range=" + self.phone + "," + self.phone + ",255.255.255.252,1h",
+                                 "--dhcp-option=3," + self.address, "--dhcp-option=6," + self.address])
+        gateway = self
+
+        class DNSUDP(socketserver.BaseRequestHandler):
+            def handle(self):
+                query, listener = self.request
+                if gateway.healthy.is_set() and 12 <= len(query) <= 4096:
+                    try:
+                        listener.sendto(gateway.resolve(query), self.client_address)
+                    except OSError:
+                        pass
+
+        class DNSTCP(socketserver.BaseRequestHandler):
+            def handle(self):
+                self.request.settimeout(3)
+                if gateway.healthy.is_set():
+                    try:
+                        query = read_exact(self.request, struct.unpack("!H", read_exact(self.request, 2))[0])
+                        reply = gateway.resolve(query)
+                        self.request.sendall(struct.pack("!H", len(reply)) + reply)
+                    except OSError:
+                        pass
+
+        class Transparent(socketserver.BaseRequestHandler):
+            def handle(self):
+                if gateway.healthy.is_set():
+                    try:
+                        original = self.request.getsockopt(socket.SOL_IP, 80, 16)
+                        port = struct.unpack("!H", original[2:4])[0]
+                        addr = socket.inet_ntoa(original[4:8])
+                        # Never expose gateway, host-local or private services
+                        # through the application transport.
+                        if ipaddress.IPv4Address(addr).is_global and port != 53:
+                            gateway.relay(self.request, gateway.connect(addr, port))
+                    except OSError:
+                        pass
+
+        class ADB(socketserver.BaseRequestHandler):
+            def handle(self):
+                try:
+                    gateway.relay(self.request, socket.create_connection((gateway.phone, 5555), timeout=3), False)
+                except OSError:
+                    pass
+
+        class Health(socketserver.BaseRequestHandler):
+            def handle(self):
+                self.request.settimeout(1)
+                try:
+                    self.request.recv(1024)
+                    status = b"200 OK" if gateway.healthy.is_set() else b"503 Unavailable"
+                    self.request.sendall(b"HTTP/1.1 " + status + b"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                except OSError:
+                    pass
+
+        class TCP(socketserver.ThreadingTCPServer):
+            allow_reuse_address = True
+            daemon_threads = True
+
+        class UDP(socketserver.ThreadingUDPServer):
+            daemon_threads = True
+
+        servers = [UDP((self.address, 53), DNSUDP), TCP((self.address, 53), DNSTCP),
+                   TCP((self.address, 12345), Transparent), TCP(("0.0.0.0", 5555), ADB),
+                   TCP((self.address, 8080), Health)]
+        for server in servers:
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+        threading.Thread(target=self.update_health, daemon=True).start()
+        # A lost DHCP service also invalidates the gateway heartbeat.
+        dhcp.wait()
+        self.healthy.clear()
+        raise OSError("gateway DHCP service stopped")
+
+
+if __name__ == "__main__":
+    with open("/run/gateway/config.json", encoding="utf-8") as file:
+        Gateway(int(os.environ["SLOT"]), json.load(file)).serve()

@@ -58,6 +58,7 @@ type Agent struct {
 	workerID          string
 	now               func() time.Time
 	schedulerCapacity func(context.Context) int
+	gatewayWatchdog   func(context.Context)
 }
 
 // New builds an agent from config. Failed commands are reported honestly by
@@ -116,6 +117,9 @@ func (a *Agent) Run(ctx context.Context) error {
 	a.http, err = a.buildClient(identity, true)
 	if err != nil {
 		return err
+	}
+	if a.gatewayWatchdog != nil {
+		go a.gatewayWatchdog(ctx)
 	}
 
 	return a.heartbeatLoop(ctx)

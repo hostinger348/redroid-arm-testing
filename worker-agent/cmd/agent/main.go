@@ -40,6 +40,8 @@ func run() error {
 		slotDiskGiB          = flag.Int("slot-disk-gib", 20, "working disk budget per scheduled profile (GiB)")
 		snapshotRegistry     = flag.String("snapshot-registry", "", "local OCI registry host:port; enables snapshots")
 		snapshotHelper       = flag.String("snapshot-helper-image", "ubuntu:24.04", "helper image with GNU tar for volume checkpoints")
+		gatewayImage         = flag.String("gateway-image", "", "per-profile fail-closed gateway image")
+		gatewayConfigDir     = flag.String("gateway-config-dir", "", "directory of approved per-profile gateway configurations")
 	)
 	flag.Parse()
 	if *multiProfileCapacity < 0 || *multiProfileCapacity > 100 {
@@ -53,6 +55,9 @@ func run() error {
 	}
 	if *snapshotRegistry != "" && *multiProfileCapacity == 0 {
 		return fmt.Errorf("snapshot storage requires isolated runtime slots")
+	}
+	if (*gatewayImage == "") != (*gatewayConfigDir == "") || (*gatewayImage != "" && *multiProfileCapacity == 0) {
+		return fmt.Errorf("gateway isolation requires an image, configuration directory and isolated runtime slots")
 	}
 
 	capabilitiesMap, err := loadCapabilities(*capabilities)
@@ -85,6 +90,8 @@ func run() error {
 		SlotDiskGiB:          *slotDiskGiB,
 		SnapshotRegistry:     *snapshotRegistry,
 		SnapshotHelperImage:  *snapshotHelper,
+		GatewayImage:         *gatewayImage,
+		GatewayConfigDir:     *gatewayConfigDir,
 	})
 	return instance.Run(ctx)
 }

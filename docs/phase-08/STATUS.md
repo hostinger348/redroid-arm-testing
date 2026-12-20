@@ -213,3 +213,22 @@ rejection, retention and volume purge passed. Snapshot E2E 107.33s. Evidence:
 
 Final audit complete for Steps 2 and 3. Physical multi-host and p95 distribution
 verification remain recorded in the final Phase 8 cluster/load acceptance.
+
+### Step 4 implementation under verification
+
+The isolated worker can provision a phone without a Docker bridge, attach a
+dedicated gateway through a host-created `/30` veth pair and publish ADB only
+through the gateway on host loopback. Gateway transport uses SOCKS5 for TCP
+and DNS, with a DNS canary controlling availability. The gateway has default
+deny forwarding and the host independently checks its heartbeat; a stale
+gateway is removed to destroy the virtual cable. Snapshot restore shares the
+same container creation path.
+
+The lab builds `infra/gateway/fleet` and enables the mode using `--gateway-image`
+and `--gateway-config-dir`. A private `<profile-uuid>.json` file must be supplied
+by the operator for each isolated profile, with `proxy_ip`, `proxy_port` and
+`dns_ip`, plus optional `username` and `password`. The worker refuses missing
+or invalid configuration in gateway mode. The fixture provides an isolated
+SOCKS proxy and deterministic DNS; production provider provisioning is a later
+Phase 8 dependency. Step 4 remains open pending ARM64 and full product network
+acceptance. Step 5 has not started.

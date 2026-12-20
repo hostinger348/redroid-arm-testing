@@ -95,7 +95,14 @@ func isolatedTarget(ctx context.Context, cfg RuntimeConfig, id string) (runtimeT
 	if err != nil || slot < 1 || slot > cfg.MultiProfileCapacity {
 		return runtimeTarget{}, fmt.Errorf("profile has no valid reserved runtime slot")
 	}
-	port, err := runCommand(ctx, cfg.DockerBinary, "port", name, "5555/tcp")
+	portOwner := name
+	if cfg.GatewayImage != "" {
+		portOwner = gatewayName(name)
+		if err := checkGateway(ctx, cfg, name); err != nil {
+			return runtimeTarget{}, err
+		}
+	}
+	port, err := runCommand(ctx, cfg.DockerBinary, "port", portOwner, "5555/tcp")
 	if err != nil {
 		return runtimeTarget{}, err
 	}
@@ -119,8 +126,12 @@ func registerMultiProfileRuntime(a *Agent, cfg RuntimeConfig) {
 	}
 	a.cfg.Capabilities["multi_profile_runtime"] = true
 	a.cfg.Capabilities["runtime_capacity"] = cfg.MultiProfileCapacity
+	a.cfg.Capabilities["network_isolation"] = cfg.GatewayImage != ""
 	a.schedulerCapacity = func(ctx context.Context) int { return availableSchedulerCapacity(ctx, cfg) }
 	var lifecycle sync.Mutex
+	if cfg.GatewayImage != "" {
+		a.gatewayWatchdog = func(ctx context.Context) { watchGateways(ctx, cfg, &lifecycle) }
+	}
 
 	// Existing app, screen, input and automation executors share precisely the
 	// same target resolution. No request can fall back to the legacy serial.
@@ -258,6 +269,11 @@ func availableSchedulerCapacity(ctx context.Context, cfg RuntimeConfig) int {
 }
 
 func removeIsolatedContainer(ctx context.Context, cfg RuntimeConfig, name string) error {
+	if cfg.GatewayImage != "" {
+		if err := removeGateway(ctx, cfg, name); err != nil {
+			return err
+		}
+	}
 	matching, err := runCommand(ctx, cfg.DockerBinary, "ps", "-a", "--filter", "name=^/"+name+"$", "--format", `{{.Names}} {{.Label "`+slotLabel+`"}}`)
 	if err != nil {
 		return err
@@ -309,7 +325,16 @@ func createIsolatedContainer(ctx context.Context, cfg RuntimeConfig, id string, 
 		if err := validateBinderSlot(ctx, cfg.BinderRoot, slot); err != nil {
 			return runtimeTarget{}, err
 		}
-		args := []string{"run", "-d", "--privileged", "--name", name, "--label", slotLabel + "=" + strconv.Itoa(slot), "--cpus", "2", "--memory", "2g", "-p", "127.0.0.1::5555", "-v", storage.Volume + ":/data", "-v", binder + ":/dev/binderfs"}
+		args := []string{"run", "-d", "--privileged", "--name", name, "--label", slotLabel + "=" + strconv.Itoa(slot), "--cpus", "2", "--memory", "2g"}
+		if cfg.GatewayImage != "" {
+			if err := startGateway(ctx, cfg, id, slot); err != nil {
+				return runtimeTarget{}, err
+			}
+			args = append(args, "--network", "none")
+		} else {
+			args = append(args, "-p", "127.0.0.1::5555")
+		}
+		args = append(args, "-v", storage.Volume+":/data", "-v", binder+":/dev/binderfs")
 		for _, node := range []string{"binder", "hwbinder", "vndbinder"} {
 			args = append(args, "-v", filepath.Join(binder, node)+":/dev/"+node)
 		}
@@ -321,6 +346,16 @@ func createIsolatedContainer(ctx context.Context, cfg RuntimeConfig, id string, 
 				return runtimeTarget{}, fmt.Errorf("%v; cleanup: %w", err, removeErr)
 			}
 			return runtimeTarget{}, err
+		}
+		if cfg.GatewayImage != "" {
+			if err := connectGateway(ctx, cfg, name, slot); err != nil {
+				cleanup, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+				defer cancel()
+				if removeErr := removeIsolatedContainer(cleanup, cfg, name); removeErr != nil {
+					return runtimeTarget{}, fmt.Errorf("%v; cleanup: %w", err, removeErr)
+				}
+				return runtimeTarget{}, err
+			}
 		}
 		target, err := isolatedTarget(ctx, cfg, id)
 		if err != nil {

@@ -136,6 +136,15 @@ jobs:
         run: |
           cd control-plane
           go test ./... -count=1
+      - name: Verify per-profile gateway and fail-closed runtime
+        run: |
+          set -euo pipefail
+          docker build -t zelodroid-fleet-gateway:lab infra/gateway/fleet
+          export ZELODROID_E2E_GATEWAY_IMAGE=zelodroid-fleet-gateway:lab
+          export ZELODROID_E2E_WORKER_BINARY="$RUNNER_TEMP/phase8-worker"
+          mkdir -p "$GITHUB_WORKSPACE/evidence"
+          cd control-plane
+          go test ./internal/httpapi -run '^TestPhase8NetworkE2E$' -timeout 8m -count=1 -json | tee "$GITHUB_WORKSPACE/evidence/phase8-network.jsonl"
       - name: Rolling batch and warm-pool E2E
         run: |
           set -euo pipefail
@@ -175,6 +184,9 @@ jobs:
       - name: Runtime diagnostics and cleanup
         if: always()
         run: |
+          docker ps -a --filter label=com.zelodroid.gateway-profile --format '{{.Names}}' | while read -r container; do
+            docker rm -f "$container" || true
+          done
           docker ps -a --filter label=com.zelodroid.runtime-slot --format '{{.Names}}' | while read -r container; do
             docker logs --tail 100 "$container" || true
             docker rm -f "$container" || true
