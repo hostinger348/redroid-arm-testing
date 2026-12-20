@@ -142,6 +142,7 @@ func (a *API) WorkerRouter() http.Handler {
 		r.Post("/v1/workers/{id}/commands/{command_id}/artifacts", a.workerWorkflowArtifact)
 		r.Post("/v1/workers/{id}/commands/{command_id}/snapshot", a.workerUploadSnapshot)
 		r.Get("/v1/workers/{id}/commands/{command_id}/snapshot", a.workerDownloadSnapshot)
+		r.Head("/v1/workers/{id}/commands/{command_id}/snapshot", a.workerDownloadSnapshot)
 		r.Post("/v1/workers/{id}/commands/{command_id}/result", a.workerCommandResult)
 	})
 	router.NotFound(func(w http.ResponseWriter, r *http.Request) {

@@ -167,6 +167,16 @@ func (a *API) workerDownloadSnapshot(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, r, 503, "artifact_unavailable", "Snapshot storage is unavailable.")
 		return
 	}
+	if r.Method == http.MethodHead {
+		stat, err := store.client.StatObject(r.Context(), store.bucket, item.objectKey(), minio.StatObjectOptions{})
+		if err != nil || item.ref != "s3://"+store.bucket+"/"+item.objectKey() || stat.Size != item.size {
+			httpx.Fail(w, r, 502, "artifact_unavailable", "Canonical snapshot object is missing or has invalid size.")
+			return
+		}
+		w.Header().Set("X-ZeloDroid-Sha256", item.digest)
+		w.WriteHeader(200)
+		return
+	}
 	key, err := snapshotKey(item.scope())
 	if err != nil {
 		httpx.Fail(w, r, 503, "snapshot_key_unavailable", "Snapshot encryption is unavailable.")

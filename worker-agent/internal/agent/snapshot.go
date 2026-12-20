@@ -70,9 +70,17 @@ func registerSnapshotExecutors(a *Agent, cfg RuntimeConfig, lifecycle *sync.Mute
 		}
 		result["marker"] = payload.Marker
 		result["marker_verified"] = true
+		if digest, ok := result["sha256"].(string); ok && len(digest) == 64 {
+			cacheErr := saveSnapshotCache(a.cfg.StateDir, dir, digest, manifest)
+			result["local_cache"] = cacheErr == nil
+			if cacheErr != nil {
+				fmt.Fprintln(os.Stderr, "[snapshot] local cache unavailable; S3 artifact retained")
+			}
+		}
 		return result, nil
 	})
 	a.RegisterExecutor("backup.restore", func(parent context.Context, command Command) (map[string]any, error) {
+		started := time.Now()
 		payload, err := parseSnapshotCommand(command)
 		if err != nil {
 			return nil, err
@@ -87,19 +95,48 @@ func registerSnapshotExecutors(a *Agent, cfg RuntimeConfig, lifecycle *sync.Mute
 			return nil, err
 		}
 		defer os.RemoveAll(dir)
-		archivePath := filepath.Join(dir, "snapshot.tar.gz")
-		archive, err := os.OpenFile(archivePath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
-		if err != nil {
-			return nil, err
+		dataDir := dir
+		cacheHit := false
+		var manifest snapshotManifest
+		if _, statErr := os.Stat(cachePath(a.cfg.StateDir, payload.BackupID)); statErr == nil {
+			// The control plane checks that this restore is authorized and its
+			// canonical object is still available. Cache contents authenticate
+			// against that exact encrypted object digest.
+			metadata, err := a.snapshotTransfer(ctx, command, http.MethodHead, nil)
+			if err != nil {
+				return nil, err
+			}
+			if metadata["sha256"] != payload.SHA256 {
+				return nil, fmt.Errorf("snapshot cache digest no longer matches canonical object")
+			}
+			cacheDir := filepath.Join(dir, "cache")
+			if err := os.Mkdir(cacheDir, 0700); err != nil {
+				return nil, err
+			}
+			cached, err := loadSnapshotCache(a.cfg.StateDir, cacheDir, payload)
+			if err == nil {
+				if _, inspectErr := runCommand(ctx, cfg.DockerBinary, "image", "inspect", cached.ImageID); inspectErr == nil {
+					manifest = cached
+					dataDir = cacheDir
+					cacheHit = true
+				}
+			}
 		}
-		_, err = a.snapshotTransfer(ctx, command, http.MethodGet, archive)
-		archive.Close()
-		if err != nil {
-			return nil, err
-		}
-		manifest, err := readSnapshotArchive(archivePath, dir)
-		if err != nil {
-			return nil, err
+		if !cacheHit {
+			archivePath := filepath.Join(dir, "snapshot.tar.gz")
+			archive, err := os.OpenFile(archivePath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+			if err != nil {
+				return nil, err
+			}
+			_, err = a.snapshotTransfer(ctx, command, http.MethodGet, archive)
+			archive.Close()
+			if err != nil {
+				return nil, err
+			}
+			manifest, err = readSnapshotArchive(archivePath, dir)
+			if err != nil {
+				return nil, err
+			}
 		}
 		baseID, err := runCommand(ctx, cfg.DockerBinary, "image", "inspect", "--format", "{{.Id}}", cfg.RedroidImage)
 		if err != nil {
@@ -149,15 +186,18 @@ func registerSnapshotExecutors(a *Agent, cfg RuntimeConfig, lifecycle *sync.Mute
 		if _, err := runCommand(ctx, cfg.DockerBinary, "tag", manifest.ImageID, snapshotTag(cfg, payload.BackupID)); err != nil {
 			return nil, err
 		}
-		if _, err := runCommand(ctx, cfg.DockerBinary, "push", snapshotTag(cfg, payload.BackupID)); err != nil {
-			return nil, err
+		if !cacheHit {
+			if _, err := runCommand(ctx, cfg.DockerBinary, "push", snapshotTag(cfg, payload.BackupID)); err != nil {
+				return nil, err
+			}
 		}
 		if _, err := runCommand(ctx, cfg.DockerBinary, "volume", "create", storage.Volume); err != nil {
 			return nil, err
 		}
-		if _, err := runCommand(ctx, cfg.DockerBinary, "run", "--rm", "--network", "none", "-v", storage.Volume+":/data", "-v", dir+":/work:ro", cfg.SnapshotHelperImage, "tar", "--numeric-owner", "--acls", "--xattrs", "-C", "/data", "-xpf", "/work/data.tar"); err != nil {
+		if _, err := runCommand(ctx, cfg.DockerBinary, "run", "--rm", "--network", "none", "-v", storage.Volume+":/data", "-v", dataDir+":/work:ro", cfg.SnapshotHelperImage, "tar", "--numeric-owner", "--acls", "--xattrs", "-C", "/data", "-xpf", "/work/data.tar"); err != nil {
 			return nil, err
 		}
+		bootStarted := time.Now()
 		lifecycle.Lock()
 		target, err := createIsolatedContainer(ctx, cfg, payload.DeviceID, storage)
 		lifecycle.Unlock()
@@ -175,6 +215,12 @@ func registerSnapshotExecutors(a *Agent, cfg RuntimeConfig, lifecycle *sync.Mute
 			return nil, err
 		}
 		committed = true
+		bootSeconds := time.Since(bootStarted).Seconds()
+		if !cacheHit && len(payload.SHA256) == 64 {
+			if err := saveSnapshotCache(a.cfg.StateDir, dataDir, payload.SHA256, manifest); err != nil {
+				fmt.Fprintln(os.Stderr, "[snapshot] restored snapshot cache unavailable")
+			}
+		}
 		// The previous volume stays intact until the new Android has booted,
 		// verified its embedded marker and committed the storage pointer.
 		cleanup, stop := context.WithTimeout(context.Background(), 30*time.Second)
@@ -183,7 +229,7 @@ func registerSnapshotExecutors(a *Agent, cfg RuntimeConfig, lifecycle *sync.Mute
 		if strings.HasPrefix(old.Image, "zelodroid-restored:"+payload.DeviceID+"-") {
 			_ = removeSnapshotImage(cleanup, cfg, old.Image)
 		}
-		return map[string]any{"marker": payload.Marker, "marker_verified": true, "serial": target.serial, "slot": target.slot, "ready": true}, nil
+		return map[string]any{"marker": payload.Marker, "marker_verified": true, "serial": target.serial, "slot": target.slot, "ready": true, "cache_hit": cacheHit, "boot_seconds": bootSeconds, "restore_seconds": time.Since(started).Seconds()}, nil
 	})
 	a.RegisterExecutor("backup.delete", func(ctx context.Context, command Command) (map[string]any, error) {
 		payload, err := parseSnapshotCommand(command)
@@ -194,6 +240,9 @@ func registerSnapshotExecutors(a *Agent, cfg RuntimeConfig, lifecycle *sync.Mute
 			return nil, err
 		}
 		if err := removeSnapshotImage(ctx, cfg, snapshotTag(cfg, payload.BackupID)); err != nil {
+			return nil, err
+		}
+		if err := os.Remove(cachePath(a.cfg.StateDir, payload.BackupID)); err != nil && !os.IsNotExist(err) {
 			return nil, err
 		}
 		return map[string]any{"deleted": true}, nil

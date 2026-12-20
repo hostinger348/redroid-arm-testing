@@ -39,6 +39,7 @@ type snapshotPayload struct {
 	RestoreID string `json:"restore_id"`
 	Marker    string `json:"marker"`
 	Format    string `json:"snapshot_format"`
+	SHA256    string `json:"sha256"`
 }
 
 func ValidateSnapshotRegistry(registry string) error {
@@ -138,6 +139,10 @@ func snapshotTag(cfg RuntimeConfig, backup string) string {
 }
 
 func writeSnapshotArchive(path string, manifest snapshotManifest, dir string) error {
+	return writeSnapshotBundle(path, manifest, dir, []string{"image.tar", "data.tar"})
+}
+
+func writeSnapshotBundle(path string, manifest snapshotManifest, dir string, parts []string) error {
 	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
 		return err
@@ -160,7 +165,7 @@ func writeSnapshotArchive(path string, manifest snapshotManifest, dir string) er
 	if _, err := archive.Write(data); err != nil {
 		return err
 	}
-	for _, name := range []string{"image.tar", "data.tar"} {
+	for _, name := range parts {
 		part, err := os.Open(filepath.Join(dir, name))
 		if err != nil {
 			return err
@@ -187,6 +192,10 @@ func writeSnapshotArchive(path string, manifest snapshotManifest, dir string) er
 }
 
 func readSnapshotArchive(path, dir string) (snapshotManifest, error) {
+	return readSnapshotBundle(path, dir, true)
+}
+
+func readSnapshotBundle(path, dir string, requireImage bool) (snapshotManifest, error) {
 	var manifest snapshotManifest
 	file, err := os.Open(path)
 	if err != nil {
@@ -239,7 +248,7 @@ func readSnapshotArchive(path, dir string) (snapshotManifest, error) {
 			return manifest, fmt.Errorf("unexpected snapshot archive entry")
 		}
 	}
-	if !seen["manifest.json"] || !seen["image.tar"] || !seen["data.tar"] {
+	if !seen["manifest.json"] || (requireImage && !seen["image.tar"]) || !seen["data.tar"] {
 		return manifest, fmt.Errorf("snapshot archive is incomplete")
 	}
 	return manifest, nil
@@ -272,6 +281,9 @@ func (a *Agent) snapshotTransfer(ctx context.Context, command Command, method st
 	if resp.StatusCode != 200 && resp.StatusCode != 201 {
 		data, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
 		return nil, fmt.Errorf("snapshot transfer returned HTTP %d: %s", resp.StatusCode, data)
+	}
+	if method == http.MethodHead {
+		return map[string]any{"sha256": resp.Header.Get("X-ZeloDroid-Sha256")}, nil
 	}
 	if method == http.MethodPost {
 		var result map[string]any

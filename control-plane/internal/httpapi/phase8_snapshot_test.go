@@ -17,8 +17,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/credentials"
+	"github.com/zelodroid/control-plane/internal/worker"
 )
 
 func TestPhase8SnapshotLifecycleE2E(t *testing.T) {
@@ -110,7 +112,9 @@ func TestPhase8SnapshotLifecycleE2E(t *testing.T) {
 	}
 	call := func(method, path string, body any, status int) httpResult {
 		result := we.env.request(t, method, path, admin.Token, body, nil)
-		requireStatus(t, result, status)
+		if result.Status != status {
+			t.Fatalf("%s %s returned %d, expected %d: %s", method, path, result.Status, status, result.Body)
+		}
 		return result
 	}
 	serial := func() string {
@@ -205,7 +209,7 @@ func TestPhase8SnapshotLifecycleE2E(t *testing.T) {
 	wait("apps.uninstall", 60*time.Second)
 	call(http.MethodPost, base+"/stop", nil, 200)
 	wait("device.stop", 60*time.Second)
-	restore := func() string {
+	restore := func(expectCache bool) string {
 		begin := time.Now()
 		result := call(http.MethodPost, base+"/snapshots/"+backupID+"/restore", nil, 201)
 		restoreID := nestedID(t, result.Body, "restore", "id")
@@ -220,10 +224,22 @@ func TestPhase8SnapshotLifecycleE2E(t *testing.T) {
 		if err := json.Unmarshal(apps.Body, &packages); err != nil || !slices.Contains(packages.Packages, packageName) {
 			t.Fatal("snapshot did not recover installed APK")
 		}
-		t.Logf("snapshot restore verified in %.2fs", time.Since(begin).Seconds())
+		var raw []byte
+		if err := we.env.pool.QueryRow(context.Background(), `SELECT result FROM worker_commands WHERE type='backup.restore' AND payload->>'restore_id'=$1`, restoreID).Scan(&raw); err != nil {
+			t.Fatal(err)
+		}
+		var timing struct {
+			CacheHit       bool    `json:"cache_hit"`
+			BootSeconds    float64 `json:"boot_seconds"`
+			RestoreSeconds float64 `json:"restore_seconds"`
+		}
+		if err := json.Unmarshal(raw, &timing); err != nil || timing.CacheHit != expectCache || timing.BootSeconds <= 0 {
+			t.Fatalf("unexpected restore cache/timing evidence: %s", raw)
+		}
+		t.Logf("snapshot restore verified in %.2fs, worker %.2fs, boot %.2fs, cache hit=%t", time.Since(begin).Seconds(), timing.RestoreSeconds, timing.BootSeconds, timing.CacheHit)
 		return restoreID
 	}
-	firstRestore := restore()
+	firstRestore := restore(true)
 	call(http.MethodPost, base+"/stop", nil, 200)
 	wait("device.stop", 60*time.Second)
 	// A corrupt canonical object must fail before the existing volume is changed.
@@ -250,7 +266,9 @@ func TestPhase8SnapshotLifecycleE2E(t *testing.T) {
 	}
 	// Simulate a new host by clearing only this fixture's named image and volume,
 	// using a distinct enrolled worker and its independent state directory.
-	call(http.MethodPost, "/v1/workers/"+firstWorker+"/drain", nil, 200)
+	if _, err := worker.NewService(we.env.pool).Drain(context.Background(), uuid.MustParse(firstWorker)); err != nil {
+		t.Fatal(err)
+	}
 	tag := "127.0.0.1:5000/zelodroid/" + backupID + ":v1"
 	imageID, err := exec.Command("docker", "image", "inspect", "--format", "{{.Id}}", tag).Output()
 	if err != nil {
@@ -266,7 +284,7 @@ func TestPhase8SnapshotLifecycleE2E(t *testing.T) {
 		t.Fatal(err)
 	}
 	secondWorker := startWorker("snapshot-target")
-	_ = restore()
+	_ = restore(false)
 	var storageWorker string
 	if err := we.env.pool.QueryRow(context.Background(), `SELECT storage_worker_id::text FROM profiles WHERE id=$1`, id).Scan(&storageWorker); err != nil || storageWorker != secondWorker {
 		t.Fatalf("portable restore did not move storage affinity: %s %v", storageWorker, err)

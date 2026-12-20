@@ -11,12 +11,24 @@ func TestSnapshotArchiveAndStorageMapping(t *testing.T) {
 	dir := t.TempDir()
 	out := t.TempDir()
 	archive := filepath.Join(dir, "archive.gz")
+	manifest := snapshotManifest{Format: "oci-data-v1", Profile: id, Backup: id, Marker: "marker", BaseImage: "base", ImageID: "image"}
 	for _, name := range []string{"image.tar", "data.tar"} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(name), 0600); err != nil {
 			t.Fatal(err)
 		}
 	}
-	manifest := snapshotManifest{Format: "oci-data-v1", Profile: id, Backup: id, Marker: "marker", BaseImage: "base", ImageID: "image"}
+	if err := saveSnapshotCache(dir, dir, "verified-digest", manifest); err != nil {
+		t.Fatal(err)
+	}
+	cacheOut := t.TempDir()
+	payload := snapshotPayload{DeviceID: manifest.Profile, BackupID: manifest.Backup, SHA256: "verified-digest"}
+	if cached, err := loadSnapshotCache(dir, cacheOut, payload); err != nil || cached != manifest {
+		t.Fatalf("authenticated cache round trip: %+v %v", cached, err)
+	}
+	payload.SHA256 = "wrong-digest"
+	if _, err := loadSnapshotCache(dir, t.TempDir(), payload); err == nil {
+		t.Fatal("cache accepted mismatched canonical digest")
+	}
 	if err := writeSnapshotArchive(archive, manifest, dir); err != nil {
 		t.Fatal(err)
 	}
