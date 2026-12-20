@@ -75,3 +75,29 @@ The five-profile product gate must be green before the next implementation step.
 | `TestPhase8FiveProfileE2E` | PASS, 667.94s |
 
 Evidence is archived in the lab at `qa-evidence/phase8-fleet-run-50518533602/phase8-fleet.jsonl`. Product/lab comparison checked 15 changed implementation files with zero hash mismatches. This closes the initial runtime and scheduler foundation gate. Full Phase 8 remains open for the subsequent scope listed above.
+
+## Step 2 — Rolling batch scheduler and warm pool
+
+Implementation pending its ARM64 acceptance run. `rolling:true` on
+`POST /v1/fleets/run` queues explicit stopped, tenant-owned profiles (up to 10),
+with configured parallelism, optional approved `app_id` and optional warm
+profiles per Android/hardware combination. The durable queue is reconciled by
+one scheduler across API instances. It reserves profiles until worker-confirmed
+teardown, queues an APK install before execution when requested, and keeps the
+parent run active until all occupied slots are released. The existing Windows
+Workflows and Fleet CLI surfaces expose this mode.
+
+Workers publish a measured scheduler capacity bounded by configured slots,
+2 CPU cores, 2 GiB working memory and a default 20 GiB disk allowance per slot;
+the ARM64 lab fixture uses a smaller explicit 1 GiB disk budget. The scheduler
+pre-boots the actual queued profile with its own persistent state and tenant
+lease. Idle workers are validated every 60 seconds and unused warm profiles
+are evicted at 30 minutes. This warm pool is tied to queued batch demand; it
+never shares a live Android environment between profiles. Full gateway
+fail-closed enforcement and worker-loss reconciliation remain later Phase 8
+steps.
+
+Local PostgreSQL regression (migration 00017), worker suite, Windows typecheck
+and 144/144 vitest passed. The lab E2E gate exercises three real profiles behind
+one executing slot and a warm replacement slot, real APK installation, script
+execution, a due warm health check and confirmed cleanup.

@@ -136,14 +136,14 @@ jobs:
         run: |
           cd control-plane
           go test ./... -count=1
-      - name: Five-profile fleet and churn E2E
+      - name: Rolling batch and warm-pool E2E
         run: |
           set -euo pipefail
           export ZELODROID_E2E_WORKER_BINARY="$RUNNER_TEMP/phase8-worker"
           export ZELODROID_E2E_APK="$GITHUB_WORKSPACE/fixture/fixture.apk"
           mkdir -p "$GITHUB_WORKSPACE/evidence"
           cd control-plane
-          go test ./internal/httpapi -run '^TestPhase8FiveProfileE2E$' -timeout 25m -count=1 -json | tee "$GITHUB_WORKSPACE/evidence/phase8-fleet.jsonl"
+          go test ./internal/httpapi -run '^TestPhase8RollingFleetE2E$' -timeout 25m -count=1 -json | tee "$GITHUB_WORKSPACE/evidence/phase8-rolling.jsonl"
       - name: Runtime diagnostics and cleanup
         if: always()
         run: |

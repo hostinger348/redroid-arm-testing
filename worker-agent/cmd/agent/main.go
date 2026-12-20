@@ -37,10 +37,14 @@ func run() error {
 		multiProfileCapacity = flag.Int("runtime-slots", 0, "number of provisioned isolated Redroid slots (0 = legacy runtime)")
 		binderRoot           = flag.String("binder-root", "/var/lib/fleet/binderfs", "directory of provisioned per-slot binderfs mounts")
 		redroidImage         = flag.String("redroid-image", "", "pinned Redroid image reference")
+		slotDiskGiB          = flag.Int("slot-disk-gib", 20, "working disk budget per scheduled profile (GiB)")
 	)
 	flag.Parse()
 	if *multiProfileCapacity < 0 || *multiProfileCapacity > 100 {
 		return fmt.Errorf("runtime-slots must be in the range 0–100")
+	}
+	if *slotDiskGiB < 1 {
+		return fmt.Errorf("slot-disk-gib must be positive")
 	}
 
 	capabilitiesMap, err := loadCapabilities(*capabilities)
@@ -70,6 +74,7 @@ func run() error {
 		MultiProfileCapacity: *multiProfileCapacity,
 		BinderRoot:           *binderRoot,
 		RedroidImage:         *redroidImage,
+		SlotDiskGiB:          *slotDiskGiB,
 	})
 	return instance.Run(ctx)
 }

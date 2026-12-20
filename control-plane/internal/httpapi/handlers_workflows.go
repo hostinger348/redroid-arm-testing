@@ -32,6 +32,9 @@ type startWorkflowRequest struct {
 	Capture               string               `json:"capture"`
 	Selector              string               `json:"selector"`
 	Parallel              int                  `json:"parallel"`
+	Rolling               bool                 `json:"rolling,omitempty"`
+	WarmPool              int                  `json:"warm_pool,omitempty"`
+	AppID                 string               `json:"app_id,omitempty"`
 	RetentionDays         *int                 `json:"retention_days,omitempty"`
 	ScriptName            string               `json:"script_name"`
 	ScriptLanguage        string               `json:"script_language"`
@@ -48,15 +51,16 @@ type sessionSummary struct {
 	CreatedAt    time.Time       `json:"created_at"`
 	CompletedAt  *time.Time      `json:"completed_at,omitempty"`
 	Result       json.RawMessage `json:"result,omitempty"`
+	FleetState   *string         `json:"fleet_state,omitempty"`
 }
 
 func scanSession(row pgx.Row) (sessionSummary, error) {
 	var session sessionSummary
-	err := row.Scan(&session.ID, &session.RunID, &session.ProfileID, &session.State, &session.EvidenceMode, &session.CreatedAt, &session.CompletedAt, &session.Result)
+	err := row.Scan(&session.ID, &session.RunID, &session.ProfileID, &session.State, &session.EvidenceMode, &session.CreatedAt, &session.CompletedAt, &session.Result, &session.FleetState)
 	return session, err
 }
 
-const sessionColumns = `s.id,s.run_id,s.profile_id,s.state,s.evidence_mode,s.created_at,s.completed_at,s.result`
+const sessionColumns = `s.id,s.run_id,s.profile_id,s.state,s.evidence_mode,s.created_at,s.completed_at,s.result,s.rolling_state`
 
 func (a *API) listFleetSelectors(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"capability": []string{"app_testing", "account_management", "general"}, "purpose": []string{"app_testing", "account_management", "general"}, "status": []string{"ready", "running"}})
@@ -129,6 +133,15 @@ func (a *API) startWorkflow(w http.ResponseWriter, r *http.Request) {
 	var request startWorkflowRequest
 	if err := httpx.DecodeJSON(w, r, &request); err != nil {
 		httpx.Fail(w, r, http.StatusBadRequest, "invalid_request", err.Error())
+		return
+	}
+	if request.Rolling {
+		if r.URL.Path != "/v1/fleets/run" || request.Parallel < 1 || request.Parallel > 10 || request.WarmPool < 0 || request.WarmPool > 10 || request.Selector != "" {
+			httpx.Fail(w, r, http.StatusBadRequest, "invalid_request", "Rolling fleet batches require explicit stopped profiles, parallel 1–10 and warm_pool 0–10.")
+			return
+		}
+	} else if request.WarmPool != 0 || request.AppID != "" {
+		httpx.Fail(w, r, http.StatusBadRequest, "invalid_request", "Warm pool requires rolling fleet mode.")
 		return
 	}
 	scriptMode := request.ScriptSource != ""
@@ -247,9 +260,14 @@ func (a *API) startWorkflow(w http.ResponseWriter, r *http.Request) {
 	for i := range assignments {
 		item := &assignments[i]
 		var multiProfile bool
-		err = tx.QueryRow(ctx, `SELECT l.worker_id,COALESCE(w.capabilities @> '{"multi_profile_runtime":true}'::jsonb,false) FROM profiles p JOIN leases l ON l.profile_id=p.id AND l.tenant_id=p.tenant_id JOIN workers w ON w.id=l.worker_id WHERE p.id=$1 AND p.tenant_id=$2 AND p.state='running' AND l.state='active' AND l.expires_at>now() FOR UPDATE OF p`, item.ProfileID, principal.TenantID).Scan(&item.WorkerID, &multiProfile)
+		if request.Rolling {
+			var id uuid.UUID
+			err = tx.QueryRow(ctx, `SELECT p.id FROM profiles p WHERE p.id=$1 AND p.tenant_id=$2 AND p.state='stopped' AND NOT EXISTS(SELECT 1 FROM leases l WHERE l.profile_id=p.id AND l.state='active') FOR UPDATE OF p`, item.ProfileID, principal.TenantID).Scan(&id)
+		} else {
+			err = tx.QueryRow(ctx, `SELECT l.worker_id,COALESCE(w.capabilities @> '{"multi_profile_runtime":true}'::jsonb,false) FROM profiles p JOIN leases l ON l.profile_id=p.id AND l.tenant_id=p.tenant_id JOIN workers w ON w.id=l.worker_id WHERE p.id=$1 AND p.tenant_id=$2 AND p.state='running' AND l.state='active' AND l.expires_at>now() FOR UPDATE OF p`, item.ProfileID, principal.TenantID).Scan(&item.WorkerID, &multiProfile)
+		}
 		if errors.Is(err, pgx.ErrNoRows) {
-			httpx.Fail(w, r, http.StatusConflict, "state_conflict", "Each profile must have an active worker lease.")
+			httpx.Fail(w, r, http.StatusConflict, "state_conflict", "Each profile must be eligible for the requested run mode.")
 			return
 		}
 		if err != nil {
@@ -267,7 +285,7 @@ func (a *API) startWorkflow(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		if multiProfile {
+		if request.Rolling || multiProfile {
 			// Profile row locking and the exclusive session index enforce
 			// one workflow per profile without blocking other runtime slots.
 			continue
@@ -299,11 +317,15 @@ func (a *API) startWorkflow(w http.ResponseWriter, r *http.Request) {
 	if len(assignments) > 1 {
 		name = "Parallel workflow run"
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO workflow_runs(id,tenant_id,created_by,name) VALUES($1,$2,$3,$4)`, runID, principal.TenantID, principal.SubjectID, name); err != nil {
+	var rollingParallel *int
+	if request.Rolling {
+		rollingParallel = &request.Parallel
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO workflow_runs(id,tenant_id,created_by,name,rolling_parallel,warm_pool_per_key) VALUES($1,$2,$3,$4,$5,$6)`, runID, principal.TenantID, principal.SubjectID, name, rollingParallel, request.WarmPool); err != nil {
 		a.mapError(w, r, err)
 		return
 	}
-	for _, item := range assignments {
+	for position, item := range assignments {
 		commandType := "workflow.run"
 		payload := map[string]any{"device_id": item.ProfileID, "run_id": runID, "session_id": item.SessionID, "workflow": item.Definition, "evidence_mode": item.EvidenceMode, "capture": item.Capture}
 		storedDefinition := any(item.Definition)
@@ -313,6 +335,37 @@ func (a *API) startWorkflow(w http.ResponseWriter, r *http.Request) {
 			payload = map[string]any{"device_id": item.ProfileID, "run_id": runID, "session_id": item.SessionID, "script": item.Script, "evidence_mode": item.EvidenceMode, "capture": item.Capture}
 		}
 		workflowJSON, _ := json.Marshal(storedDefinition)
+		if request.Rolling {
+			encoded, err := json.Marshal(payload)
+			if err != nil {
+				a.mapError(w, r, err)
+				return
+			}
+			var installJSON json.RawMessage
+			if request.AppID != "" {
+				install, err := a.appInstallPayload(ctx, tx, principal.TenantID, item.ProfileID, request.AppID)
+				if err != nil {
+					httpx.Fail(w, r, http.StatusUnprocessableEntity, "invalid_apk", "The rolling batch app is unavailable or failed verification.")
+					return
+				}
+				installJSON, err = json.Marshal(install)
+				if err != nil {
+					a.mapError(w, r, err)
+					return
+				}
+			}
+			_, err = tx.Exec(ctx, `INSERT INTO workflow_sessions(id,run_id,profile_id,workflow,evidence_mode,retention_days,rolling_state,dispatch_payload,capture_kind,batch_position,install_payload) VALUES($1,$2,$3,$4,$5,$6,'waiting',$7,$8,$9,$10)`, item.SessionID, runID, item.ProfileID, workflowJSON, item.EvidenceMode, item.RetentionDays, encoded, commandType, position, installJSON)
+			var pgErr *pgconn.PgError
+			if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+				httpx.Fail(w, r, http.StatusConflict, "profile_busy", "A profile already has a workflow.")
+				return
+			}
+			if err != nil {
+				a.mapError(w, r, err)
+				return
+			}
+			continue
+		}
 		command, err := a.workers.EnqueueCommandOn(ctx, tx, item.WorkerID, commandType, payload)
 		if err != nil {
 			a.mapError(w, r, err)

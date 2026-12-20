@@ -107,6 +107,13 @@ func (s *Service) ActiveWorkerID(ctx context.Context, tenantID, profileID uuid.U
 	if active == nil || active.WorkerID == nil {
 		return uuid.Nil, fmt.Errorf("%w: device has no active worker lease", ErrStateConflict)
 	}
+	var reserved bool
+	if err := s.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM workflow_sessions WHERE profile_id=$1 AND rolling_state<>'done')`, profileID).Scan(&reserved); err != nil {
+		return uuid.Nil, err
+	}
+	if reserved {
+		return uuid.Nil, fmt.Errorf("%w: profile is reserved by a rolling fleet batch", ErrStateConflict)
+	}
 	var state string
 	var multi bool
 	if err := s.pool.QueryRow(ctx, `SELECT p.state,COALESCE(w.capabilities @> '{"multi_profile_runtime":true}'::jsonb,false) FROM profiles p JOIN workers w ON w.id=$2 WHERE p.id=$1 AND p.tenant_id=$3`, profileID, *active.WorkerID, tenantID).Scan(&state, &multi); err != nil {
@@ -116,6 +123,21 @@ func (s *Service) ActiveWorkerID(ctx context.Context, tenantID, profileID uuid.U
 		return uuid.Nil, fmt.Errorf("%w: isolated profile is not ready", ErrStateConflict)
 	}
 	return *active.WorkerID, nil
+}
+
+func checkFleetReservation(ctx context.Context, tx pgx.Tx, profileID, runID uuid.UUID) error {
+	var reserved uuid.UUID
+	err := tx.QueryRow(ctx, `SELECT run_id FROM workflow_sessions WHERE profile_id=$1 AND rolling_state<>'done'`, profileID).Scan(&reserved)
+	if errors.Is(err, pgx.ErrNoRows) && runID == uuid.Nil {
+		return nil
+	}
+	if err == nil && reserved == runID {
+		return nil
+	}
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return err
+	}
+	return fmt.Errorf("%w: profile is reserved by a different fleet operation", ErrStateConflict)
 }
 
 func multiRuntimeWorker(ctx context.Context, tx pgx.Tx, workerID *uuid.UUID) (bool, error) {
@@ -295,6 +317,14 @@ func (s *Service) Create(ctx context.Context, tenantID uuid.UUID, input CreateIn
 
 // Start acquires a worker lease and moves the device to running.
 func (s *Service) Start(ctx context.Context, tenantID, profileID uuid.UUID) (StartResult, error) {
+	return s.start(ctx, tenantID, profileID, uuid.Nil)
+}
+
+func (s *Service) StartForFleet(ctx context.Context, tenantID, profileID, runID uuid.UUID) (StartResult, error) {
+	return s.start(ctx, tenantID, profileID, runID)
+}
+
+func (s *Service) start(ctx context.Context, tenantID, profileID, runID uuid.UUID) (StartResult, error) {
 	tx, err := db.Begin(ctx, s.pool)
 	if err != nil {
 		return StartResult{}, fmt.Errorf("begin start: %w", err)
@@ -303,6 +333,9 @@ func (s *Service) Start(ctx context.Context, tenantID, profileID uuid.UUID) (Sta
 
 	item, err := lockProfile(ctx, tx, tenantID, profileID)
 	if err != nil {
+		return StartResult{}, err
+	}
+	if err := checkFleetReservation(ctx, tx, profileID, runID); err != nil {
 		return StartResult{}, err
 	}
 	switch item.State {
@@ -333,7 +366,12 @@ func (s *Service) Start(ctx context.Context, tenantID, profileID uuid.UUID) (Sta
 	if _, err := s.leases.ReleaseActive(ctx, tx, tenantID, profileID); err != nil {
 		return StartResult{}, err
 	}
-	lease, err := s.leases.Acquire(ctx, tx, tenantID, profileID)
+	var lease Lease
+	if runID == uuid.Nil {
+		lease, err = s.leases.Acquire(ctx, tx, tenantID, profileID)
+	} else {
+		lease, err = s.leases.AcquireRolling(ctx, tx, tenantID, profileID)
+	}
 	if err != nil {
 		return StartResult{}, err
 	}
@@ -370,6 +408,14 @@ func (s *Service) Start(ctx context.Context, tenantID, profileID uuid.UUID) (Sta
 
 // Stop releases the lease. Stopping an already-stopped device is idempotent.
 func (s *Service) Stop(ctx context.Context, tenantID, profileID uuid.UUID) (Profile, error) {
+	return s.stop(ctx, tenantID, profileID, uuid.Nil)
+}
+
+func (s *Service) StopForFleet(ctx context.Context, tenantID, profileID, runID uuid.UUID) (Profile, error) {
+	return s.stop(ctx, tenantID, profileID, runID)
+}
+
+func (s *Service) stop(ctx context.Context, tenantID, profileID, runID uuid.UUID) (Profile, error) {
 	tx, err := db.Begin(ctx, s.pool)
 	if err != nil {
 		return Profile{}, fmt.Errorf("begin stop: %w", err)
@@ -378,6 +424,9 @@ func (s *Service) Stop(ctx context.Context, tenantID, profileID uuid.UUID) (Prof
 
 	item, err := lockProfile(ctx, tx, tenantID, profileID)
 	if err != nil {
+		return Profile{}, err
+	}
+	if err := checkFleetReservation(ctx, tx, profileID, runID); err != nil {
 		return Profile{}, err
 	}
 	switch item.State {
@@ -448,6 +497,9 @@ func (s *Service) Restart(ctx context.Context, tenantID, profileID uuid.UUID) (S
 
 	item, err := lockProfile(ctx, tx, tenantID, profileID)
 	if err != nil {
+		return StartResult{}, err
+	}
+	if err := checkFleetReservation(ctx, tx, profileID, uuid.Nil); err != nil {
 		return StartResult{}, err
 	}
 	switch item.State {
@@ -596,6 +648,9 @@ func (s *Service) Destroy(ctx context.Context, tenantID, profileID uuid.UUID) (P
 
 	item, err := lockProfile(ctx, tx, tenantID, profileID)
 	if err != nil {
+		return Profile{}, err
+	}
+	if err := checkFleetReservation(ctx, tx, profileID, uuid.Nil); err != nil {
 		return Profile{}, err
 	}
 	if item.State == "destroyed" {

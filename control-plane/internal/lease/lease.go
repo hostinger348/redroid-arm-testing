@@ -43,6 +43,14 @@ func NewManager(pool *pgxpool.Pool, ttl time.Duration) *Manager {
 // Acquire reserves a worker for a profile. The worker row is locked with SKIP
 // LOCKED so concurrent starts cannot overbook the same slot.
 func (m *Manager) Acquire(ctx context.Context, tx pgx.Tx, tenantID, profileID uuid.UUID) (Lease, error) {
+	return m.acquire(ctx, tx, tenantID, profileID, false)
+}
+
+func (m *Manager) AcquireRolling(ctx context.Context, tx pgx.Tx, tenantID, profileID uuid.UUID) (Lease, error) {
+	return m.acquire(ctx, tx, tenantID, profileID, true)
+}
+
+func (m *Manager) acquire(ctx context.Context, tx pgx.Tx, tenantID, profileID uuid.UUID, rolling bool) (Lease, error) {
 	var workerID uuid.UUID
 	err := tx.QueryRow(ctx, `
 		SELECT id FROM workers
@@ -50,9 +58,10 @@ func (m *Manager) Acquire(ctx context.Context, tx pgx.Tx, tenantID, profileID uu
 		AND (NOT COALESCE(capabilities @> '{"multi_profile_runtime":true}'::jsonb,false)
 		     OR CASE WHEN jsonb_typeof(capabilities->'runtime_capacity')='number'
 		             THEN active_profiles < (capabilities->>'runtime_capacity')::numeric ELSE false END)
+	AND (NOT $1 OR (capabilities @> '{"multi_profile_runtime":true}'::jsonb AND CASE WHEN jsonb_typeof(capabilities->'scheduler_capacity')='number' THEN active_profiles < (capabilities->>'scheduler_capacity')::numeric ELSE false END))
 		ORDER BY active_profiles, name
 		LIMIT 1
-		FOR UPDATE SKIP LOCKED`).Scan(&workerID)
+		FOR UPDATE SKIP LOCKED`, rolling).Scan(&workerID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Lease{}, ErrWorkerUnavailable
 	}

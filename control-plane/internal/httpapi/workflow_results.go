@@ -177,11 +177,18 @@ func (a *API) applyWorkflowResult(ctx context.Context, command worker.Command) e
 	if _, err := tx.Exec(ctx, `UPDATE workflow_sessions SET state=$2,result=$3,completed_at=now() WHERE id=$1`, sessionID, outcome.State, raw); err != nil {
 		return err
 	}
+	if err := a.aggregateWorkflowRun(ctx, tx, runID); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+func (a *API) aggregateWorkflowRun(ctx context.Context, tx pgx.Tx, runID uuid.UUID) error {
 	if _, err := tx.Exec(ctx, `SELECT id FROM workflow_runs WHERE id=$1 FOR UPDATE`, runID); err != nil {
 		return err
 	}
 	var active, failed, cancelled int
-	if err := tx.QueryRow(ctx, `SELECT count(*) FILTER(WHERE state IN ('queued','running','cancel_requested')),count(*) FILTER(WHERE state='failed'),count(*) FILTER(WHERE state='cancelled') FROM workflow_sessions WHERE run_id=$1`, runID).Scan(&active, &failed, &cancelled); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT count(*) FILTER(WHERE state IN ('queued','running','cancel_requested') OR rolling_state<>'done'),count(*) FILTER(WHERE state='failed'),count(*) FILTER(WHERE state='cancelled') FROM workflow_sessions WHERE run_id=$1`, runID).Scan(&active, &failed, &cancelled); err != nil {
 		return err
 	}
 	state := "running"
@@ -256,7 +263,7 @@ func (a *API) applyWorkflowResult(ctx context.Context, command worker.Command) e
 			return err
 		}
 	}
-	return tx.Commit(ctx)
+	return nil
 }
 
 func (a *API) workerWorkflowStatus(w http.ResponseWriter, r *http.Request) {

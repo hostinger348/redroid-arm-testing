@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -208,36 +209,18 @@ func (a *API) installDeviceApp(w http.ResponseWriter, r *http.Request) {
 		a.mapError(w, r, err)
 		return
 	}
-	payload := map[string]string{"device_id": deviceID.String()}
-	if id, parseErr := uuid.Parse(request.AppID); parseErr == nil {
-		app, err := scanCustomApp(db.Conn(r.Context(), a.pool).QueryRow(r.Context(), `SELECT `+appColumns+` FROM custom_apps WHERE id=$1 AND tenant_id=$2`, id, principal.TenantID))
-		if errors.Is(err, pgx.ErrNoRows) {
-			httpx.Fail(w, r, http.StatusNotFound, "not_found", "Custom app not found.")
-			return
-		}
-		if err != nil {
-			a.mapError(w, r, err)
-			return
-		}
-		payload["app_id"], payload["package_name"], payload["file_sha256"] = app.ID.String(), app.PackageName, app.FileSHA256
-		payload["version"] = app.Version
-		payload["source"] = "custom_upload"
-	} else {
-		entry, err := lookupCatalog(request.AppID)
-		if err != nil || !entry.Available {
-			httpx.Fail(w, r, http.StatusNotFound, "not_found", "The catalog app has no approved APK available.")
-			return
-		}
-		if err := entry.verifyAPK(r.Context()); err != nil {
-			httpx.Fail(w, r, http.StatusUnprocessableEntity, "invalid_apk", "The configured catalog APK failed verification.")
-			return
-		}
-		payload["catalog_id"], payload["package_name"], payload["file_sha256"] = entry.ID, entry.PackageName, entry.FileSHA256
-		payload["version"] = entry.Version
-		payload["source"] = "catalog"
-		if entry.isBundle() {
-			payload["bundle"] = "true"
-		}
+	payload, err := a.appInstallPayload(r.Context(), db.Conn(r.Context(), a.pool), principal.TenantID, deviceID, request.AppID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		httpx.Fail(w, r, http.StatusNotFound, "not_found", "The requested app has no approved APK available.")
+		return
+	}
+	if errors.Is(err, errInstallAPK) {
+		httpx.Fail(w, r, http.StatusUnprocessableEntity, "invalid_apk", "The configured catalog APK failed verification.")
+		return
+	}
+	if err != nil {
+		a.mapError(w, r, err)
+		return
 	}
 	command, err := a.workers.EnqueueCommand(r.Context(), workerID, "apps.install", payload)
 	if err != nil {
@@ -246,6 +229,36 @@ func (a *API) installDeviceApp(w http.ResponseWriter, r *http.Request) {
 	}
 	a.recordPrincipalAudit(r, principal, "device.apps.install", "device", deviceID.String(), http.StatusAccepted, map[string]any{"command_id": command.ID.String(), "app_id": request.AppID})
 	httpx.WriteJSON(w, http.StatusAccepted, map[string]any{"command_id": command.ID, "state": command.State})
+}
+
+var errInstallAPK = errors.New("catalog APK verification failed")
+
+func (a *API) appInstallPayload(ctx context.Context, conn db.Connection, tenantID, deviceID uuid.UUID, appID string) (map[string]string, error) {
+	payload := map[string]string{"device_id": deviceID.String()}
+	if id, parseErr := uuid.Parse(appID); parseErr == nil {
+		app, err := scanCustomApp(conn.QueryRow(ctx, `SELECT `+appColumns+` FROM custom_apps WHERE id=$1 AND tenant_id=$2`, id, tenantID))
+		if err != nil {
+			return nil, err
+		}
+		payload["app_id"], payload["package_name"], payload["file_sha256"] = app.ID.String(), app.PackageName, app.FileSHA256
+		payload["version"] = app.Version
+		payload["source"] = "custom_upload"
+	} else {
+		entry, err := lookupCatalog(appID)
+		if err != nil || !entry.Available {
+			return nil, pgx.ErrNoRows
+		}
+		if err := entry.verifyAPK(ctx); err != nil {
+			return nil, errInstallAPK
+		}
+		payload["catalog_id"], payload["package_name"], payload["file_sha256"] = entry.ID, entry.PackageName, entry.FileSHA256
+		payload["version"] = entry.Version
+		payload["source"] = "catalog"
+		if entry.isBundle() {
+			payload["bundle"] = "true"
+		}
+	}
+	return payload, nil
 }
 
 func (a *API) workerDownloadAPK(w http.ResponseWriter, r *http.Request) {

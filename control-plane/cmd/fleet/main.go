@@ -488,6 +488,9 @@ func (c *client) testCommands() *cobra.Command {
 	var profiles []string
 	var selector, mode, capture, report string
 	var parallel int
+	var warmPool int
+	var rolling bool
+	var rollingApp string
 	var wait bool
 	run := &cobra.Command{Use: "run <workflow.yaml>", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
 		raw, err := os.ReadFile(args[0])
@@ -500,11 +503,21 @@ func (c *client) testCommands() *cobra.Command {
 			State      string   `json:"state"`
 		}
 		body := map[string]any{"workflow_yaml": string(raw), "profiles": profiles, "selector": selector, "parallel": parallel, "evidence_mode": mode, "capture": capture}
-		if err := c.request(cmd.Context(), "POST", "/tests/run", body, true, &queued); err != nil {
+		path := "/tests/run"
+		if rolling {
+			path = "/fleets/run"
+			body["rolling"] = true
+			body["warm_pool"] = warmPool
+			body["app_id"] = rollingApp
+		}
+		if err := c.request(cmd.Context(), "POST", path, body, true, &queued); err != nil {
 			return err
 		}
 		if !wait && report == "" {
 			return c.emit(queued)
+		}
+		if rolling {
+			return c.awaitRun(cmd.Context(), queued.RunID, report, 2*time.Hour)
 		}
 		return c.awaitRun(cmd.Context(), queued.RunID, report)
 	}}
@@ -512,6 +525,9 @@ func (c *client) testCommands() *cobra.Command {
 	run.Flags().StringSliceVar(&profiles, "profiles", nil, "Target profile IDs")
 	run.Flags().StringVar(&selector, "selector", "", "Fleet selector")
 	run.Flags().IntVar(&parallel, "parallel", 1, "Maximum selector matches")
+	run.Flags().BoolVar(&rolling, "rolling", false, "Start stopped profiles in rolling batches and stop them after execution")
+	run.Flags().IntVar(&warmPool, "warm-pool", 0, "Preboot pending profiles per Android and hardware combination")
+	run.Flags().StringVar(&rollingApp, "app", "", "Optional approved app ID to install before each rolling session")
 	run.Flags().StringVar(&mode, "evidence-mode", "logs-only", "Evidence mode")
 	run.Flags().StringVar(&capture, "capture", "", "screenshots, video, or screenshots+video")
 	run.Flags().BoolVar(&wait, "wait", true, "Wait for workflow completion")
@@ -528,6 +544,9 @@ func (c *client) scriptCommands() *cobra.Command {
 	var profiles []string
 	var selector, mode, capture, report string
 	var parallel int
+	var warmPool int
+	var rolling bool
+	var rollingApp string
 	var wait bool
 	run := &cobra.Command{Use: "run <script.py|script.js>", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
 		raw, err := os.ReadFile(args[0])
@@ -549,11 +568,21 @@ func (c *client) scriptCommands() *cobra.Command {
 			State      string   `json:"state"`
 		}
 		body := map[string]any{"script_name": filepath.Base(args[0]), "script_language": language, "script_source": string(raw), "profiles": profiles, "selector": selector, "parallel": parallel, "evidence_mode": mode, "capture": capture}
-		if err := c.request(cmd.Context(), "POST", "/tests/run", body, true, &queued); err != nil {
+		path := "/tests/run"
+		if rolling {
+			path = "/fleets/run"
+			body["rolling"] = true
+			body["warm_pool"] = warmPool
+			body["app_id"] = rollingApp
+		}
+		if err := c.request(cmd.Context(), "POST", path, body, true, &queued); err != nil {
 			return err
 		}
 		if !wait && report == "" {
 			return c.emit(queued)
+		}
+		if rolling {
+			return c.awaitRun(cmd.Context(), queued.RunID, report, 2*time.Hour)
 		}
 		return c.awaitRun(cmd.Context(), queued.RunID, report)
 	}}
@@ -561,6 +590,9 @@ func (c *client) scriptCommands() *cobra.Command {
 	run.Flags().StringSliceVar(&profiles, "profiles", nil, "Target profile IDs")
 	run.Flags().StringVar(&selector, "selector", "", "Fleet selector")
 	run.Flags().IntVar(&parallel, "parallel", 1, "Maximum selector matches")
+	run.Flags().BoolVar(&rolling, "rolling", false, "Start and stop queued profiles automatically")
+	run.Flags().IntVar(&warmPool, "warm-pool", 0, "Preboot pending profiles per Android and hardware combination")
+	run.Flags().StringVar(&rollingApp, "app", "", "Optional approved app ID to install before each rolling session")
 	run.Flags().StringVar(&mode, "evidence-mode", "logs-only", "Evidence mode")
 	run.Flags().StringVar(&capture, "capture", "", "screenshots, video, or screenshots+video")
 	run.Flags().BoolVar(&wait, "wait", true, "Wait for script completion")
@@ -569,8 +601,12 @@ func (c *client) scriptCommands() *cobra.Command {
 	return group
 }
 
-func (c *client) awaitRun(ctx context.Context, runID, report string) error {
-	deadline := time.Now().Add(11 * time.Minute)
+func (c *client) awaitRun(ctx context.Context, runID, report string, timeout ...time.Duration) error {
+	duration := 11 * time.Minute
+	if len(timeout) > 0 {
+		duration = timeout[0]
+	}
+	deadline := time.Now().Add(duration)
 	for time.Now().Before(deadline) {
 		var result map[string]any
 		if err := c.request(ctx, "GET", "/tests/runs/"+url.PathEscape(runID)+"/results", nil, true, &result); err != nil {

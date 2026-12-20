@@ -80,6 +80,7 @@ func run() error {
 	}
 	api.SetWorkerCA(workerCA)
 	go api.MaintainArtifactRetention(rootCtx)
+	go api.MaintainFleetScheduler(rootCtx)
 
 	server := &http.Server{
 		Addr:    cfg.HTTPAddr,

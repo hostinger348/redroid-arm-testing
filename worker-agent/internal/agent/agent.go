@@ -52,11 +52,12 @@ type Config struct {
 
 // Agent is the long-running worker process.
 type Agent struct {
-	cfg       Config
-	http      *http.Client
-	executors *ExecutorRegistry
-	workerID  string
-	now       func() time.Time
+	cfg               Config
+	http              *http.Client
+	executors         *ExecutorRegistry
+	workerID          string
+	now               func() time.Time
+	schedulerCapacity func(context.Context) int
 }
 
 // New builds an agent from config. Failed commands are reported honestly by
@@ -213,6 +214,9 @@ type heartbeatResponse struct {
 }
 
 func (a *Agent) heartbeat(ctx context.Context) error {
+	if a.schedulerCapacity != nil {
+		a.cfg.Capabilities["scheduler_capacity"] = a.schedulerCapacity(ctx)
+	}
 	request := heartbeatRequest{
 		Capabilities: a.cfg.Capabilities,
 		AgentVersion: a.cfg.AgentVersion,

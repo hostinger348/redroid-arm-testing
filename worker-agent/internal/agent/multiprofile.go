@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"net"
+	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -117,6 +119,7 @@ func registerMultiProfileRuntime(a *Agent, cfg RuntimeConfig) {
 	}
 	a.cfg.Capabilities["multi_profile_runtime"] = true
 	a.cfg.Capabilities["runtime_capacity"] = cfg.MultiProfileCapacity
+	a.schedulerCapacity = func(ctx context.Context) int { return availableSchedulerCapacity(ctx, cfg) }
 	var lifecycle sync.Mutex
 
 	// Existing app, screen, input and automation executors share precisely the
@@ -184,6 +187,67 @@ func registerMultiProfileRuntime(a *Agent, cfg RuntimeConfig) {
 		}
 		return a.executors.handlers["device.start"](ctx, command)
 	})
+	a.RegisterExecutor("device.health", func(ctx context.Context, command Command) (map[string]any, error) {
+		id, err := commandProfile(command)
+		if err != nil {
+			return nil, err
+		}
+		target, err := isolatedTarget(ctx, cfg, id)
+		if err != nil {
+			return nil, err
+		}
+		out, err := runCommand(ctx, cfg.ADBBinary, "-s", target.serial, "shell", "getprop", "sys.boot_completed")
+		if err != nil || strings.TrimSpace(string(out)) != "1" {
+			return nil, fmt.Errorf("warm profile is not healthy")
+		}
+		return map[string]any{"ready": true}, nil
+	})
+}
+
+func availableSchedulerCapacity(ctx context.Context, cfg RuntimeConfig) int {
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	data, err := os.ReadFile("/proc/meminfo")
+	if err != nil {
+		return 0
+	}
+	var available int64
+	for _, line := range strings.Split(string(data), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) >= 2 && fields[0] == "MemAvailable:" {
+			available, _ = strconv.ParseInt(fields[1], 10, 64)
+			break
+		}
+	}
+	containers, err := runCommand(ctx, cfg.DockerBinary, "ps", "-a", "--filter", "label="+slotLabel, "--format", "{{.Names}}")
+	if err != nil {
+		return 0
+	}
+	active := len(strings.Fields(string(containers)))
+	root, err := runCommand(ctx, cfg.DockerBinary, "info", "--format", "{{.DockerRootDir}}")
+	if err != nil {
+		return 0
+	}
+	disk, err := runCommand(ctx, "df", "-Pk", strings.TrimSpace(string(root)))
+	if err != nil {
+		return 0
+	}
+	lines := strings.Split(strings.TrimSpace(string(disk)), "\n")
+	fields := strings.Fields(lines[len(lines)-1])
+	if len(fields) < 4 {
+		return 0
+	}
+	free, err := strconv.ParseInt(fields[3], 10, 64)
+	if err != nil {
+		return 0
+	}
+	diskBudget := cfg.SlotDiskGiB
+	if diskBudget < 1 {
+		diskBudget = 20
+	}
+	// Keep one GiB for the host; active containers already account for their
+	// working memory and disk. Two CPU cores and 2GiB are reserved per slot.
+	return min(cfg.MultiProfileCapacity, runtime.NumCPU()/2, active+int(max(int64(0), available-(1<<20))/(2<<20)), active+int(free/(int64(diskBudget)<<20)))
 }
 
 func removeIsolatedContainer(ctx context.Context, cfg RuntimeConfig, name string) error {

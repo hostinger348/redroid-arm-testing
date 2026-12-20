@@ -29,6 +29,7 @@ type RuntimeConfig struct {
 	// MultiProfileCapacity enables isolated runtime slots on a provisioned host.
 	MultiProfileCapacity int
 	BinderRoot           string
+	SlotDiskGiB          int
 }
 
 // runCommand is replaceable in tests.
