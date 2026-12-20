@@ -29,6 +29,7 @@ type providerFixture struct {
 	session             uuid.UUID
 	dispatches, cancels int
 	completed           bool
+	attempt             int
 }
 
 func (p *providerFixture) Dispatch(_ context.Context, _ provider.Connection, id uuid.UUID) (int64, error) {
@@ -44,7 +45,7 @@ func (p *providerFixture) Status(_ context.Context, _ provider.Connection, id in
 	if p.completed {
 		state = "completed"
 	}
-	return provider.Run{ID: id, Status: state, Title: "ZeloDroid session " + p.session.String(), Event: "workflow_dispatch", Attempt: 1}, nil
+	return provider.Run{ID: id, Status: state, Title: "ZeloDroid session " + p.session.String(), Event: "workflow_dispatch", Attempt: max(1, p.attempt)}, nil
 }
 func (p *providerFixture) Cancel(context.Context, provider.Connection, int64) error {
 	p.cancels++
@@ -334,4 +335,29 @@ func TestPhase8ProviderE2E(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Log("provider adapter fixture allocated real ARM64 profile, seeded pinned data template, checkpointed, stopped and restored canonical state on separately enrolled private worker")
+}
+
+func TestPhase8ProviderRerunCleanup(t *testing.T) {
+	configureProviderStorageContract(t)
+	we := setupWorkerEnvironment(t)
+	admin := we.env.seedIdentity(t, "provider-rerun-admin", "admin")
+	fixture, profile := prepareProviderFixture(t, we, admin)
+	allocation := we.env.request(t, http.MethodPost, "/v1/provider-sessions", admin.Token, map[string]any{"profile_id": profile}, nil)
+	requireStatus(t, allocation, 202)
+	id := nestedID(t, allocation.Body, "id")
+	ctx := context.Background()
+	if err := we.api.AdvanceProviderSessions(ctx); err != nil {
+		t.Fatal(err)
+	}
+	fixture.attempt = 2
+	for i := 0; i < 2; i++ {
+		if err := we.api.AdvanceProviderSessions(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var state string
+	if err := we.env.pool.QueryRow(ctx, `SELECT status FROM provider_sessions WHERE id=$1`, id).Scan(&state); err != nil || state != "failed" || fixture.cancels != 1 {
+		t.Fatalf("rerun remained reserved: %s cancels=%d %v", state, fixture.cancels, err)
+	}
+	requireStatus(t, we.env.request(t, http.MethodPost, "/v1/provider-sessions", admin.Token, map[string]any{"profile_id": profile}, nil), 202)
 }

@@ -1,6 +1,7 @@
 package httpapi_test
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"os/exec"
@@ -122,7 +123,39 @@ func verifyRealPolicyLifecycle(t *testing.T, we *workerEnvironment, admin seeded
 			t.Fatal(err)
 		}
 	}
+	// Queue under the old rules, then activate the stricter policy before boot.
+	queuedDevice := request(http.MethodPost, "/v1/devices", map[string]any{"name": "policy-queued", "android_version": android, "purpose": "app_testing", "capabilities": []string{"app_testing"}}, 201)
+	queuedProfile := nestedID(t, queuedDevice.Body, "device", "id")
+	writeGatewayFixture(t, configDir, queuedProfile, proxyIP, proxyPort)
+	t.Cleanup(func() {
+		_ = exec.Command("docker", "rm", "-f", "zelodroid-"+queuedProfile+"-gateway", "zelodroid-"+queuedProfile).Run()
+		_ = exec.Command("docker", "volume", "rm", "zelodroid-"+queuedProfile+"-data").Run()
+	})
+	queued := request(http.MethodPost, "/v1/fleets/run", map[string]any{"rolling": true, "parallel": 1, "warm_pool": 0, "profiles": []string{queuedProfile}, "script_name": "queued-denied.py", "script_language": "python", "script_source": "print(1)", "evidence_mode": "assigned-capture", "capture": "screenshots"}, 202)
+	runID := nestedID(t, queued.Body, "run_id")
 	transition("publish", "", 200)
+	for deadline := time.Now().Add(90 * time.Second); ; {
+		if err := we.api.AdvanceFleetScheduler(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		var state, stage string
+		var days int
+		var dispatched bool
+		if err := we.env.pool.QueryRow(context.Background(), `SELECT state,rolling_state,COALESCE(retention_days,0),command_id IS NOT NULL FROM workflow_sessions WHERE run_id=$1`, runID).Scan(&state, &stage, &days, &dispatched); err != nil {
+			t.Fatal(err)
+		}
+		if stage == "done" {
+			if state != "failed" || dispatched || days != 7 {
+				t.Fatalf("queued policy enforcement: state=%s dispatched=%t retention=%d", state, dispatched, days)
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("queued policy workflow did not finish: %s %s", state, stage)
+		}
+		time.Sleep(time.Second)
+	}
+	t.Log("queued workflow rejected by newly applied policy before execution; retention capped")
 	transition("rollback", "", 200)
 	t.Log("signed environment policy staging and canary boots verified; published and rolled back")
 	for _, id := range ids {

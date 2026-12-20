@@ -6,6 +6,7 @@ import (
 	"encoding/xml"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -299,11 +300,38 @@ func (a *API) dispatchRollingItem(ctx context.Context, run rollingRun, item roll
 	defer tx.Rollback(ctx)
 	var workerID uuid.UUID
 	var state string
-	if err := tx.QueryRow(ctx, `SELECT l.worker_id,s.state FROM workflow_sessions s JOIN profiles p ON p.id=s.profile_id JOIN leases l ON l.profile_id=p.id AND l.tenant_id=p.tenant_id WHERE s.id=$1 AND s.rolling_state IN ('warm','installing') AND p.state='running' AND l.state='active' AND l.expires_at>now() FOR UPDATE OF s`, item.id).Scan(&workerID, &state); err != nil {
+	var evidenceMode string
+	var retentionDays *int
+	if err := tx.QueryRow(ctx, `SELECT l.worker_id,s.state,s.evidence_mode,s.retention_days FROM workflow_sessions s JOIN profiles p ON p.id=s.profile_id JOIN leases l ON l.profile_id=p.id AND l.tenant_id=p.tenant_id WHERE s.id=$1 AND s.rolling_state IN ('warm','installing') AND p.state='running' AND l.state='active' AND l.expires_at>now() FOR UPDATE OF s`, item.id).Scan(&workerID, &state, &evidenceMode, &retentionDays); err != nil {
 		return err
 	}
 	if state != "queued" {
 		return nil
+	}
+	// A queued workload may have been submitted before the policy selected at
+	// boot was published or rolled back. Recheck the actual lease policy.
+	limits, err := policyLimitsForProfile(ctx, tx, run.tenant, item.profile)
+	if err != nil {
+		return err
+	}
+	var install struct {
+		PackageName string `json:"package_name"`
+	}
+	if len(item.installPayload) > 0 && string(item.installPayload) != "null" {
+		if err = json.Unmarshal(item.installPayload, &install); err != nil {
+			return err
+		}
+	}
+	if limits.Retention.MaxDays > 0 && (retentionDays == nil || *retentionDays > limits.Retention.MaxDays) {
+		if _, err = tx.Exec(ctx, `UPDATE workflow_sessions SET retention_days=LEAST($2,(SELECT artifact_retention_days FROM tenants WHERE id=$3)) WHERE id=$1`, item.id, limits.Retention.MaxDays, run.tenant); err != nil {
+			return err
+		}
+	}
+	if (limits.Evidence.AllowedModes != nil && !slices.Contains(limits.Evidence.AllowedModes, evidenceMode)) || (install.PackageName != "" && !limits.permitsApp(install.PackageName)) {
+		if err = tx.Commit(ctx); err != nil {
+			return err
+		}
+		return a.finishUndispatched(ctx, run, item, "failed", "stopping", "queued workload excluded by the environment policy applied at boot")
 	}
 	if item.stage == "warm" && len(item.installPayload) > 0 && string(item.installPayload) != "null" {
 		command, err := a.workers.EnqueueCommandOn(ctx, tx, workerID, "apps.install", item.installPayload)

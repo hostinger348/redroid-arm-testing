@@ -84,7 +84,9 @@ func (a *API) reconcileProviderSession(ctx context.Context, id uuid.UUID) error 
 	defer func() {
 		unlock, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		_, _ = conn.Exec(unlock, `SELECT pg_advisory_unlock(hashtextextended($1,0))`, "provider:"+id.String())
+		if _, err := conn.Exec(unlock, `SELECT pg_advisory_unlock(hashtextextended($1,0))`, "provider:"+id.String()); err != nil {
+			_ = conn.Conn().Close(unlock)
+		}
 	}()
 	var s providerSession
 	s.ID = id
@@ -137,8 +139,22 @@ func (a *API) reconcileProviderSession(ctx context.Context, id uuid.UUID) error 
 	if err != nil {
 		return err
 	}
-	if run.Title != "ZeloDroid session "+id.String() || run.Event != "workflow_dispatch" || run.Attempt > 1 {
-		return update("orphaned", "Unexpected workflow run identity or attempt")
+	if run.Title != "ZeloDroid session "+id.String() || run.Event != "workflow_dispatch" {
+		return update("orphaned", "Unexpected workflow run identity")
+	}
+	if run.Attempt > 1 {
+		// Reruns cannot own the original lease. Cancel an active rerun, then
+		// release the original allocation only after GitHub confirms termination.
+		if run.Status == "completed" {
+			return a.finishProviderSession(ctx, s, false, "Unexpected workflow rerun ended")
+		}
+		if s.Status == "orphaned" && a.now().Sub(s.Updated) < 30*time.Second {
+			return nil
+		}
+		if err = a.githubProvider.Cancel(ctx, s.Connection, *s.RunID); err != nil {
+			return err
+		}
+		return update("orphaned", "Unexpected workflow rerun; waiting for confirmed remote cleanup")
 	}
 	var profileState string
 	if err = conn.QueryRow(ctx, `SELECT state FROM profiles WHERE id=$1 AND tenant_id=$2`, s.Profile, s.Tenant).Scan(&profileState); err != nil {
