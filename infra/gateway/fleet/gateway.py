@@ -59,9 +59,29 @@ class Gateway:
         self.last_verification = 0.0
         self.identity_leak = False
         self.observed_egress_ip = ""
+        self.worker_liveness_file = os.environ.get("WORKER_LIVENESS_FILE")
+        self.worker_liveness_ttl = int(os.environ.get("WORKER_LIVENESS_TTL", "15"))
+        self.worker_liveness_lost = False
+
+    def worker_alive(self):
+        if not self.worker_liveness_file:
+            return True
+        if self.worker_liveness_lost:
+            return False
+        try:
+            age = time.time() - os.stat(self.worker_liveness_file).st_mtime
+            alive = 0 <= age <= self.worker_liveness_ttl
+        except OSError:
+            alive = False
+        if not alive and self.ever_healthy:
+            # A runtime that lost its backend lease channel needs teardown;
+            # a later worker restart must not silently reopen its egress.
+            self.worker_liveness_lost = True
+            self.healthy.clear()
+        return alive
 
     def is_healthy(self):
-        return self.healthy.is_set() and time.monotonic() - self.last_healthy <= 10
+        return self.worker_alive() and self.healthy.is_set() and time.monotonic() - self.last_healthy <= 10
 
     def verify_egress(self):
         config = self.verifier
@@ -139,6 +159,8 @@ class Gateway:
         last_failure = None
         while True:
             try:
+                if not self.worker_alive():
+                    raise OSError("worker backend heartbeat unavailable")
                 started = time.monotonic()
                 reply = self.resolve(query)
                 latency_ms = (time.monotonic() - started) * 1000

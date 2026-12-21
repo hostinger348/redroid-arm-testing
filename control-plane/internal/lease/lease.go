@@ -59,6 +59,7 @@ func (m *Manager) acquire(ctx context.Context, tx pgx.Tx, tenantID, profileID uu
 	err := tx.QueryRow(ctx, `
 		SELECT id FROM workers
 		WHERE status = 'online' AND active_profiles < capacity_profiles
+		AND (enrolled_at IS NULL OR last_heartbeat_at>=now()-interval '30 seconds')
 		AND (tenant_id IS NULL OR tenant_id=$5)
 		AND (NOT COALESCE(capabilities @> '{"multi_profile_runtime":true}'::jsonb,false)
 		     OR CASE WHEN jsonb_typeof(capabilities->'runtime_capacity')='number'

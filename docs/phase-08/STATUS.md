@@ -581,3 +581,30 @@ Final audit verified in [ARM64 run 50695682472](https://github.com/hostinger348/
 Local PostgreSQL-backed control-plane and worker Go suites passed; Windows typecheck and all 148 client tests passed. The real policy E2E rejected the previously queued workload under the newly applied policy before execution and capped retention. The full real provider/template/checkpoint/private-worker restore regression passed in 60.61s. Rolling session success was 100%, cold boot p95 6.78s and snapshot boot p95 4.79s in the lab. Evidence: `qa-evidence/phase8-step8-9-audit-run-50695682472/`.
 
 Step 8 remains verified complete and Step 9 implementation and lab acceptance remain verified complete. Live production provider deployment inputs and Step 10 full acceptance remain open.
+
+### Step 10 — Final lab acceptance (verification in progress)
+
+The final acceptance workflow runs a real ARM64 regression and a short smoke
+check, then the full acceptance jobs under one workflow run. The full lab gate
+requires five active profiles over at least 3600 seconds, healthy workflow and
+artifact success, 50 sequential checkpoint restores with preserved data,
+and 1000 distinct live chaos sessions (200 each: gateway kill, phone kill,
+upstream partition, dedicated lab database interruption, and worker-process
+loss). Each chaos session records its profile, lease, workflow session, boot
+sample and a continuously monitored phone-namespace canary. Direct TCP/UDP
+sentinels, forbidden DNS, approved egress/DNS and post-fault closure are
+observed. The report validator rejects missing or duplicate sessions and
+requires zero observed leaks and the configured p95 and success targets.
+
+The gateway now independently fences egress when successful backend-worker
+heartbeats expire, and a gateway that lost its control channel remains closed
+until runtime teardown. The scheduler also excludes stale enrolled workers
+while retaining their leases until acknowledged cleanup, allowing safe
+reconciliation after connectivity returns.
+
+Per owner confirmation, production credentials and physical multi-host
+acceptance are deferred until approved servers, a real network/geo verifier
+and published production image/template are provided. Lab verifier geography
+uses deterministic fixtures and worker-process failure models node-agent loss
+on the runner. Seven-day/month-long production SLO windows and actual physical
+multi-host acceptance cannot be established by these lab measurements.

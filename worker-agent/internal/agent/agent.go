@@ -66,6 +66,7 @@ type Agent struct {
 	telemetryMu       sync.Mutex
 	telemetrySamples  []deviceTelemetry
 	telemetryRunner   func(context.Context)
+	workerLivenessDir string
 }
 
 // New builds an agent from config. Failed commands are reported honestly by
@@ -243,6 +244,16 @@ func (a *Agent) heartbeat(ctx context.Context) error {
 	var response heartbeatResponse
 	if err := a.postJSON(ctx, a.http, "/v1/workers/"+a.workerID+"/heartbeat", request, &response); err != nil {
 		return err
+	}
+	if a.workerLivenessDir != "" {
+		if err := os.MkdirAll(a.workerLivenessDir, 0700); err != nil {
+			return err
+		}
+		// Publish only successful backend heartbeats. The gateway checks the
+		// file independently, even if the agent itself dies or loses the DB.
+		if err := os.WriteFile(filepath.Join(a.workerLivenessDir, "heartbeat"), []byte("ok\n"), 0600); err != nil {
+			return err
+		}
 	}
 	for _, command := range response.Commands {
 		if a.cfg.Capabilities["multi_profile_runtime"] == true {

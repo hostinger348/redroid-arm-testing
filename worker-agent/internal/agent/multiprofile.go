@@ -125,6 +125,11 @@ func registerMultiProfileRuntime(a *Agent, cfg RuntimeConfig) {
 	if cfg.BinderRoot == "" {
 		cfg.BinderRoot = "/var/lib/fleet/binderfs"
 	}
+	if cfg.GatewayImage != "" && a.cfg.StateDir != "" {
+		cfg.WorkerLivenessDir = filepath.Join(a.cfg.StateDir, "gateway-liveness")
+		cfg.WorkerLivenessTTL = max(15*time.Second, 3*a.cfg.HeartbeatInterval)
+		a.workerLivenessDir = cfg.WorkerLivenessDir
+	}
 	a.cfg.Capabilities["multi_profile_runtime"] = true
 	a.cfg.Capabilities["environment_policy"] = true
 	a.cfg.Capabilities["runtime_capacity"] = cfg.MultiProfileCapacity

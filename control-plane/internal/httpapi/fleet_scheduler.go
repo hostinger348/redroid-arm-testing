@@ -65,6 +65,11 @@ func (a *API) AdvanceFleetScheduler(ctx context.Context) error {
 			_ = conn.Conn().Close(release)
 		}
 	}()
+	// Lost workers are excluded immediately from placement. Existing leases
+	// stay fenced until the local watchdog confirms teardown on reconnect.
+	if _, err := conn.Exec(ctx, `UPDATE workers SET status='offline' WHERE status='online' AND enrolled_at IS NOT NULL AND (last_heartbeat_at IS NULL OR last_heartbeat_at<now()-interval '30 seconds')`); err != nil {
+		return err
+	}
 	rows, err := a.pool.Query(ctx, `SELECT id,tenant_id,rolling_parallel,warm_pool_per_key FROM workflow_runs WHERE rolling_parallel IS NOT NULL AND completed_at IS NULL ORDER BY created_at,id`)
 	if err != nil {
 		return err

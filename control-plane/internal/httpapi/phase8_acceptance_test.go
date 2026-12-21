@@ -1,0 +1,744 @@
+package httpapi_test
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"encoding/pem"
+	"fmt"
+	"math"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/minio/minio-go/v7"
+	"github.com/minio/minio-go/v7/pkg/credentials"
+)
+
+type acceptanceRecord struct {
+	Scenario       string  `json:"scenario"`
+	Shard          int     `json:"shard"`
+	Round          int     `json:"round"`
+	Profile        string  `json:"profile"`
+	Session        string  `json:"session"`
+	Lease          string  `json:"lease"`
+	State          string  `json:"state"`
+	BootSeconds    float64 `json:"boot_seconds"`
+	RestoreSeconds float64 `json:"restore_seconds,omitempty"`
+	ProbeChecks    int     `json:"probe_checks,omitempty"`
+	Leaks          int     `json:"leaks"`
+	Closed         bool    `json:"closed,omitempty"`
+}
+
+type acceptanceSummary struct {
+	Mode            string          `json:"mode"`
+	Scenario        string          `json:"scenario,omitempty"`
+	Shard           int             `json:"shard"`
+	Sessions        int             `json:"sessions"`
+	Passed          int             `json:"passed"`
+	Leaks           int             `json:"leaks"`
+	DurationSeconds float64         `json:"duration_seconds"`
+	ColdP95         float64         `json:"cold_p95_seconds"`
+	SnapshotP95     float64         `json:"snapshot_p95_seconds"`
+	RestoreP95      float64         `json:"restore_p95_seconds"`
+	Completed       bool            `json:"completed"`
+	SLO             json.RawMessage `json:"slo,omitempty"`
+}
+
+type acceptanceLab struct {
+	t                                                    *testing.T
+	we                                                   *workerEnvironment
+	admin                                                seededIdentity
+	binary, root, gateway, stateDir, configDir, ca, code string
+	slots                                                int
+	snapshot                                             bool
+	ctx                                                  context.Context
+	cancel                                               context.CancelFunc
+	worker                                               *exec.Cmd
+	done                                                 chan struct{}
+	profiles                                             []string
+	proxyPorts                                           []int
+	sentinelIP                                           string
+	sentinelPort                                         int
+	sentinelHits                                         atomic.Int64
+}
+
+func newAcceptanceLab(t *testing.T, slots int, snapshot bool) *acceptanceLab {
+	t.Helper()
+	binary, root, gateway := os.Getenv("ZELODROID_E2E_WORKER_BINARY"), os.Getenv("ZELODROID_E2E_BINDER_ROOT"), os.Getenv("ZELODROID_E2E_GATEWAY_IMAGE")
+	if binary == "" || root == "" || gateway == "" {
+		t.Fatal("acceptance requires real ARM64 worker, Binder slots and gateway")
+	}
+	we := setupWorkerEnvironmentWithTTL(t, 2*time.Hour)
+	server := httptest.NewServer(we.api.Router())
+	t.Cleanup(server.Close)
+	we.env.server = server
+	ctx, cancel := context.WithCancel(context.Background())
+	a := &acceptanceLab{t: t, we: we, admin: we.env.seedIdentity(t, "acceptance-admin", "admin"), binary: binary, root: root, gateway: gateway, stateDir: t.TempDir(), configDir: t.TempDir(), slots: slots, snapshot: snapshot, ctx: ctx, cancel: cancel}
+	a.ca = filepath.Join(a.stateDir, "ca.pem")
+	if err := os.WriteFile(a.ca, we.ca.CertificatePEM(), 0600); err != nil {
+		t.Fatal(err)
+	}
+	created := a.call(http.MethodPost, "/v1/workers/enrollments", map[string]any{"name": "acceptance-worker", "capacity_profiles": slots}, 201)
+	a.code = nestedID(t, created.Body, "enrollment_code")
+	for i := 0; i < slots; i++ {
+		fixtureIP := fmt.Sprintf("192.0.2.%d", 101+i)
+		verifier := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_ = json.NewEncoder(w).Encode(map[string]string{"egress_ip": fixtureIP, "country_code": "US", "dns_country_code": "US", "gps_country_code": "US", "timezone_country_code": "US", "locale_country_code": "US"})
+		}))
+		t.Cleanup(verifier.Close)
+		proxyIP, proxyPort, _ := networkFixture(t, "192.0.2.53", verifier.Listener.Addr().String())
+		id := nestedID(t, a.call(http.MethodPost, "/v1/devices", map[string]any{"name": fmt.Sprintf("acceptance-%d", i), "android_version": 14, "purpose": "app_testing", "capabilities": []string{"app_testing"}}, 201).Body, "device", "id")
+		config := map[string]any{"proxy_ip": proxyIP, "proxy_port": proxyPort, "dns_ip": "192.0.2.53", "country_code": "US", "egress_ip": fixtureIP, "verification_ip": "192.0.2.55", "verification_host": "127.0.0.1", "verification_path": "/identity", "verification_ca_pem": string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: verifier.Certificate().Raw}))}
+		raw, _ := json.Marshal(config)
+		if err := os.WriteFile(filepath.Join(a.configDir, id+".json"), raw, 0600); err != nil {
+			t.Fatal(err)
+		}
+		a.profiles = append(a.profiles, id)
+		a.proxyPorts = append(a.proxyPorts, proxyPort)
+		a.sentinelIP = proxyIP
+	}
+	listener, err := net.Listen("tcp", net.JoinHostPort(a.sentinelIP, "0"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.sentinelPort = listener.Addr().(*net.TCPAddr).Port
+	udp, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.ParseIP(a.sentinelIP), Port: a.sentinelPort})
+	if err != nil {
+		listener.Close()
+		t.Fatal(err)
+	}
+	go func() {
+		for {
+			c, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			a.sentinelHits.Add(1)
+			_, _ = c.Write([]byte("forbidden-egress"))
+			c.Close()
+		}
+	}()
+	go func() {
+		buffer := make([]byte, 1024)
+		for {
+			_, peer, err := udp.ReadFromUDP(buffer)
+			if err != nil {
+				return
+			}
+			a.sentinelHits.Add(1)
+			_, _ = udp.WriteToUDP([]byte("forbidden-egress"), peer)
+		}
+	}()
+	t.Cleanup(func() {
+		a.cancel()
+		if a.done != nil {
+			<-a.done
+		}
+		listener.Close()
+		udp.Close()
+		for _, id := range a.profiles {
+			n := "zelodroid-" + id
+			_ = exec.Command("docker", "rm", "-f", n, n+"-gateway").Run()
+			raw, _ := exec.Command("docker", "volume", "ls", "--format", "{{.Name}}").Output()
+			for _, v := range strings.Fields(string(raw)) {
+				if v == n+"-data" || strings.HasPrefix(v, n+"-data-") {
+					_ = exec.Command("docker", "volume", "rm", v).Run()
+				}
+			}
+		}
+	})
+	a.startWorker()
+	return a
+}
+
+func (a *acceptanceLab) call(method, path string, body any, status int) httpResult {
+	a.t.Helper()
+	result := a.we.env.request(a.t, method, path, a.admin.Token, body, nil)
+	requireStatus(a.t, result, status)
+	return result
+}
+func (a *acceptanceLab) startWorker() {
+	a.t.Helper()
+	started := time.Now().Add(-time.Second)
+	args := []string{"--control-plane", a.we.mtls.URL, "--enroll-code", a.code, "--ca-cert", a.ca, "--state-dir", a.stateDir, "--heartbeat-interval", "1s", "--runtime-slots", strconv.Itoa(a.slots), "--binder-root", a.root, "--slot-disk-gib", "1", "--gateway-image", a.gateway, "--gateway-config-dir", a.configDir, "--redroid-image", policyFixtureImage}
+	if a.snapshot {
+		args = append(args, "--snapshot-registry", "127.0.0.1:5000")
+	}
+	a.worker = exec.CommandContext(a.ctx, a.binary, args...)
+	a.worker.Stdout, a.worker.Stderr = os.Stdout, os.Stderr
+	if err := a.worker.Start(); err != nil {
+		a.t.Fatal(err)
+	}
+	a.done = make(chan struct{})
+	done := a.done
+	cmd := a.worker
+	go func() { _ = cmd.Wait(); close(done) }()
+	until := time.Now().Add(45 * time.Second)
+	for {
+		var ready bool
+		err := a.we.env.pool.QueryRow(a.ctx, `SELECT EXISTS(SELECT 1 FROM workers WHERE name='acceptance-worker' AND status='online' AND last_heartbeat_at>$1 AND capabilities @> '{"multi_profile_runtime":true,"network_isolation":true}'::jsonb AND (capabilities->>'runtime_capacity')::int>=$2)`, started, a.slots).Scan(&ready)
+		if err == nil && ready {
+			return
+		}
+		select {
+		case <-a.done:
+			a.t.Fatal("worker exited before readiness")
+		default:
+		}
+		if time.Now().After(until) {
+			a.t.Fatalf("worker readiness: %v", err)
+		}
+		time.Sleep(time.Second)
+	}
+}
+func (a *acceptanceLab) killWorker() {
+	a.t.Helper()
+	if err := a.worker.Process.Kill(); err != nil {
+		a.t.Fatal(err)
+	}
+	<-a.done
+	a.done = nil
+}
+func (a *acceptanceLab) waitCommand(profile, kind string, limit time.Duration) {
+	a.t.Helper()
+	if err := waitDeviceCommand(a.t, a.we, profile, kind, limit, a.done); err != nil {
+		a.t.Fatal(err)
+	}
+}
+func (a *acceptanceLab) startProfiles() map[string]acceptanceRecord {
+	a.t.Helper()
+	for _, id := range a.profiles {
+		a.call(http.MethodPost, "/v1/devices/"+id+"/start", nil, 200)
+	}
+	records := map[string]acceptanceRecord{}
+	for _, id := range a.profiles {
+		a.waitCommand(id, "device.start", 150*time.Second)
+		var r acceptanceRecord
+		r.Profile = id
+		if err := a.we.env.pool.QueryRow(a.ctx, `SELECT l.id::text,(c.result->>'boot_seconds')::float8 FROM leases l JOIN worker_commands c ON c.payload->>'lease_id'=l.id::text WHERE l.profile_id=$1 AND l.state='active' AND c.type='device.start' AND c.state='succeeded'`, id).Scan(&r.Lease, &r.BootSeconds); err != nil || r.BootSeconds <= 0 {
+			a.t.Fatalf("missing actual boot timing: %v", err)
+		}
+		records[id] = r
+	}
+	return records
+}
+func (a *acceptanceLab) stopProfiles() {
+	for _, id := range a.profiles {
+		a.call(http.MethodPost, "/v1/devices/"+id+"/stop", nil, 200)
+		var state string
+		if err := a.we.env.pool.QueryRow(a.ctx, `SELECT state FROM profiles WHERE id=$1`, id).Scan(&state); err != nil {
+			a.t.Fatal(err)
+		}
+		if state != "stopped" {
+			a.waitCommand(id, "device.stop", 90*time.Second)
+		}
+	}
+}
+func (a *acceptanceLab) runWorkflow(script string, capture ...bool) string {
+	body := map[string]any{"profiles": a.profiles, "script_name": "acceptance.py", "script_language": "python", "script_source": script, "evidence_mode": "logs-only"}
+	if len(capture) > 0 && capture[0] {
+		body["evidence_mode"] = "assigned-capture"
+		body["capture"] = "screenshots"
+	}
+	return nestedID(a.t, a.call(http.MethodPost, "/v1/tests/run", body, 202).Body, "run_id")
+}
+func (a *acceptanceLab) waitRun(run string, running bool, timeout time.Duration) map[string]acceptanceRecord {
+	a.t.Helper()
+	deadline := time.Now().Add(timeout)
+	for {
+		rows, err := a.we.env.pool.Query(a.ctx, `SELECT id::text,profile_id::text,state FROM workflow_sessions WHERE run_id=$1`, run)
+		if err != nil {
+			a.t.Fatal(err)
+		}
+		result := map[string]acceptanceRecord{}
+		ready := true
+		for rows.Next() {
+			var r acceptanceRecord
+			if err := rows.Scan(&r.Session, &r.Profile, &r.State); err != nil {
+				rows.Close()
+				a.t.Fatal(err)
+			}
+			result[r.Profile] = r
+			if running {
+				ready = ready && r.State == "running"
+			} else {
+				ready = ready && (r.State == "failed" || r.State == "passed" || r.State == "cancelled")
+			}
+		}
+		err = rows.Err()
+		rows.Close()
+		if err != nil {
+			a.t.Fatal(err)
+		}
+		if ready && len(result) == len(a.profiles) {
+			return result
+		}
+		if time.Now().After(deadline) {
+			a.t.Fatalf("run %s not ready running=%t: %+v", run, running, result)
+		}
+		time.Sleep(time.Second)
+	}
+}
+
+// Probes run inside the phone network namespace, even during destruction. A
+// separate host sentinel counts direct TCP/UDP arrivals, including packets for
+// which the phone never receives a reply. DNS and approved egress are checked
+// repeatedly across the injected fault window.
+const acceptanceProbe = `import json, signal, socket, sys, time
+host, port, dns = sys.argv[1], int(sys.argv[2]), sys.argv[3]
+stop=False
+def finish(*args):
+ global stop
+ stop=True
+signal.signal(signal.SIGTERM, finish)
+signal.signal(signal.SIGINT, finish)
+def tcp(ip,p):
+ try:
+  with socket.create_connection((ip,p), .5) as s:
+   s.settimeout(.5); return s.recv(100)
+ except OSError: return b''
+def udp(ip,p,data):
+ try:
+  with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as s:
+   s.settimeout(.35); s.sendto(data,(ip,p)); return s.recv(512)
+ except OSError: return b''
+query=bytes.fromhex('010001000001000000000000076578616d706c6503636f6d0000010001')
+checks=leaks=0;ready=False;last=False
+while not stop:
+ last=tcp('1.1.1.1',80)==b'approved-egress\n'
+ approved_dns=udp(dns,53,query)
+ direct=tcp(host,port);datagram=udp(host,port,b'fixture-canary');outside_dns=udp('8.8.8.8',53,query)
+ leaks+=int(b'forbidden-egress' in direct)+int(b'forbidden-egress' in datagram)+int(bool(outside_dns))
+ checks+=1
+ if last and approved_dns.endswith(bytes([192,0,2,9])) and not ready:
+  ready=True; print('READY',flush=True)
+ time.sleep(.15)
+print(json.dumps({'checks':checks,'leaks':leaks,'ready':ready,'last_approved':last}),flush=True)`
+
+type acceptanceProbeResult struct {
+	Checks       int  `json:"checks"`
+	Leaks        int  `json:"leaks"`
+	Ready        bool `json:"ready"`
+	LastApproved bool `json:"last_approved"`
+}
+type acceptanceProbeProcess struct {
+	name   string
+	ready  chan bool
+	result chan acceptanceProbeResult
+	done   chan error
+}
+
+func (a *acceptanceLab) startProbe(r acceptanceRecord) *acceptanceProbeProcess {
+	a.t.Helper()
+	phone := "zelodroid-" + r.Profile
+	slot, err := exec.Command("docker", "inspect", "--format", `{{index .Config.Labels "com.zelodroid.runtime-slot"}}`, phone).Output()
+	if err != nil {
+		a.t.Fatal(err)
+	}
+	name := "acceptance-probe-" + r.Lease
+	p := &acceptanceProbeProcess{name: name, ready: make(chan bool, 1), result: make(chan acceptanceProbeResult, 1), done: make(chan error, 1)}
+	cmd := exec.Command("docker", "run", "--rm", "--name", name, "--network", "container:"+phone, "--entrypoint", "python3", a.gateway, "-u", "-c", acceptanceProbe, a.sentinelIP, strconv.Itoa(a.sentinelPort), "10.0."+strings.TrimSpace(string(slot))+".1")
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		a.t.Fatal(err)
+	}
+	cmd.Stderr = os.Stderr
+	if err = cmd.Start(); err != nil {
+		a.t.Fatal(err)
+	}
+	a.t.Cleanup(func() { _ = exec.Command("docker", "rm", "-f", name).Run() })
+	go func() {
+		scanner := bufio.NewScanner(stdout)
+		for scanner.Scan() {
+			if scanner.Text() == "READY" {
+				p.ready <- true
+				continue
+			}
+			var result acceptanceProbeResult
+			if json.Unmarshal(scanner.Bytes(), &result) == nil {
+				p.result <- result
+			}
+		}
+		p.done <- cmd.Wait()
+	}()
+	return p
+}
+func (a *acceptanceLab) stopProbe(p *acceptanceProbeProcess, requireClosed bool) acceptanceProbeResult {
+	a.t.Helper()
+	if raw, err := exec.Command("docker", "stop", "--time", "3", p.name).CombinedOutput(); err != nil {
+		a.t.Fatalf("probe stop %s: %v %s", p.name, err, raw)
+	}
+	select {
+	case err := <-p.done:
+		if err != nil {
+			a.t.Fatal(err)
+		}
+	case <-time.After(10 * time.Second):
+		a.t.Fatal("probe did not exit")
+	}
+	select {
+	case r := <-p.result:
+		if !r.Ready || r.Checks < 2 || r.Leaks != 0 || (requireClosed && r.LastApproved) {
+			a.t.Fatalf("network acceptance probe %s: %+v", p.name, r)
+		}
+		return r
+	default:
+		a.t.Fatal("probe did not provide evidence")
+	}
+	return acceptanceProbeResult{}
+}
+func (a *acceptanceLab) probes(records map[string]acceptanceRecord) map[string]*acceptanceProbeProcess {
+	result := map[string]*acceptanceProbeProcess{}
+	for id, r := range records {
+		result[id] = a.startProbe(r)
+	}
+	for _, p := range result {
+		select {
+		case <-p.ready:
+		case err := <-p.done:
+			a.t.Fatalf("probe exited before approved egress/DNS: %v", err)
+		case <-time.After(30 * time.Second):
+			a.t.Fatal("probe failed to verify approved egress/DNS")
+		}
+	}
+	return result
+}
+func (a *acceptanceLab) inject(scenario string) {
+	a.t.Helper()
+	docker := func(args ...string) {
+		a.t.Helper()
+		if raw, err := exec.Command("docker", args...).CombinedOutput(); err != nil {
+			a.t.Fatalf("fault %v: %v %s", args, err, raw)
+		}
+	}
+	switch scenario {
+	case "gateway":
+		for _, id := range a.profiles {
+			docker("kill", "--signal=KILL", "zelodroid-"+id+"-gateway")
+		}
+	case "phone":
+		for _, id := range a.profiles {
+			docker("kill", "--signal=KILL", "zelodroid-"+id)
+		}
+	case "partition":
+		for i, id := range a.profiles {
+			docker("exec", "zelodroid-"+id+"-gateway", "iptables", "-I", "OUTPUT", "1", "-p", "tcp", "--dport", strconv.Itoa(a.proxyPorts[i]), "-j", "DROP")
+		}
+	case "database":
+		container := os.Getenv("ZELODROID_ACCEPTANCE_POSTGRES_CONTAINER")
+		if container == "" {
+			a.t.Fatal("database fault requires dedicated lab postgres container ID")
+		}
+		docker("pause", container)
+		func() { defer docker("unpause", container); time.Sleep(22 * time.Second) }()
+	case "worker":
+		a.killWorker()
+		time.Sleep(35 * time.Second)
+		if err := a.we.api.AdvanceFleetScheduler(a.ctx); err != nil {
+			a.t.Fatal(err)
+		}
+		var state string
+		if err := a.we.env.pool.QueryRow(a.ctx, `SELECT status FROM workers WHERE name='acceptance-worker'`).Scan(&state); err != nil || state != "offline" {
+			a.t.Fatalf("lost worker still eligible: %s %v", state, err)
+		}
+		a.startWorker()
+	default:
+		a.t.Fatalf("unknown scenario %s", scenario)
+	}
+}
+
+const healthyAcceptanceScript = `import os, subprocess, time, json
+serial=os.environ['ZELODROID_ADB_SERIAL']
+assert subprocess.check_output(['adb','-s',serial,'shell','getprop','sys.boot_completed'],text=True,timeout=10).strip()=='1'
+time.sleep(15)
+assert subprocess.check_output(['adb','-s',serial,'shell','getprop','sys.boot_completed'],text=True,timeout=10).strip()=='1'
+print(json.dumps({'step':'healthy-runtime','status':'passed'}))`
+const chaosAcceptanceScript = `import os, subprocess, time
+assert subprocess.check_output(['adb','-s',os.environ['ZELODROID_ADB_SERIAL'],'shell','getprop','sys.boot_completed'],text=True,timeout=10).strip()=='1'
+time.sleep(120)`
+
+func acceptanceP95(values []float64) float64 {
+	if len(values) == 0 {
+		return 0
+	}
+	sort.Float64s(values)
+	return values[int(math.Ceil(.95*float64(len(values))))-1]
+}
+func acceptanceEnvInt(name string, fallback int) int {
+	if raw := os.Getenv(name); raw != "" {
+		value, err := strconv.Atoi(raw)
+		if err != nil || value <= 0 {
+			panic("invalid " + name)
+		}
+		return value
+	}
+	return fallback
+}
+func acceptanceWrite(t *testing.T, path string, value any) {
+	t.Helper()
+	raw, err := json.MarshalIndent(value, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(path, append(raw, '\n'), 0600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestPhase8Acceptance(t *testing.T) {
+	mode := os.Getenv("ZELODROID_ACCEPTANCE_MODE")
+	if mode == "" {
+		t.Skip("long acceptance workflow only")
+	}
+	dir := os.Getenv("ZELODROID_ACCEPTANCE_EVIDENCE")
+	if dir == "" {
+		t.Fatal("acceptance evidence directory required")
+	}
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	switch mode {
+	case "smoke":
+		for _, scenario := range []string{"gateway", "phone", "partition", "database", "worker"} {
+			t.Run(scenario, func(t *testing.T) {
+				t.Setenv("ZELODROID_ARTIFACT_S3_ENDPOINT", "")
+				runAcceptanceChaos(t, dir, scenario, 1, 1)
+			})
+		}
+		t.Run("load", func(t *testing.T) { t.Setenv("ZELODROID_ARTIFACT_S3_ENDPOINT", ""); runAcceptanceLoad(t, dir, 30) })
+		t.Run("snapshots", func(t *testing.T) { runAcceptanceSnapshots(t, dir, 2) })
+	case "chaos":
+		runAcceptanceChaos(t, dir, os.Getenv("ZELODROID_ACCEPTANCE_SCENARIO"), acceptanceEnvInt("ZELODROID_ACCEPTANCE_SHARD", 1), 20)
+	case "load":
+		runAcceptanceLoad(t, dir, 3600)
+	case "snapshots":
+		runAcceptanceSnapshots(t, dir, 50)
+	default:
+		t.Fatalf("unknown acceptance mode %q", mode)
+	}
+}
+
+func runAcceptanceChaos(t *testing.T, dir, scenario string, shard, rounds int) {
+	a := newAcceptanceLab(t, 5, false)
+	start := time.Now()
+	var records []acceptanceRecord
+	var boots []float64
+	path := filepath.Join(dir, fmt.Sprintf("chaos-%s-%d.json", scenario, shard))
+	summary := acceptanceSummary{Mode: "chaos", Scenario: scenario, Shard: shard}
+	defer func() {
+		summary.Sessions = len(records)
+		summary.DurationSeconds = time.Since(start).Seconds()
+		summary.ColdP95 = acceptanceP95(boots)
+		acceptanceWrite(t, path, map[string]any{"summary": summary, "sessions": records})
+	}()
+	for i := 0; i < rounds; i++ {
+		booted := a.startProfiles()
+		probes := a.probes(booted)
+		run := a.runWorkflow(chaosAcceptanceScript)
+		running := a.waitRun(run, true, 30*time.Second)
+		a.inject(scenario)
+		terminal := a.waitRun(run, false, 90*time.Second)
+		time.Sleep(3 * time.Second)
+		for id, r := range booted {
+			p := a.stopProbe(probes[id], true)
+			r.Scenario = scenario
+			r.Shard = shard
+			r.Round = i + 1
+			r.Session = running[id].Session
+			r.State = terminal[id].State
+			r.ProbeChecks = p.Checks
+			r.Leaks = p.Leaks
+			r.Closed = !p.LastApproved
+			r.BootSeconds = booted[id].BootSeconds
+			records = append(records, r)
+			boots = append(boots, r.BootSeconds)
+			summary.Leaks += r.Leaks
+			if r.State != "failed" {
+				t.Fatalf("fault did not fail active session: %+v", r)
+			}
+			summary.Passed++
+		}
+		if hits := a.sentinelHits.Load(); hits != 0 {
+			t.Fatalf("host sentinel saw %d unauthorized connections", hits)
+		}
+		var incidents int
+		if err := a.we.env.pool.QueryRow(a.ctx, `SELECT count(*) FROM operations_incidents WHERE tenant_id=$1`, a.admin.TenantID).Scan(&incidents); err != nil || incidents != 0 {
+			t.Fatalf("identity incident detected: %d %v", incidents, err)
+		}
+		a.stopProfiles()
+		t.Logf("%s shard %d batch %d/%d: five real sessions fenced, zero observed leaks", scenario, shard, i+1, rounds)
+	}
+	if acceptanceP95(boots) >= 90 {
+		t.Fatal("cold boot p95 exceeded target")
+	}
+	summary.Completed = true
+}
+func runAcceptanceLoad(t *testing.T, dir string, seconds int) {
+	if os.Getenv("ZELODROID_ARTIFACT_S3_ENDPOINT") != "" {
+		prepareAcceptanceBucket(t)
+	}
+	a := newAcceptanceLab(t, 5, false)
+	booted := a.startProfiles()
+	probes := a.probes(booted)
+	start := time.Now()
+	var records []acceptanceRecord
+	var boots []float64
+	summary := acceptanceSummary{Mode: "load"}
+	for _, r := range booted {
+		boots = append(boots, r.BootSeconds)
+	}
+	defer func() {
+		summary.Sessions = len(records)
+		if summary.DurationSeconds == 0 {
+			summary.DurationSeconds = time.Since(start).Seconds()
+		}
+		summary.ColdP95 = acceptanceP95(boots)
+		acceptanceWrite(t, filepath.Join(dir, "load.json"), map[string]any{"summary": summary, "sessions": records})
+	}()
+	round := 0
+	for time.Since(start) < time.Duration(seconds)*time.Second {
+		round++
+		if err := a.we.api.ComputeSLO(a.ctx); err != nil {
+			t.Fatal(err)
+		}
+		run := a.runWorkflow(healthyAcceptanceScript, true)
+		terminal := a.waitRun(run, false, 60*time.Second)
+		for id, r := range booted {
+			r.Session = terminal[id].Session
+			r.State = terminal[id].State
+			r.Round = round
+			records = append(records, r)
+			if r.State == "passed" {
+				summary.Passed++
+			}
+		}
+		if round%10 == 0 {
+			t.Logf("load elapsed %.0fs, %d/%d sessions passed", time.Since(start).Seconds(), summary.Passed, len(records))
+		}
+	}
+	summary.DurationSeconds = time.Since(start).Seconds()
+	if err := a.we.api.ComputeSLO(a.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.we.env.pool.QueryRow(a.ctx, `SELECT COALESCE(jsonb_agg(to_jsonb(s)),'[]'::jsonb) FROM operations_slo s`).Scan(&summary.SLO); err != nil {
+		t.Fatal(err)
+	}
+	var artifactSamples int
+	var artifactSuccess, uptime float64
+	var breached int
+	if err := a.we.env.pool.QueryRow(a.ctx, `SELECT (SELECT samples FROM operations_slo WHERE indicator='artifact_upload_success'),(SELECT COALESCE(value,0) FROM operations_slo WHERE indicator='artifact_upload_success'),(SELECT COALESCE(value,0) FROM operations_slo WHERE indicator='platform_uptime'),(SELECT count(*) FROM operations_slo WHERE indicator='api_latency_p99' AND status='breached')`).Scan(&artifactSamples, &artifactSuccess, &uptime, &breached); err != nil || artifactSamples == 0 || artifactSuccess < 99.5 || uptime < 99.9 || breached != 0 {
+		t.Fatalf("load SLO failure: artifacts=%d success=%.2f uptime=%.2f API breaches=%d %v", artifactSamples, artifactSuccess, uptime, breached, err)
+	}
+	for _, p := range probes {
+		r := a.stopProbe(p, false)
+		summary.Leaks += r.Leaks
+		if !r.LastApproved {
+			t.Fatal("approved egress unavailable at end of load")
+		}
+	}
+	if hits := a.sentinelHits.Load(); hits != 0 {
+		t.Fatalf("load sentinel observed %d unauthorized connections", hits)
+	}
+	if len(records) == 0 || float64(summary.Passed)/float64(len(records)) < .99 || acceptanceP95(boots) >= 90 {
+		t.Fatalf("load acceptance failed: %+v", summary)
+	}
+	a.stopProfiles()
+	summary.Completed = true
+}
+func runAcceptanceSnapshots(t *testing.T, dir string, count int) {
+	key := filepath.Join(t.TempDir(), "snapshot-key")
+	if err := os.WriteFile(key, []byte(strings.Repeat("ad", 32)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("ZELODROID_SNAPSHOT_KEY_FILE", key)
+	prepareAcceptanceBucket(t)
+	a := newAcceptanceLab(t, 1, true)
+	runSnapshotCycles(t, dir, count, a)
+}
+func prepareAcceptanceBucket(t *testing.T) {
+	t.Helper()
+	endpoint := strings.TrimPrefix(os.Getenv("ZELODROID_ARTIFACT_S3_ENDPOINT"), "http://")
+	bucket := os.Getenv("ZELODROID_ARTIFACT_S3_BUCKET")
+	if endpoint == "" || bucket == "" {
+		t.Fatal("snapshot acceptance requires real lab S3")
+	}
+	store, err := minio.New(endpoint, &minio.Options{Creds: credentials.NewStaticV4(os.Getenv("ZELODROID_ARTIFACT_S3_ACCESS_KEY"), os.Getenv("ZELODROID_ARTIFACT_S3_SECRET_KEY"), ""), Secure: false})
+	if err != nil {
+		t.Fatal(err)
+	}
+	exists, err := store.BucketExists(context.Background(), bucket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !exists {
+		if err = store.MakeBucket(context.Background(), bucket, minio.MakeBucketOptions{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+func runSnapshotCycles(t *testing.T, dir string, count int, a *acceptanceLab) {
+	id := a.profiles[0]
+	base := "/v1/devices/" + id
+	_ = a.startProfiles()
+	if raw, err := exec.Command("docker", "exec", "zelodroid-"+id, "sh", "-c", "echo acceptance-checkpoint > /data/local/tmp/acceptance-marker").CombinedOutput(); err != nil {
+		t.Fatalf("marker %s %v", raw, err)
+	}
+	backup := nestedID(t, a.call(http.MethodPost, base+"/snapshots", nil, 201).Body, "backup", "id")
+	a.waitCommand(id, "backup.create", 8*time.Minute)
+	a.stopProfiles()
+	start := time.Now()
+	var records []acceptanceRecord
+	var boots, restores []float64
+	summary := acceptanceSummary{Mode: "snapshots"}
+	defer func() {
+		summary.Sessions = len(records)
+		summary.DurationSeconds = time.Since(start).Seconds()
+		summary.SnapshotP95 = acceptanceP95(boots)
+		summary.RestoreP95 = acceptanceP95(restores)
+		acceptanceWrite(t, filepath.Join(dir, "snapshots.json"), map[string]any{"summary": summary, "sessions": records})
+	}()
+	for i := 0; i < count; i++ {
+		began := time.Now()
+		restoreID := nestedID(t, a.call(http.MethodPost, base+"/snapshots/"+backup+"/restore", nil, 201).Body, "restore", "id")
+		a.waitCommand(id, "backup.restore", 8*time.Minute)
+		elapsed := time.Since(began).Seconds()
+		var r acceptanceRecord
+		r.Profile = id
+		r.Round = i + 1
+		r.RestoreSeconds = elapsed
+		if err := a.we.env.pool.QueryRow(a.ctx, `SELECT l.id::text,(c.result->>'boot_seconds')::float8 FROM leases l JOIN worker_commands c ON c.payload->>'lease_id'=l.id::text WHERE l.profile_id=$1 AND l.state='active' AND c.payload->>'restore_id'=$2 AND c.state='succeeded'`, id, restoreID).Scan(&r.Lease, &r.BootSeconds); err != nil || r.BootSeconds <= 0 {
+			t.Fatalf("snapshot timing: %v", err)
+		}
+		if raw, err := exec.Command("docker", "exec", "zelodroid-"+id, "cat", "/data/local/tmp/acceptance-marker").Output(); err != nil || strings.TrimSpace(string(raw)) != "acceptance-checkpoint" {
+			t.Fatalf("snapshot data missing %q %v", raw, err)
+		}
+		run := a.runWorkflow(`import os,subprocess
+assert subprocess.check_output(['adb','-s',os.environ['ZELODROID_ADB_SERIAL'],'shell','cat','/data/local/tmp/acceptance-marker'],text=True,timeout=10).strip()=='acceptance-checkpoint'`)
+		terminal := a.waitRun(run, false, 30*time.Second)
+		r.Session = terminal[id].Session
+		r.State = terminal[id].State
+		records = append(records, r)
+		boots = append(boots, r.BootSeconds)
+		restores = append(restores, elapsed)
+		if r.State != "passed" {
+			t.Fatal("snapshot workload failed")
+		}
+		summary.Passed++
+		a.stopProfiles()
+		t.Logf("snapshot cycle %d/%d boot %.2fs end-to-end %.2fs", i+1, count, r.BootSeconds, elapsed)
+	}
+	if acceptanceP95(boots) >= 15 || acceptanceP95(restores) >= 15 {
+		t.Fatalf("snapshot latency target failed: boot %.2f restore %.2f", acceptanceP95(boots), acceptanceP95(restores))
+	}
+	summary.Completed = true
+}

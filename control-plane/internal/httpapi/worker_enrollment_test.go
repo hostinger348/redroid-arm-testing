@@ -32,6 +32,9 @@ type workerEnvironment struct {
 }
 
 func setupWorkerEnvironment(t *testing.T) *workerEnvironment {
+	return setupWorkerEnvironmentWithTTL(t, time.Hour)
+}
+func setupWorkerEnvironmentWithTTL(t *testing.T, ttl time.Duration) *workerEnvironment {
 	t.Helper()
 	env := setupEnvironment(t)
 
@@ -45,7 +48,7 @@ func setupWorkerEnvironment(t *testing.T) *workerEnvironment {
 		FirebaseProjectID: testProjectID,
 		FirebaseCertsURL:  globalFirebaseURL,
 		RefreshTokenTTL:   7 * 24 * time.Hour,
-		LeaseTTL:          time.Hour,
+		LeaseTTL:          ttl,
 		EventPollInterval: 50 * time.Millisecond,
 		TenantRateLimit:   10000,
 		AuthRateLimit:     10000,

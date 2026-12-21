@@ -96,6 +96,13 @@ func startGateway(ctx context.Context, cfg RuntimeConfig, id string, slot int) e
 	if selection.Attempt == 2 {
 		args = append(args, "-e", "VERIFY_EGRESS=1")
 	}
+	if cfg.WorkerLivenessDir != "" {
+		path, err := filepath.Abs(cfg.WorkerLivenessDir)
+		if err != nil {
+			return err
+		}
+		args = append(args, "-v", path+":/run/worker-liveness:ro", "-e", "WORKER_LIVENESS_FILE=/run/worker-liveness/heartbeat", "-e", "WORKER_LIVENESS_TTL="+strconv.FormatInt(int64(cfg.WorkerLivenessTTL.Seconds()), 10))
+	}
 	args = append(args, cfg.GatewayImage)
 	_, err = runCommand(ctx, cfg.DockerBinary, args...)
 	return err

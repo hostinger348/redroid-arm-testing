@@ -36,6 +36,8 @@ type RuntimeConfig struct {
 	GatewayConfigDir     string
 	DataTemplate         string
 	DataTemplateSHA256   string
+	WorkerLivenessDir    string
+	WorkerLivenessTTL    time.Duration
 }
 
 // runCommand is replaceable in tests.

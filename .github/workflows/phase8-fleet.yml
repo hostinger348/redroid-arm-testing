@@ -217,3 +217,108 @@ jobs:
         with:
           name: phase8-fleet-evidence
           path: evidence/
+  acceptance-smoke:
+    needs: fleet-e2e
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: zelo
+          POSTGRES_PASSWORD: zelo
+          POSTGRES_DB: zelodroid_control_plane_test
+        ports: ['5432:5432']
+        options: --health-cmd "pg_isready -U zelo" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      ZELODROID_TEST_DATABASE_URL: postgres://zelo:zelo@127.0.0.1:5432/zelodroid_control_plane_test?sslmode=disable
+      ZELODROID_E2E_BINDER_ROOT: /var/lib/fleet/binderfs
+      ZELODROID_E2E_GATEWAY_IMAGE: zelodroid-fleet-gateway:lab
+      ZELODROID_ACCEPTANCE_MODE: smoke
+      ZELODROID_ACCEPTANCE_EVIDENCE: ${{ github.workspace }}/evidence/acceptance
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.5'
+      - name: Verify the acceptance harness against real ARM64 runtime
+        env:
+          ZELODROID_ACCEPTANCE_POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: bash scripts/phase8-acceptance-ci.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: phase8-acceptance-smoke
+          path: evidence/acceptance/
+  acceptance-e2e:
+    needs: acceptance-smoke
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        include:
+          - {mode: load, scenario: load, shard: 1}
+          - {mode: snapshots, scenario: snapshots, shard: 1}
+          - {mode: chaos, scenario: gateway, shard: 1}
+          - {mode: chaos, scenario: gateway, shard: 2}
+          - {mode: chaos, scenario: phone, shard: 1}
+          - {mode: chaos, scenario: phone, shard: 2}
+          - {mode: chaos, scenario: partition, shard: 1}
+          - {mode: chaos, scenario: partition, shard: 2}
+          - {mode: chaos, scenario: database, shard: 1}
+          - {mode: chaos, scenario: database, shard: 2}
+          - {mode: chaos, scenario: worker, shard: 1}
+          - {mode: chaos, scenario: worker, shard: 2}
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: zelo
+          POSTGRES_PASSWORD: zelo
+          POSTGRES_DB: zelodroid_control_plane_test
+        ports: ['5432:5432']
+        options: --health-cmd "pg_isready -U zelo" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      ZELODROID_TEST_DATABASE_URL: postgres://zelo:zelo@127.0.0.1:5432/zelodroid_control_plane_test?sslmode=disable
+      ZELODROID_E2E_BINDER_ROOT: /var/lib/fleet/binderfs
+      ZELODROID_E2E_GATEWAY_IMAGE: zelodroid-fleet-gateway:lab
+      ZELODROID_ACCEPTANCE_MODE: ${{ matrix.mode }}
+      ZELODROID_ACCEPTANCE_SCENARIO: ${{ matrix.scenario }}
+      ZELODROID_ACCEPTANCE_SHARD: ${{ matrix.shard }}
+      ZELODROID_ACCEPTANCE_EVIDENCE: ${{ github.workspace }}/evidence/acceptance
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.5'
+      - name: Run full load, snapshot or chaos acceptance
+        env:
+          ZELODROID_ACCEPTANCE_POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: bash scripts/phase8-acceptance-ci.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: phase8-final-${{ matrix.scenario }}-${{ matrix.shard }}
+          path: evidence/acceptance/
+  acceptance-summary:
+    needs: acceptance-e2e
+    if: always() && needs.acceptance-e2e.result != 'skipped'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: phase8-final-*
+          path: acceptance-results
+      - name: Verify complete lab acceptance evidence
+        run: |
+          set -euo pipefail
+          python3 scripts/phase8-acceptance-summary.py acceptance-results | tee phase8-final-summary.json
+          cat phase8-final-summary.json >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: phase8-acceptance-summary
+          path: phase8-final-summary.json
