@@ -12,6 +12,7 @@ import (
 
 	"github.com/gorilla/websocket"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/zelodroid/control-plane/internal/auth"
 	"github.com/zelodroid/control-plane/internal/events"
 )
 
@@ -48,6 +49,15 @@ func TestHealthAndFirebaseExchange(t *testing.T) {
 	}
 	requireStatus(t, e.request(t, http.MethodGet, "/v1/auth/me", access, nil, nil), 200)
 	refreshPath := "/v1/auth/refresh"
+	tokenID, _, err := auth.ParseRefreshToken(refresh)
+	if err != nil {
+		t.Fatal(err)
+	}
+	incorrectSecret, err := auth.GenerateRefreshToken(tokenID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireStatus(t, e.request(t, http.MethodPost, refreshPath, "", map[string]string{"refresh_token": incorrectSecret}, nil), 401)
 	rotated := e.request(t, http.MethodPost, refreshPath, "", map[string]string{"refresh_token": refresh}, nil)
 	requireStatus(t, rotated, 200)
 	next, _ := decodeBody(t, rotated.Body)["refresh_token"].(string)

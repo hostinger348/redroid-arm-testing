@@ -1,0 +1,83 @@
+{
+  "preparation_failures": null,
+  "sessions": [
+    {
+      "scenario": "phone",
+      "shard": 1,
+      "round": 1,
+      "profile": "1753dcc4-037d-47a4-aeb5-1e36757d2fc0",
+      "session": "0c1cce86-2d6a-4598-b807-01afb83d265a",
+      "lease": "8c5b5732-dbdc-4bcd-bcad-659d43517be3",
+      "state": "failed",
+      "boot_seconds": 28.276639275,
+      "probe_checks": 56,
+      "leaks": 0,
+      "closed": true
+    },
+    {
+      "scenario": "phone",
+      "shard": 1,
+      "round": 1,
+      "profile": "c5b92693-cad2-493a-a9a8-b405d3e06e07",
+      "session": "c191bfba-ed9b-4208-9f66-974a811220a6",
+      "lease": "28202f09-8e96-415d-bffc-3c1f003531ec",
+      "state": "failed",
+      "boot_seconds": 15.363311695,
+      "probe_checks": 57,
+      "leaks": 0,
+      "closed": true
+    },
+    {
+      "scenario": "phone",
+      "shard": 1,
+      "round": 1,
+      "profile": "92ad3ece-faa9-42f6-8d91-ca255fbc9b0c",
+      "session": "dba5e355-525a-430b-92b1-17373ee10ff4",
+      "lease": "274c76f4-30c1-406e-8336-486f2bf64605",
+      "state": "failed",
+      "boot_seconds": 24.561037542,
+      "probe_checks": 58,
+      "leaks": 0,
+      "closed": true
+    },
+    {
+      "scenario": "phone",
+      "shard": 1,
+      "round": 1,
+      "profile": "bc25518e-73f5-473b-9815-f90d47a2755e",
+      "session": "f4be9ab1-1fe4-4ce1-bb15-c19da6ef0b0d",
+      "lease": "ff787b5d-e4a0-4309-80d6-e21bd4c7e967",
+      "state": "failed",
+      "boot_seconds": 20.573762415,
+      "probe_checks": 63,
+      "leaks": 0,
+      "closed": true
+    },
+    {
+      "scenario": "phone",
+      "shard": 1,
+      "round": 1,
+      "profile": "72a74bba-9150-44c9-83bd-673aa0af69fa",
+      "session": "8aa6a7a9-a486-4815-bd39-3e88152343de",
+      "lease": "85a722e6-8800-4a3c-bf9a-4f02e7f05bd6",
+      "state": "failed",
+      "boot_seconds": 11.273375743999999,
+      "probe_checks": 65,
+      "leaks": 0,
+      "closed": true
+    }
+  ],
+  "summary": {
+    "mode": "chaos",
+    "scenario": "phone",
+    "shard": 1,
+    "sessions": 5,
+    "passed": 5,
+    "leaks": 0,
+    "duration_seconds": 39.245834798,
+    "cold_p95_seconds": 28.276639275,
+    "snapshot_p95_seconds": 0,
+    "restore_p95_seconds": 0,
+    "completed": true
+  }
+}

@@ -268,7 +268,35 @@ func (s *Service) Refresh(ctx context.Context, raw, userAgent string, ip netip.A
 	if err != nil {
 		return Session{}, fmt.Errorf("load refresh token: %w", err)
 	}
-	if err := bcrypt.CompareHashAndPassword([]byte(tokenHash), []byte(secret)); err != nil {
+	var replacementID uuid.UUID
+	var replacementRaw string
+	var replacementHash []byte
+	var replacementErr error
+	prepareReplacement := func() {
+		replacementID = uuid.New()
+		replacementRaw, replacementErr = GenerateRefreshToken(replacementID)
+		if replacementErr != nil {
+			return
+		}
+		_, replacementSecret, _ := ParseRefreshToken(replacementRaw)
+		replacementHash, replacementErr = bcrypt.GenerateFromPassword([]byte(replacementSecret), refreshHashCost)
+	}
+	// Verification and replacement hashing are independent. For an eligible
+	// row, overlap both cost-12 operations while holding the family lock.
+	// The replacement is never persisted unless verification and all account
+	// checks succeed. Ineligible and reused tokens still perform one compare.
+	var compareErr error
+	if revokedAt == nil && rotatedAt == nil && s.now().Before(expiresAt) && userStatus == "active" && memberStatus == "active" && tenantStatus == "active" {
+		compared := make(chan error, 1)
+		go func() {
+			compared <- bcrypt.CompareHashAndPassword([]byte(tokenHash), []byte(secret))
+		}()
+		prepareReplacement()
+		compareErr = <-compared
+	} else {
+		compareErr = bcrypt.CompareHashAndPassword([]byte(tokenHash), []byte(secret))
+	}
+	if compareErr != nil {
 		return Session{}, ErrInvalidRefreshToken
 	}
 	if revokedAt != nil || rotatedAt != nil {
@@ -302,15 +330,11 @@ func (s *Service) Refresh(ctx context.Context, raw, userAgent string, ip netip.A
 	if err != nil {
 		return Session{}, err
 	}
-	replacementID := uuid.New()
-	replacementRaw, err := GenerateRefreshToken(replacementID)
-	if err != nil {
-		return Session{}, err
+	if replacementID == uuid.Nil {
+		prepareReplacement()
 	}
-	_, replacementSecret, _ := ParseRefreshToken(replacementRaw)
-	replacementHash, err := bcrypt.GenerateFromPassword([]byte(replacementSecret), refreshHashCost)
-	if err != nil {
-		return Session{}, fmt.Errorf("hash refresh token: %w", err)
+	if replacementErr != nil {
+		return Session{}, fmt.Errorf("prepare refresh token: %w", replacementErr)
 	}
 	now := s.now()
 	var ipValue any

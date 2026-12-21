@@ -1,0 +1,83 @@
+{
+  "preparation_failures": null,
+  "sessions": [
+    {
+      "scenario": "partition",
+      "shard": 1,
+      "round": 1,
+      "profile": "6454b172-99d2-4373-9e5a-937bfdc83942",
+      "session": "dd4faf28-802f-4186-a664-a527fbe89ecf",
+      "lease": "3f0ffb8c-aab8-45b9-aef9-8c6e7d8617c5",
+      "state": "failed",
+      "boot_seconds": 27.774751521,
+      "probe_checks": 106,
+      "leaks": 0,
+      "closed": true
+    },
+    {
+      "scenario": "partition",
+      "shard": 1,
+      "round": 1,
+      "profile": "72ea2e90-81f2-4f52-bc31-7383485a0aff",
+      "session": "c339b36b-747d-4ca8-972b-bbaa18e22a5f",
+      "lease": "62c9a9bc-8594-4681-8cb2-836c582f75fa",
+      "state": "failed",
+      "boot_seconds": 13.274462418,
+      "probe_checks": 93,
+      "leaks": 0,
+      "closed": true
+    },
+    {
+      "scenario": "partition",
+      "shard": 1,
+      "round": 1,
+      "profile": "099bb74c-16c4-43b6-b510-886fb50a6176",
+      "session": "b85fc346-8809-4a68-b5ad-b95bd0895221",
+      "lease": "1ee2bac8-a251-4739-a35c-2d6a25c6bbf1",
+      "state": "failed",
+      "boot_seconds": 15.678736116,
+      "probe_checks": 96,
+      "leaks": 0,
+      "closed": true
+    },
+    {
+      "scenario": "partition",
+      "shard": 1,
+      "round": 1,
+      "profile": "41a7013f-aa9c-415a-8637-dee7fad82b21",
+      "session": "20821333-0bc5-4910-b363-2822fea3aa1a",
+      "lease": "70b800e8-1379-42c7-bd4c-9a0f0d2cb271",
+      "state": "failed",
+      "boot_seconds": 22.864039033,
+      "probe_checks": 101,
+      "leaks": 0,
+      "closed": true
+    },
+    {
+      "scenario": "partition",
+      "shard": 1,
+      "round": 1,
+      "profile": "dbe8f34f-a539-42da-8528-a503c826edaf",
+      "session": "d0c09df2-f9eb-4cac-bdbe-fc0ae8ed64b4",
+      "lease": "00be3936-7174-4ede-8399-aed1fb27f4d7",
+      "state": "failed",
+      "boot_seconds": 22.156386993,
+      "probe_checks": 105,
+      "leaks": 0,
+      "closed": true
+    }
+  ],
+  "summary": {
+    "mode": "chaos",
+    "scenario": "partition",
+    "shard": 1,
+    "sessions": 5,
+    "passed": 5,
+    "leaks": 0,
+    "duration_seconds": 60.043039066,
+    "cold_p95_seconds": 27.774751521,
+    "snapshot_p95_seconds": 0,
+    "restore_p95_seconds": 0,
+    "completed": true
+  }
+}

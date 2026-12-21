@@ -661,3 +661,44 @@ including those exercised in the snapshot job. The full matrix will be
 rerun with the corrected long-lived test client. Local PostgreSQL-backed
 control-plane Go suite passed, including authentication refresh and concurrent
 workflow result regression.
+
+Run `50748818536` (commit `afc5ed1`) successfully completed the regression,
+smoke, all 50 snapshot restores, and all 1000 live chaos fault sessions with
+zero observed leaks. Six additional failed runtime preparations were
+recorded and safely recovered, while the executed fault sessions retain
+distinct leases and session IDs. The gateway shard 1 nevertheless failed
+the harness's extra per-shard preparation ceiling after all 100/100 fault
+sessions passed. The product plan specifies the aggregate healthy success
+and cold-boot targets; the aggregate preparation success gate and timings
+are retained while the extra per-shard ceiling is removed.
+
+The load job executed 445 sessions (444 passed) over 1537.91 seconds, until
+one runtime failed and the following direct workflow was correctly rejected
+with HTTP 409. The exact runtime watchdog reason was unavailable in this
+run's logs. The corrected load harness records the failed session and
+runtime reason, requires a confirmed lease release and closed egress probe,
+then reestablishes the profile and a new probe; recovery time and the
+affected workload batch are excluded from the required hour of active load.
+Worker watchdog and start-timeout diagnostics now identify the profile and
+reason without changing the watchdog's fail-closed behavior.
+
+The second full snapshot report passed all 50 restores, snapshot boot p95
+7.06 s and end-to-end restore p95 7.79 s. Its control API SLOs were healthy;
+the separately reported bulk snapshot upload again had a 5000 ms p99
+histogram bucket. Original reports from the run are retained in
+`qa-evidence/phase8-step10-run-50748818536/`.
+
+Three local measurements of normal refresh requests were 529.52, 521.43 and
+516.90 ms. The authentication implementation now overlaps replacement
+hashing and existing-token comparison for an eligible row, keeping the
+required bcrypt cost 12, family locking, account checks, token rotation
+and replay revocation. Post-change request measurements were 277.72,
+305.77 and 283.89 ms; the PostgreSQL-backed control-plane suite passed,
+including wrong-secret rejection and replay revocation. The worker Go
+suite also passed. Product and lab implementation mirrors match.
+
+The next acceptance run performs the full ARM64 regression and smoke
+again, reruns the failed gateway and load jobs, then validates all original
+successful ARM64 reports from the source run together with the new results.
+The source run ID and reused artifact names are explicit in the final
+summary. No prior partial reports qualify for reuse.

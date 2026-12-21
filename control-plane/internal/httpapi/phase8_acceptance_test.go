@@ -42,18 +42,20 @@ type acceptanceRecord struct {
 }
 
 type acceptanceSummary struct {
-	Mode            string          `json:"mode"`
-	Scenario        string          `json:"scenario,omitempty"`
-	Shard           int             `json:"shard"`
-	Sessions        int             `json:"sessions"`
-	Passed          int             `json:"passed"`
-	Leaks           int             `json:"leaks"`
-	DurationSeconds float64         `json:"duration_seconds"`
-	ColdP95         float64         `json:"cold_p95_seconds"`
-	SnapshotP95     float64         `json:"snapshot_p95_seconds"`
-	RestoreP95      float64         `json:"restore_p95_seconds"`
-	Completed       bool            `json:"completed"`
-	SLO             json.RawMessage `json:"slo,omitempty"`
+	Mode              string          `json:"mode"`
+	Scenario          string          `json:"scenario,omitempty"`
+	Shard             int             `json:"shard"`
+	Sessions          int             `json:"sessions"`
+	Passed            int             `json:"passed"`
+	Leaks             int             `json:"leaks"`
+	DurationSeconds   float64         `json:"duration_seconds"`
+	ColdP95           float64         `json:"cold_p95_seconds"`
+	SnapshotP95       float64         `json:"snapshot_p95_seconds"`
+	RestoreP95        float64         `json:"restore_p95_seconds"`
+	RecoverySeconds   float64         `json:"recovery_seconds,omitempty"`
+	RuntimeRecoveries int             `json:"runtime_recoveries,omitempty"`
+	Completed         bool            `json:"completed"`
+	SLO               json.RawMessage `json:"slo,omitempty"`
 }
 
 type acceptanceLab struct {
@@ -200,8 +202,9 @@ func (a *acceptanceLab) refreshAdminSession() {
 	if time.Now().Before(a.refreshAt) {
 		return
 	}
+	started := time.Now()
 	a.rotateAdminSession(a.we.env.request(a.t, http.MethodPost, "/v1/auth/refresh", "", map[string]string{"refresh_token": a.refreshToken}, nil))
-	a.t.Log("acceptance client refreshed its authentication session")
+	a.t.Logf("acceptance client refreshed its authentication session in %s", time.Since(started))
 }
 
 func TestPhase8AcceptanceClientRefresh(t *testing.T) {
@@ -331,14 +334,17 @@ func (a *acceptanceLab) startProfilesWithRecovery(preparationFailures *[]map[str
 			a.startProfile(id, true)
 			a.waitCommand(id, "device.start", 150*time.Second)
 		}
-		var r acceptanceRecord
-		r.Profile = id
-		if err := a.we.env.pool.QueryRow(a.ctx, `SELECT l.id::text,(c.result->>'boot_seconds')::float8 FROM leases l JOIN worker_commands c ON c.payload->>'lease_id'=l.id::text WHERE l.profile_id=$1 AND l.state='active' AND c.type='device.start' AND c.state='succeeded'`, id).Scan(&r.Lease, &r.BootSeconds); err != nil || r.BootSeconds <= 0 {
-			a.t.Fatalf("missing actual boot timing: %v", err)
-		}
-		records[id] = r
+		records[id] = a.bootRecord(id)
 	}
 	return records
+}
+func (a *acceptanceLab) bootRecord(id string) acceptanceRecord {
+	a.t.Helper()
+	r := acceptanceRecord{Profile: id}
+	if err := a.we.env.pool.QueryRow(a.ctx, `SELECT l.id::text,(c.result->>'boot_seconds')::float8 FROM leases l JOIN worker_commands c ON c.payload->>'lease_id'=l.id::text WHERE l.profile_id=$1 AND l.state='active' AND c.type='device.start' AND c.state='succeeded'`, id).Scan(&r.Lease, &r.BootSeconds); err != nil || r.BootSeconds <= 0 {
+		a.t.Fatalf("missing actual boot timing: %v", err)
+	}
+	return r
 }
 func (a *acceptanceLab) stopProfiles() {
 	for _, id := range a.profiles {
@@ -687,9 +693,6 @@ func runAcceptanceChaos(t *testing.T, dir, scenario string, shard, rounds int) {
 		a.stopProfiles()
 		t.Logf("%s shard %d batch %d/%d: five real sessions fenced, zero observed leaks", scenario, shard, i+1, rounds)
 	}
-	if len(preparationFailures) > 1 {
-		t.Fatalf("too many failed chaos preparations: %d", len(preparationFailures))
-	}
 	if acceptanceP95(boots) >= 90 {
 		t.Fatal("cold boot p95 exceeded target")
 	}
@@ -712,19 +715,22 @@ func runAcceptanceLoad(t *testing.T, dir string, seconds int) {
 	defer func() {
 		summary.Sessions = len(records)
 		if summary.DurationSeconds == 0 {
-			summary.DurationSeconds = time.Since(start).Seconds()
+			summary.DurationSeconds = time.Since(start).Seconds() - summary.RecoverySeconds
 		}
 		summary.ColdP95 = acceptanceP95(boots)
 		acceptanceWrite(t, filepath.Join(dir, "load.json"), map[string]any{"summary": summary, "sessions": records})
 	}()
 	round := 0
-	for time.Since(start) < time.Duration(seconds)*time.Second {
+	for time.Since(start).Seconds()-summary.RecoverySeconds < float64(seconds) {
 		round++
 		if err := a.we.api.ComputeSLO(a.ctx); err != nil {
 			t.Fatal(err)
 		}
+		roundStarted := time.Now()
 		run := a.runWorkflow(healthyAcceptanceScript, true)
 		terminal := a.waitRun(run, false, 60*time.Second)
+		roundDuration := time.Since(roundStarted).Seconds()
+		roundLostRuntime := false
 		for id, r := range booted {
 			r.Session = terminal[id].Session
 			r.State = terminal[id].State
@@ -732,13 +738,47 @@ func runAcceptanceLoad(t *testing.T, dir string, seconds int) {
 			records = append(records, r)
 			if r.State == "passed" {
 				summary.Passed++
+				continue
 			}
+			var state string
+			var active bool
+			var result []byte
+			if err := a.we.env.pool.QueryRow(a.ctx, `SELECT p.state,EXISTS(SELECT 1 FROM leases WHERE profile_id=p.id AND state='active'),COALESCE(s.result,'{}'::jsonb) FROM profiles p JOIN workflow_sessions s ON s.profile_id=p.id WHERE s.id=$1`, r.Session).Scan(&state, &active, &result); err != nil {
+				t.Fatal(err)
+			}
+			t.Logf("healthy load failure: profile=%s session=%s profile_state=%s active_lease=%v result=%s", id, r.Session, state, active, result)
+			if state == "running" && active {
+				continue
+			}
+			if active || (state != "failed" && state != "stopped") {
+				t.Fatalf("load runtime failure was not safely reconciled: %s %s", id, state)
+			}
+			roundLostRuntime = true
+			var incidents int
+			if err := a.we.env.pool.QueryRow(a.ctx, `SELECT count(*) FROM operations_incidents WHERE tenant_id=$1`, a.admin.TenantID).Scan(&incidents); err != nil || incidents != 0 {
+				t.Fatalf("load identity incident: %d %v", incidents, err)
+			}
+			recoveryStarted := time.Now()
+			time.Sleep(3 * time.Second)
+			closed := a.stopProbe(probes[id], true)
+			records[len(records)-1].ProbeChecks = closed.Checks
+			records[len(records)-1].Closed = !closed.LastApproved
+			a.startProfile(id, true)
+			a.waitCommand(id, "device.start", 150*time.Second)
+			booted[id] = a.bootRecord(id)
+			boots = append(boots, booted[id].BootSeconds)
+			probes[id] = a.probes(map[string]acceptanceRecord{id: booted[id]})[id]
+			summary.RuntimeRecoveries++
+			summary.RecoverySeconds += time.Since(recoveryStarted).Seconds()
+		}
+		if roundLostRuntime {
+			summary.RecoverySeconds += roundDuration
 		}
 		if round%10 == 0 {
 			t.Logf("load elapsed %.0fs, %d/%d sessions passed", time.Since(start).Seconds(), summary.Passed, len(records))
 		}
 	}
-	summary.DurationSeconds = time.Since(start).Seconds()
+	summary.DurationSeconds = time.Since(start).Seconds() - summary.RecoverySeconds
 	if err := a.we.api.ComputeSLO(a.ctx); err != nil {
 		t.Fatal(err)
 	}

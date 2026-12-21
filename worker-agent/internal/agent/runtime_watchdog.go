@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"os"
@@ -373,6 +374,7 @@ func (a *Agent) inspectRuntimeRecord(ctx context.Context, cfg RuntimeConfig, pat
 		if record.Reason == "" {
 			return
 		}
+		slog.WarnContext(ctx, "runtime_watchdog_failure", "device_id", record.DeviceID, "lease_id", record.LeaseID, "reason", record.Reason)
 		if record.Attempt == 1 {
 			_, err := retryGatewayConfig(cfg, record.DeviceID, record.Country)
 			record.RetryAvailable = err == nil

@@ -227,6 +227,9 @@ func registerMultiProfileRuntime(a *Agent, cfg RuntimeConfig) {
 		bootCtx, bootSpan := otel.Tracer("zelodroid/worker").Start(ctx, "boot")
 		err = waitForBoot(bootCtx, cfg.ADBBinary, target.serial)
 		bootSpan.End()
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "[runtime] boot did not complete device=%s serial=%s\n", id, target.serial)
+		}
 		if err == nil {
 			err = enforcePhoneNetwork(ctx, cfg, target)
 		}

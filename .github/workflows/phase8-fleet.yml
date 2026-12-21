@@ -5,7 +5,21 @@ on:
     branches: [phase8-fleet]
 permissions:
   contents: read
+  actions: read
 jobs:
+  acceptance-plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      prior_run: ${{ steps.plan.outputs.prior_run }}
+      reused: ${{ steps.plan.outputs.reused }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PHASE8_COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
+        run: python3 scripts/phase8-acceptance-plan.py
   fixture:
     runs-on: ubuntu-24.04
     steps:
@@ -251,26 +265,13 @@ jobs:
           name: phase8-acceptance-smoke
           path: evidence/acceptance/
   acceptance-e2e:
-    needs: acceptance-smoke
+    needs: [acceptance-smoke, acceptance-plan]
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 120
     strategy:
       fail-fast: false
       max-parallel: 6
-      matrix:
-        include:
-          - {mode: load, scenario: load, shard: 1}
-          - {mode: snapshots, scenario: snapshots, shard: 1}
-          - {mode: chaos, scenario: gateway, shard: 1}
-          - {mode: chaos, scenario: gateway, shard: 2}
-          - {mode: chaos, scenario: phone, shard: 1}
-          - {mode: chaos, scenario: phone, shard: 2}
-          - {mode: chaos, scenario: partition, shard: 1}
-          - {mode: chaos, scenario: partition, shard: 2}
-          - {mode: chaos, scenario: database, shard: 1}
-          - {mode: chaos, scenario: database, shard: 2}
-          - {mode: chaos, scenario: worker, shard: 1}
-          - {mode: chaos, scenario: worker, shard: 2}
+      matrix: ${{ fromJSON(needs.acceptance-plan.outputs.matrix) }}
     services:
       postgres:
         image: postgres:16
@@ -303,7 +304,7 @@ jobs:
           name: phase8-final-${{ matrix.scenario }}-${{ matrix.shard }}
           path: evidence/acceptance/
   acceptance-summary:
-    needs: acceptance-e2e
+    needs: [acceptance-e2e, acceptance-plan]
     if: always() && needs.acceptance-e2e.result != 'skipped'
     runs-on: ubuntu-24.04
     steps:
@@ -312,7 +313,22 @@ jobs:
         with:
           pattern: phase8-final-*
           path: acceptance-results
+      - name: Retrieve original successful acceptance evidence
+        if: needs.acceptance-plan.outputs.prior_run != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRIOR_RUN: ${{ needs.acceptance-plan.outputs.prior_run }}
+          REUSED_ARTIFACTS: ${{ needs.acceptance-plan.outputs.reused }}
+        run: |
+          set -euo pipefail
+          for name in $REUSED_ARTIFACTS; do
+            gh run download "$PRIOR_RUN" --name "$name" --dir "acceptance-results/$name"
+          done
+          printf 'Reused evidence from run %s: %s\n' "$PRIOR_RUN" "$REUSED_ARTIFACTS" >> "$GITHUB_STEP_SUMMARY"
       - name: Verify complete lab acceptance evidence
+        env:
+          PHASE8_PRIOR_RUN: ${{ needs.acceptance-plan.outputs.prior_run }}
+          PHASE8_REUSED_ARTIFACTS: ${{ needs.acceptance-plan.outputs.reused }}
         run: |
           set -euo pipefail
           python3 scripts/phase8-acceptance-summary.py acceptance-results | tee phase8-final-summary.json
