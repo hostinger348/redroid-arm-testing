@@ -619,3 +619,45 @@ The acceptance gate correctly withheld the full matrix. Aggregation now uses
 `FOR NO KEY UPDATE`, retaining serialization while allowing child foreign-key
 locks. The subsequent acceptance run must pass the unchanged SLO requirements.
 Failed-smoke evidence: `qa-evidence/phase8-step10-smoke-50724595257/`.
+
+Run `50741185967` passed the prerequisite regression and the short smoke
+including the repaired parallel result aggregation. During the full matrix,
+the initial healthy load achieved 250/250 successful sessions over 884.90
+seconds before the harness access token expired (HTTP 401). The same
+15-minute expiry also interrupted several longer chaos shards. The client
+harness now uses the normal Firebase exchange and refresh-token rotation,
+maintaining its original tenant and activation binding. A local database-backed
+regression verifies authenticated requests before and after rotation.
+
+One phone-kill shard recorded 90 faulted sessions with zero observed leaks
+before a subsequent Android start timed out at the 120-second boot limit.
+The database-loss shard 2 recorded five fenced sessions with zero leaks,
+then received HTTP 503 when starting the next batch. The updated harness
+logs the HTTP error body, performs bounded backoff after a rejected start only
+if no active lease exists, and permits one new disposable profile after a
+failed preparation only after the old runtime has been reconciled. Failed
+preparations and timings remain in the evidence and do not count toward the
+1000 live chaos sessions.
+
+The same run completed all 50 sequential snapshot restorations, with
+snapshot boot p95 6.67 s, end-to-end restore p95 7.56 s and artifact upload
+success 100% (51 samples). A single encrypted bulk snapshot upload exceeded
+the 500 ms per-endpoint latency target (histogram p99 bucket 5000 ms).
+The other recorded snapshot-job API latency SLOs were healthy. Full Step 10
+acceptance remains open pending the complete load and chaos reports and the
+resolution of the bulk-transfer SLO.
+
+The full run ended with 750 recorded faulted sessions and zero observed
+leaks across those records. Three chaos shards completed all 100 sessions;
+the remaining seven were partial. Five of the partial shards encountered
+the expired test access token, one the Android boot timeout, and one the
+HTTP 503 during recovery. The final validator correctly failed the run.
+All original evidence is retained in
+`qa-evidence/phase8-step10-run-50741185967/`.
+
+Owner acceptance (2026-12-21): report the bulk encrypted snapshot-transfer
+latency separately while enforcing the 500 ms SLO for control API endpoints,
+including those exercised in the snapshot job. The full matrix will be
+rerun with the corrected long-lived test client. Local PostgreSQL-backed
+control-plane Go suite passed, including authentication refresh and concurrent
+workflow result regression.

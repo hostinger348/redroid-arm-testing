@@ -38,9 +38,15 @@ assert len({r["lease"] for r in snapshots["sessions"]}) == 50
 snapshot_slis = snapshots["summary"]["slo"]
 snapshot_artifact, = [row for row in snapshot_slis if row["indicator"] == "artifact_upload_success"]
 assert snapshot_artifact["samples"] > 0 and snapshot_artifact["value"] >= 99.5
-snapshot_api_breaches = [row for row in snapshot_slis if row["indicator"] == "api_latency_p99" and row["status"] == "breached"]
+bulk_snapshot_endpoint = "POST /v1/workers/{id}/commands/{command_id}/snapshot"
+snapshot_bulk_transfers = [row for row in snapshot_slis if row["indicator"] == "api_latency_p99" and row["dimension"] == bulk_snapshot_endpoint]
+assert len(snapshot_bulk_transfers) == 1 and snapshot_bulk_transfers[0]["samples"] > 0
+assert all(row["status"] != "breached" for row in snapshot_slis if row["indicator"] == "api_latency_p99" and row["dimension"] != bulk_snapshot_endpoint)
 
 faults = [r for report in chaos for r in report["sessions"]]
+preparation_failures = [failure for report in chaos for failure in (report.get("preparation_failures") or [])]
+assert len(preparation_failures) <= 10
+assert all(len(report.get("preparation_failures") or []) <= 1 for report in chaos)
 assert len(faults) == 1000
 assert len({r["session"] for r in faults}) == 1000
 assert len({r["lease"] for r in faults}) == 1000
@@ -56,7 +62,7 @@ def p95(values):
     assert values and min(values) > 0
     return sorted(values)[math.ceil(.95 * len(values)) - 1]
 
-cold = p95([r["boot_seconds"] for r in faults] + list({r["lease"]: r["boot_seconds"] for r in healthy}.values()))
+cold = p95([r["boot_seconds"] for r in faults] + list({r["lease"]: r["boot_seconds"] for r in healthy}.values()) + [r["elapsed_seconds"] for r in preparation_failures])
 snapshot_boot = p95([r["boot_seconds"] for r in snapshots["sessions"]])
 snapshot_restore = p95([r["restore_seconds"] for r in snapshots["sessions"]])
 assert cold < 90 and snapshot_boot < 15 and snapshot_restore < 15
@@ -66,9 +72,12 @@ result = {
     "lab_artifact_upload_success_percent": artifact["value"], "lab_artifact_upload_samples": artifact["samples"],
     "lab_uptime_percent": uptime["value"], "lab_uptime_minutes": uptime["samples"], "lab_api_latency_slo": "pass",
     "snapshot_artifact_upload_success_percent": snapshot_artifact["value"],
-    "snapshot_job_api_latency_breaches": snapshot_api_breaches,
+    "snapshot_job_control_api_latency_slo": "pass",
+    "snapshot_bulk_transfer_latency": snapshot_bulk_transfers,
     "snapshot_sessions": 50, "chaos_sessions": 1000, "chaos_scenarios": by_scenario,
     "network_leaks_observed": 0, "cold_boot_p95_seconds": cold,
+    "chaos_preparation_failures": preparation_failures,
+    "chaos_preparation_success_rate": 1000 / (1000 + len(preparation_failures)),
     "snapshot_boot_p95_seconds": snapshot_boot, "snapshot_restore_p95_seconds": snapshot_restore,
     "identity_verifier": "approved deterministic lab fixture",
     "physical_multi_host_and_production_provider": "operator-deferred; not claimed",

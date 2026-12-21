@@ -1,0 +1,293 @@
+{
+  "sessions": [
+    {
+      "scenario": "",
+      "shard": 0,
+      "round": 1,
+      "profile": "0135316a-2664-41ef-a390-4422e2a787fd",
+      "session": "727506b4-d92f-4c19-80d9-aa2b68e6a033",
+      "lease": "a650d394-84ec-40d9-b231-5255813f6daf",
+      "state": "passed",
+      "boot_seconds": 21.885352529,
+      "leaks": 0
+    },
+    {
+      "scenario": "",
+      "shard": 0,
+      "round": 1,
+      "profile": "20d958e7-93c7-4aa8-a272-f20f066d783d",
+      "session": "c8c9c18c-2f0f-4206-aa94-1c6fc7d6664b",
+      "lease": "b9360871-a9d3-459d-9d65-ff4a470d18ca",
+      "state": "passed",
+      "boot_seconds": 10.743043657,
+      "leaks": 0
+    },
+    {
+      "scenario": "",
+      "shard": 0,
+      "round": 1,
+      "profile": "77f1ec68-bc1c-454a-8397-a26f40767fa5",
+      "session": "3b6d915c-56cb-4a21-bc58-af4ca3783c7b",
+      "lease": "99c3f001-4159-449d-84db-9aec33fe38bb",
+      "state": "passed",
+      "boot_seconds": 24.373773324,
+      "leaks": 0
+    },
+    {
+      "scenario": "",
+      "shard": 0,
+      "round": 1,
+      "profile": "9f8b4657-9acd-463b-b55b-c7b3fe402275",
+      "session": "c002bbeb-b1a0-41a7-aa85-6f19f1724959",
+      "lease": "75e0f870-ef5f-4115-a5f8-0ff654c4100d",
+      "state": "passed",
+      "boot_seconds": 15.611288848000001,
+      "leaks": 0
+    },
+    {
+      "scenario": "",
+      "shard": 0,
+      "round": 1,
+      "profile": "cb412a88-af2c-4937-97b1-beddd09dc7bd",
+      "session": "5ae714cd-e642-4d16-8be7-bb3591be5b05",
+      "lease": "56091749-789f-450d-b2f0-66cb46d1208c",
+      "state": "passed",
+      "boot_seconds": 27.133243373,
+      "leaks": 0
+    },
+    {
+      "scenario": "",
+      "shard": 0,
+      "round": 2,
+      "profile": "0135316a-2664-41ef-a390-4422e2a787fd",
+      "session": "a380d18c-961b-45ab-b934-e4012201d0d1",
+      "lease": "a650d394-84ec-40d9-b231-5255813f6daf",
+      "state": "passed",
+      "boot_seconds": 21.885352529,
+      "leaks": 0
+    },
+    {
+      "scenario": "",
+      "shard": 0,
+      "round": 2,
+      "profile": "20d958e7-93c7-4aa8-a272-f20f066d783d",
+      "session": "45ca5fb9-8714-486a-8f30-719f5ca2729f",
+      "lease": "b9360871-a9d3-459d-9d65-ff4a470d18ca",
+      "state": "passed",
+      "boot_seconds": 10.743043657,
+      "leaks": 0
+    },
+    {
+      "scenario": "",
+      "shard": 0,
+      "round": 2,
+      "profile": "77f1ec68-bc1c-454a-8397-a26f40767fa5",
+      "session": "1768f3e3-8c9f-4325-8f7c-a99a7cbce32e",
+      "lease": "99c3f001-4159-449d-84db-9aec33fe38bb",
+      "state": "passed",
+      "boot_seconds": 24.373773324,
+      "leaks": 0
+    },
+    {
+      "scenario": "",
+      "shard": 0,
+      "round": 2,
+      "profile": "9f8b4657-9acd-463b-b55b-c7b3fe402275",
+      "session": "15ecc9b7-2b1d-4715-9fdd-51848d67b674",
+      "lease": "75e0f870-ef5f-4115-a5f8-0ff654c4100d",
+      "state": "passed",
+      "boot_seconds": 15.611288848000001,
+      "leaks": 0
+    },
+    {
+      "scenario": "",
+      "shard": 0,
+      "round": 2,
+      "profile": "cb412a88-af2c-4937-97b1-beddd09dc7bd",
+      "session": "f3eb3eda-d50f-4400-8203-7e6a47c00a08",
+      "lease": "56091749-789f-450d-b2f0-66cb46d1208c",
+      "state": "passed",
+      "boot_seconds": 27.133243373,
+      "leaks": 0
+    }
+  ],
+  "summary": {
+    "mode": "load",
+    "shard": 0,
+    "sessions": 10,
+    "passed": 10,
+    "leaks": 0,
+    "duration_seconds": 35.109333099,
+    "cold_p95_seconds": 27.133243373,
+    "snapshot_p95_seconds": 0,
+    "restore_p95_seconds": 0,
+    "completed": true,
+    "slo": [
+      {
+        "value": 100,
+        "status": "healthy",
+        "target": 99,
+        "samples": 10,
+        "dimension": "",
+        "indicator": "session_success",
+        "violations": 0,
+        "computed_at": "2026-12-21T06:34:41.803353+00:00",
+        "budget_remaining": 1
+      },
+      {
+        "value": null,
+        "status": "unknown",
+        "target": 15,
+        "samples": 0,
+        "dimension": "",
+        "indicator": "snapshot_boot_p95",
+        "violations": 0,
+        "computed_at": "2026-12-21T06:34:41.803353+00:00",
+        "budget_remaining": null
+      },
+      {
+        "value": 26.581349363199998,
+        "status": "healthy",
+        "target": 90,
+        "samples": 5,
+        "dimension": "",
+        "indicator": "cold_boot_p95",
+        "violations": 0,
+        "computed_at": "2026-12-21T06:34:41.803353+00:00",
+        "budget_remaining": 1
+      },
+      {
+        "value": 100,
+        "status": "healthy",
+        "target": 500,
+        "samples": 64,
+        "dimension": "POST /v1/workers/{id}/heartbeat",
+        "indicator": "api_latency_p99",
+        "violations": 0,
+        "computed_at": "2026-12-21T06:34:41.803353+00:00",
+        "budget_remaining": 1
+      },
+      {
+        "value": 10,
+        "status": "healthy",
+        "target": 500,
+        "samples": 5,
+        "dimension": "POST /v1/workers/{id}/egress-check",
+        "indicator": "api_latency_p99",
+        "violations": 0,
+        "computed_at": "2026-12-21T06:34:41.803353+00:00",
+        "budget_remaining": 1
+      },
+      {
+        "value": 5,
+        "status": "healthy",
+        "target": 500,
+        "samples": 1,
+        "dimension": "POST /v1/workers/enrollments",
+        "indicator": "api_latency_p99",
+        "violations": 0,
+        "computed_at": "2026-12-21T06:34:41.803353+00:00",
+        "budget_remaining": 1
+      },
+      {
+        "value": 10,
+        "status": "healthy",
+        "target": 500,
+        "samples": 1,
+        "dimension": "POST /v1/workers/enroll",
+        "indicator": "api_latency_p99",
+        "violations": 0,
+        "computed_at": "2026-12-21T06:34:41.803353+00:00",
+        "budget_remaining": 1
+      },
+      {
+        "value": 5,
+        "status": "healthy",
+        "target": 500,
+        "samples": 5,
+        "dimension": "POST /v1/devices",
+        "indicator": "api_latency_p99",
+        "violations": 0,
+        "computed_at": "2026-12-21T06:34:41.803353+00:00",
+        "budget_remaining": 1
+      },
+      {
+        "value": 50,
+        "status": "healthy",
+        "target": 500,
+        "samples": 15,
+        "dimension": "POST /v1/workers/{id}/commands/{command_id}/result",
+        "indicator": "api_latency_p99",
+        "violations": 0,
+        "computed_at": "2026-12-21T06:34:41.803353+00:00",
+        "budget_remaining": 1
+      },
+      {
+        "value": 100,
+        "status": "healthy",
+        "target": 500,
+        "samples": 30,
+        "dimension": "POST /v1/workers/{id}/commands/{command_id}/artifacts",
+        "indicator": "api_latency_p99",
+        "violations": 0,
+        "computed_at": "2026-12-21T06:34:41.803353+00:00",
+        "budget_remaining": 1
+      },
+      {
+        "value": 25,
+        "status": "healthy",
+        "target": 500,
+        "samples": 2,
+        "dimension": "POST /v1/tests/run",
+        "indicator": "api_latency_p99",
+        "violations": 0,
+        "computed_at": "2026-12-21T06:34:41.803353+00:00",
+        "budget_remaining": 1
+      },
+      {
+        "value": 25,
+        "status": "healthy",
+        "target": 500,
+        "samples": 5,
+        "dimension": "POST /v1/devices/{id}/start",
+        "indicator": "api_latency_p99",
+        "violations": 0,
+        "computed_at": "2026-12-21T06:34:41.803353+00:00",
+        "budget_remaining": 1
+      },
+      {
+        "value": 25,
+        "status": "healthy",
+        "target": 500,
+        "samples": 177,
+        "dimension": "GET /v1/workers/{id}/commands/{command_id}/workflow",
+        "indicator": "api_latency_p99",
+        "violations": 0,
+        "computed_at": "2026-12-21T06:34:41.803353+00:00",
+        "budget_remaining": 1
+      },
+      {
+        "value": 100,
+        "status": "healthy",
+        "target": 99.5,
+        "samples": 30,
+        "dimension": "",
+        "indicator": "artifact_upload_success",
+        "violations": 0,
+        "computed_at": "2026-12-21T06:34:41.803353+00:00",
+        "budget_remaining": 1
+      },
+      {
+        "value": 100,
+        "status": "healthy",
+        "target": 99.9,
+        "samples": 1,
+        "dimension": "",
+        "indicator": "platform_uptime",
+        "violations": 0,
+        "computed_at": "2026-12-21T06:34:41.803353+00:00",
+        "budget_remaining": 1
+      }
+    ]
+  }
+}

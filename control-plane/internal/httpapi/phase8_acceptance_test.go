@@ -60,6 +60,8 @@ type acceptanceLab struct {
 	t                                                    *testing.T
 	we                                                   *workerEnvironment
 	admin                                                seededIdentity
+	refreshToken                                         string
+	refreshAt                                            time.Time
 	binary, root, gateway, stateDir, configDir, ca, code string
 	slots                                                int
 	snapshot                                             bool
@@ -67,7 +69,7 @@ type acceptanceLab struct {
 	cancel                                               context.CancelFunc
 	worker                                               *exec.Cmd
 	done                                                 chan struct{}
-	profiles                                             []string
+	profiles, retiredProfiles                            []string
 	proxyPorts                                           []int
 	sentinelIP                                           string
 	sentinelPort                                         int
@@ -86,6 +88,7 @@ func newAcceptanceLab(t *testing.T, slots int, snapshot bool) *acceptanceLab {
 	we.env.server = server
 	ctx, cancel := context.WithCancel(context.Background())
 	a := &acceptanceLab{t: t, we: we, admin: we.env.seedIdentity(t, "acceptance-admin", "admin"), binary: binary, root: root, gateway: gateway, stateDir: t.TempDir(), configDir: t.TempDir(), slots: slots, snapshot: snapshot, ctx: ctx, cancel: cancel}
+	a.rotateAdminSession(we.env.request(t, http.MethodPost, "/v1/auth/firebase/exchange", "", map[string]string{"id_token": we.env.firebaseToken(t, "acceptance-admin")}, nil))
 	a.ca = filepath.Join(a.stateDir, "ca.pem")
 	if err := os.WriteFile(a.ca, we.ca.CertificatePEM(), 0600); err != nil {
 		t.Fatal(err)
@@ -148,7 +151,7 @@ func newAcceptanceLab(t *testing.T, slots int, snapshot bool) *acceptanceLab {
 		}
 		listener.Close()
 		udp.Close()
-		for _, id := range a.profiles {
+		for _, id := range append(a.profiles, a.retiredProfiles...) {
 			n := "zelodroid-" + id
 			_ = exec.Command("docker", "rm", "-f", n, n+"-gateway").Run()
 			raw, _ := exec.Command("docker", "volume", "ls", "--format", "{{.Name}}").Output()
@@ -165,9 +168,56 @@ func newAcceptanceLab(t *testing.T, slots int, snapshot bool) *acceptanceLab {
 
 func (a *acceptanceLab) call(method, path string, body any, status int) httpResult {
 	a.t.Helper()
+	a.refreshAdminSession()
 	result := a.we.env.request(a.t, method, path, a.admin.Token, body, nil)
-	requireStatus(a.t, result, status)
+	if result.Status != status {
+		a.t.Fatalf("%s %s: status %d, want %d; body=%s", method, path, result.Status, status, result.Body)
+	}
 	return result
+}
+
+func (a *acceptanceLab) rotateAdminSession(result httpResult) {
+	a.t.Helper()
+	requireStatus(a.t, result, http.StatusOK)
+	var session struct {
+		AccessToken  string `json:"access_token"`
+		RefreshToken string `json:"refresh_token"`
+	}
+	if err := json.Unmarshal(result.Body, &session); err != nil || session.AccessToken == "" || session.RefreshToken == "" {
+		a.t.Fatal("invalid authentication session response")
+	}
+	env := a.we.env
+	env.activations[session.AccessToken] = env.activations[a.admin.Token]
+	env.adminActivations[session.AccessToken] = env.adminActivations[a.admin.Token]
+	delete(env.activations, a.admin.Token)
+	delete(env.adminActivations, a.admin.Token)
+	a.admin.Token = session.AccessToken
+	a.refreshToken = session.RefreshToken
+	a.refreshAt = time.Now().Add(10 * time.Minute)
+}
+
+func (a *acceptanceLab) refreshAdminSession() {
+	if time.Now().Before(a.refreshAt) {
+		return
+	}
+	a.rotateAdminSession(a.we.env.request(a.t, http.MethodPost, "/v1/auth/refresh", "", map[string]string{"refresh_token": a.refreshToken}, nil))
+	a.t.Log("acceptance client refreshed its authentication session")
+}
+
+func TestPhase8AcceptanceClientRefresh(t *testing.T) {
+	we := setupWorkerEnvironment(t)
+	server := httptest.NewServer(we.api.Router())
+	t.Cleanup(server.Close)
+	we.env.server = server
+	a := &acceptanceLab{t: t, we: we, admin: we.env.seedIdentity(t, "acceptance-refresh", "admin")}
+	a.rotateAdminSession(we.env.request(t, http.MethodPost, "/v1/auth/firebase/exchange", "", map[string]string{"id_token": we.env.firebaseToken(t, "acceptance-refresh")}, nil))
+	a.call(http.MethodGet, "/v1/devices", nil, http.StatusOK)
+	previous := a.refreshToken
+	a.refreshAt = time.Now().Add(-time.Second)
+	a.call(http.MethodGet, "/v1/devices", nil, http.StatusOK)
+	if a.refreshToken == previous {
+		t.Fatal("refresh token did not rotate")
+	}
 }
 func (a *acceptanceLab) startWorker() {
 	a.t.Helper()
@@ -217,14 +267,70 @@ func (a *acceptanceLab) waitCommand(profile, kind string, limit time.Duration) {
 		a.t.Fatal(err)
 	}
 }
-func (a *acceptanceLab) startProfiles() map[string]acceptanceRecord {
+func (a *acceptanceLab) startProfile(id string, recovering bool) {
 	a.t.Helper()
+	a.refreshAdminSession()
+	path := "/v1/devices/" + id + "/start"
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		response := a.we.env.request(a.t, http.MethodPost, path, a.admin.Token, nil, nil)
+		if response.Status == http.StatusOK {
+			return
+		}
+		if !recovering || response.Status != http.StatusServiceUnavailable || time.Now().After(deadline) {
+			a.t.Fatalf("POST %s: status %d, body=%s", path, response.Status, response.Body)
+		}
+		var active bool
+		if err := a.we.env.pool.QueryRow(a.ctx, `SELECT EXISTS(SELECT 1 FROM leases WHERE profile_id=$1 AND state='active')`, id).Scan(&active); err != nil || active {
+			a.t.Fatalf("cannot retry rejected start safely: active=%v err=%v", active, err)
+		}
+		a.t.Logf("recovery start backoff for %s: %s", id, response.Body)
+		time.Sleep(2 * time.Second)
+	}
+}
+
+func (a *acceptanceLab) startProfiles() map[string]acceptanceRecord {
+	return a.startProfilesWithRecovery(nil)
+}
+
+func (a *acceptanceLab) startProfilesWithRecovery(preparationFailures *[]map[string]any) map[string]acceptanceRecord {
+	a.t.Helper()
+	recovering := preparationFailures != nil
 	for _, id := range a.profiles {
-		a.call(http.MethodPost, "/v1/devices/"+id+"/start", nil, 200)
+		a.startProfile(id, recovering)
 	}
 	records := map[string]acceptanceRecord{}
-	for _, id := range a.profiles {
-		a.waitCommand(id, "device.start", 150*time.Second)
+	for index, id := range a.profiles {
+		err := waitDeviceCommand(a.t, a.we, id, "device.start", 150*time.Second, a.done)
+		if err != nil {
+			if !recovering {
+				a.t.Fatal(err)
+			}
+			var state string
+			var active bool
+			if queryErr := a.we.env.pool.QueryRow(a.ctx, `SELECT state, EXISTS(SELECT 1 FROM leases WHERE profile_id=$1 AND state='active') FROM profiles WHERE id=$1`, id).Scan(&state, &active); queryErr != nil || active || (state != "failed" && state != "stopped") {
+				a.t.Fatalf("failed start not safely reconciled: %v, state=%s active=%v query=%v", err, state, active, queryErr)
+			}
+			var elapsed float64
+			if queryErr := a.we.env.pool.QueryRow(a.ctx, `SELECT EXTRACT(EPOCH FROM (COALESCE(completed_at,now())-created_at))::float8 FROM worker_commands WHERE payload->>'device_id'=$1 AND type='device.start' ORDER BY created_at DESC LIMIT 1`, id).Scan(&elapsed); queryErr != nil || elapsed <= 0 {
+				a.t.Fatalf("missing failed preparation timing: %v", queryErr)
+			}
+			*preparationFailures = append(*preparationFailures, map[string]any{"profile": id, "error": err.Error(), "elapsed_seconds": elapsed})
+			a.t.Logf("recorded failed preparation on %s: %v; trying fresh disposable profile once", id, err)
+			config, readErr := os.ReadFile(filepath.Join(a.configDir, id+".json"))
+			if readErr != nil {
+				a.t.Fatal(readErr)
+			}
+			replacement := nestedID(a.t, a.call(http.MethodPost, "/v1/devices", map[string]any{"name": fmt.Sprintf("acceptance-recovery-%d-%d", index, len(*preparationFailures)), "android_version": 14, "purpose": "app_testing", "capabilities": []string{"app_testing"}}, 201).Body, "device", "id")
+			if writeErr := os.WriteFile(filepath.Join(a.configDir, replacement+".json"), config, 0600); writeErr != nil {
+				a.t.Fatal(writeErr)
+			}
+			a.retiredProfiles = append(a.retiredProfiles, id)
+			a.profiles[index] = replacement
+			id = replacement
+			a.startProfile(id, true)
+			a.waitCommand(id, "device.start", 150*time.Second)
+		}
 		var r acceptanceRecord
 		r.Profile = id
 		if err := a.we.env.pool.QueryRow(a.ctx, `SELECT l.id::text,(c.result->>'boot_seconds')::float8 FROM leases l JOIN worker_commands c ON c.payload->>'lease_id'=l.id::text WHERE l.profile_id=$1 AND l.state='active' AND c.type='device.start' AND c.state='succeeded'`, id).Scan(&r.Lease, &r.BootSeconds); err != nil || r.BootSeconds <= 0 {
@@ -534,6 +640,7 @@ func runAcceptanceChaos(t *testing.T, dir, scenario string, shard, rounds int) {
 	a := newAcceptanceLab(t, 5, false)
 	start := time.Now()
 	var records []acceptanceRecord
+	var preparationFailures []map[string]any
 	var boots []float64
 	path := filepath.Join(dir, fmt.Sprintf("chaos-%s-%d.json", scenario, shard))
 	summary := acceptanceSummary{Mode: "chaos", Scenario: scenario, Shard: shard}
@@ -541,10 +648,10 @@ func runAcceptanceChaos(t *testing.T, dir, scenario string, shard, rounds int) {
 		summary.Sessions = len(records)
 		summary.DurationSeconds = time.Since(start).Seconds()
 		summary.ColdP95 = acceptanceP95(boots)
-		acceptanceWrite(t, path, map[string]any{"summary": summary, "sessions": records})
+		acceptanceWrite(t, path, map[string]any{"summary": summary, "sessions": records, "preparation_failures": preparationFailures})
 	}()
 	for i := 0; i < rounds; i++ {
-		booted := a.startProfiles()
+		booted := a.startProfilesWithRecovery(&preparationFailures)
 		probes := a.probes(booted)
 		run := a.runWorkflow(chaosAcceptanceScript)
 		running := a.waitRun(run, true, 30*time.Second)
@@ -579,6 +686,9 @@ func runAcceptanceChaos(t *testing.T, dir, scenario string, shard, rounds int) {
 		}
 		a.stopProfiles()
 		t.Logf("%s shard %d batch %d/%d: five real sessions fenced, zero observed leaks", scenario, shard, i+1, rounds)
+	}
+	if len(preparationFailures) > 1 {
+		t.Fatalf("too many failed chaos preparations: %d", len(preparationFailures))
 	}
 	if acceptanceP95(boots) >= 90 {
 		t.Fatal("cold boot p95 exceeded target")

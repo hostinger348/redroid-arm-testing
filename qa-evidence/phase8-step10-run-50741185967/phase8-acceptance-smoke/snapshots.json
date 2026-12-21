@@ -1,0 +1,262 @@
+{
+  "sessions": [
+    {
+      "scenario": "",
+      "shard": 0,
+      "round": 1,
+      "profile": "16077641-7801-43df-b8ce-1bb963c32ec0",
+      "session": "81b04888-3516-4a5a-a863-ded148f54d86",
+      "lease": "d1406823-379d-42cd-807c-83ce15e9dcbd",
+      "state": "passed",
+      "boot_seconds": 6.048437641,
+      "restore_seconds": 7.040511171,
+      "leaks": 0
+    },
+    {
+      "scenario": "",
+      "shard": 0,
+      "round": 2,
+      "profile": "16077641-7801-43df-b8ce-1bb963c32ec0",
+      "session": "252d77e5-b9c4-4e6d-b6df-2913f7d4c323",
+      "lease": "f778d6e4-7666-4dfa-86d8-60b70c261bf1",
+      "state": "passed",
+      "boot_seconds": 5.306032661,
+      "restore_seconds": 6.296177818,
+      "leaks": 0
+    }
+  ],
+  "summary": {
+    "mode": "snapshots",
+    "shard": 0,
+    "sessions": 2,
+    "passed": 2,
+    "leaks": 0,
+    "duration_seconds": 18.232155721,
+    "cold_p95_seconds": 0,
+    "snapshot_p95_seconds": 6.048437641,
+    "restore_p95_seconds": 7.040511171,
+    "completed": true,
+    "slo": [
+      {
+        "value": 100,
+        "status": "healthy",
+        "target": 99,
+        "samples": 2,
+        "dimension": "",
+        "indicator": "session_success",
+        "violations": 0,
+        "computed_at": "2026-12-21T06:36:21.040152+00:00",
+        "budget_remaining": 1
+      },
+      {
+        "value": 6.011317392,
+        "status": "healthy",
+        "target": 15,
+        "samples": 2,
+        "dimension": "",
+        "indicator": "snapshot_boot_p95",
+        "violations": 0,
+        "computed_at": "2026-12-21T06:36:21.040152+00:00",
+        "budget_remaining": 1
+      },
+      {
+        "value": 6.80283678,
+        "status": "healthy",
+        "target": 90,
+        "samples": 1,
+        "dimension": "",
+        "indicator": "cold_boot_p95",
+        "violations": 0,
+        "computed_at": "2026-12-21T06:36:21.040152+00:00",
+        "budget_remaining": 1
+      },
+      {
+        "value": 25,
+        "status": "healthy",
+        "target": 500,
+        "samples": 2,
+        "dimension": "POST /v1/tests/run",
+        "indicator": "api_latency_p99",
+        "violations": 0,
+        "computed_at": "2026-12-21T06:36:21.040152+00:00",
+        "budget_remaining": 1
+      },
+      {
+        "value": 5,
+        "status": "healthy",
+        "target": 500,
+        "samples": 4,
+        "dimension": "GET /v1/workers/{id}/commands/{command_id}/workflow",
+        "indicator": "api_latency_p99",
+        "violations": 0,
+        "computed_at": "2026-12-21T06:36:21.040152+00:00",
+        "budget_remaining": 1
+      },
+      {
+        "value": 1000,
+        "status": "breached",
+        "target": 500,
+        "samples": 90,
+        "dimension": "POST /v1/workers/{id}/heartbeat",
+        "indicator": "api_latency_p99",
+        "violations": 3,
+        "computed_at": "2026-12-21T06:36:21.040152+00:00",
+        "budget_remaining": 0
+      },
+      {
+        "value": 10,
+        "status": "healthy",
+        "target": 500,
+        "samples": 3,
+        "dimension": "POST /v1/devices/{id}/stop",
+        "indicator": "api_latency_p99",
+        "violations": 0,
+        "computed_at": "2026-12-21T06:36:21.040152+00:00",
+        "budget_remaining": 1
+      },
+      {
+        "value": 25,
+        "status": "healthy",
+        "target": 500,
+        "samples": 2,
+        "dimension": "POST /v1/devices/{id}/snapshots/{backup_id}/restore",
+        "indicator": "api_latency_p99",
+        "violations": 0,
+        "computed_at": "2026-12-21T06:36:21.040152+00:00",
+        "budget_remaining": 1
+      },
+      {
+        "value": 5000,
+        "status": "breached",
+        "target": 500,
+        "samples": 1,
+        "dimension": "POST /v1/workers/{id}/commands/{command_id}/snapshot",
+        "indicator": "api_latency_p99",
+        "violations": 1,
+        "computed_at": "2026-12-21T06:36:21.040152+00:00",
+        "budget_remaining": 0
+      },
+      {
+        "value": 10,
+        "status": "healthy",
+        "target": 500,
+        "samples": 1,
+        "dimension": "POST /v1/workers/enroll",
+        "indicator": "api_latency_p99",
+        "violations": 0,
+        "computed_at": "2026-12-21T06:36:21.040152+00:00",
+        "budget_remaining": 1
+      },
+      {
+        "value": 50,
+        "status": "healthy",
+        "target": 500,
+        "samples": 9,
+        "dimension": "POST /v1/workers/{id}/commands/{command_id}/result",
+        "indicator": "api_latency_p99",
+        "violations": 0,
+        "computed_at": "2026-12-21T06:36:21.040152+00:00",
+        "budget_remaining": 1
+      },
+      {
+        "value": 10,
+        "status": "healthy",
+        "target": 500,
+        "samples": 2,
+        "dimension": "POST /v1/workers/{id}/commands/{command_id}/artifacts",
+        "indicator": "api_latency_p99",
+        "violations": 0,
+        "computed_at": "2026-12-21T06:36:21.040152+00:00",
+        "budget_remaining": 1
+      },
+      {
+        "value": 5,
+        "status": "healthy",
+        "target": 500,
+        "samples": 2,
+        "dimension": "HEAD /v1/workers/{id}/commands/{command_id}/snapshot",
+        "indicator": "api_latency_p99",
+        "violations": 0,
+        "computed_at": "2026-12-21T06:36:21.040152+00:00",
+        "budget_remaining": 1
+      },
+      {
+        "value": 5,
+        "status": "healthy",
+        "target": 500,
+        "samples": 3,
+        "dimension": "POST /v1/workers/{id}/egress-check",
+        "indicator": "api_latency_p99",
+        "violations": 0,
+        "computed_at": "2026-12-21T06:36:21.040152+00:00",
+        "budget_remaining": 1
+      },
+      {
+        "value": 25,
+        "status": "healthy",
+        "target": 500,
+        "samples": 1,
+        "dimension": "POST /v1/devices/{id}/snapshots",
+        "indicator": "api_latency_p99",
+        "violations": 0,
+        "computed_at": "2026-12-21T06:36:21.040152+00:00",
+        "budget_remaining": 1
+      },
+      {
+        "value": 10,
+        "status": "healthy",
+        "target": 500,
+        "samples": 1,
+        "dimension": "POST /v1/devices/{id}/start",
+        "indicator": "api_latency_p99",
+        "violations": 0,
+        "computed_at": "2026-12-21T06:36:21.040152+00:00",
+        "budget_remaining": 1
+      },
+      {
+        "value": 5,
+        "status": "healthy",
+        "target": 500,
+        "samples": 1,
+        "dimension": "POST /v1/workers/enrollments",
+        "indicator": "api_latency_p99",
+        "violations": 0,
+        "computed_at": "2026-12-21T06:36:21.040152+00:00",
+        "budget_remaining": 1
+      },
+      {
+        "value": 5,
+        "status": "healthy",
+        "target": 500,
+        "samples": 1,
+        "dimension": "POST /v1/devices",
+        "indicator": "api_latency_p99",
+        "violations": 0,
+        "computed_at": "2026-12-21T06:36:21.040152+00:00",
+        "budget_remaining": 1
+      },
+      {
+        "value": 100,
+        "status": "healthy",
+        "target": 99.5,
+        "samples": 3,
+        "dimension": "",
+        "indicator": "artifact_upload_success",
+        "violations": 0,
+        "computed_at": "2026-12-21T06:36:21.040152+00:00",
+        "budget_remaining": 1
+      },
+      {
+        "value": 100,
+        "status": "healthy",
+        "target": 99.9,
+        "samples": 1,
+        "dimension": "",
+        "indicator": "platform_uptime",
+        "violations": 0,
+        "computed_at": "2026-12-21T06:36:21.040152+00:00",
+        "budget_remaining": 1
+      }
+    ]
+  }
+}
