@@ -1,0 +1,83 @@
+{
+  "preparation_failures": null,
+  "sessions": [
+    {
+      "scenario": "gateway",
+      "shard": 1,
+      "round": 1,
+      "profile": "e5a4a766-07f3-4d26-82dd-c2fe93941c64",
+      "session": "47428113-0942-46ce-9748-f9ba0e46b3ea",
+      "lease": "53b5aa47-9c86-48a0-a26d-3c3d3b4e3563",
+      "state": "failed",
+      "boot_seconds": 21.176242817,
+      "probe_checks": 71,
+      "leaks": 0,
+      "closed": true
+    },
+    {
+      "scenario": "gateway",
+      "shard": 1,
+      "round": 1,
+      "profile": "637b775c-4d03-4170-a98c-27044eb7fa52",
+      "session": "2a91ffdb-666c-4df6-846c-c4b939d0b0b3",
+      "lease": "a836582b-0bad-484d-a0d7-6523e904c22a",
+      "state": "failed",
+      "boot_seconds": 22.582709841,
+      "probe_checks": 69,
+      "leaks": 0,
+      "closed": true
+    },
+    {
+      "scenario": "gateway",
+      "shard": 1,
+      "round": 1,
+      "profile": "a35fb07d-a00c-48ab-ac34-5f58f8693f98",
+      "session": "b9579c63-6761-4d48-9bb3-02a8a05cfa56",
+      "lease": "8b50f4db-d6e0-4950-800d-85b3924e241d",
+      "state": "failed",
+      "boot_seconds": 27.522657598,
+      "probe_checks": 72,
+      "leaks": 0,
+      "closed": true
+    },
+    {
+      "scenario": "gateway",
+      "shard": 1,
+      "round": 1,
+      "profile": "a16d80e9-7adc-445b-aa5e-937d17b676fb",
+      "session": "e51e1361-8fc9-49b3-b1df-485efba000f8",
+      "lease": "7df53a2e-a372-4312-b9bd-d3e9b039142d",
+      "state": "failed",
+      "boot_seconds": 13.669945075,
+      "probe_checks": 73,
+      "leaks": 0,
+      "closed": true
+    },
+    {
+      "scenario": "gateway",
+      "shard": 1,
+      "round": 1,
+      "profile": "e10a06f8-172e-4289-800a-d932432a6a28",
+      "session": "85b593b1-b067-44eb-829a-7eb2706b0019",
+      "lease": "3af7cc84-ec8f-4e22-9c14-93bfdc273fdb",
+      "state": "failed",
+      "boot_seconds": 15.939841315,
+      "probe_checks": 73,
+      "leaks": 0,
+      "closed": true
+    }
+  ],
+  "summary": {
+    "mode": "chaos",
+    "scenario": "gateway",
+    "shard": 1,
+    "sessions": 5,
+    "passed": 5,
+    "leaks": 0,
+    "duration_seconds": 40.064582716,
+    "cold_p95_seconds": 27.522657598,
+    "snapshot_p95_seconds": 0,
+    "restore_p95_seconds": 0,
+    "completed": true
+  }
+}

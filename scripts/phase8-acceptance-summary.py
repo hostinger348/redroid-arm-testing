@@ -83,7 +83,7 @@ result = {
     "snapshot_boot_p95_seconds": snapshot_boot, "snapshot_restore_p95_seconds": snapshot_restore,
     "identity_verifier": "approved deterministic lab fixture",
     "physical_multi_host_and_production_provider": "operator-deferred; not claimed",
-    "reused_successful_run": os.getenv("PHASE8_PRIOR_RUN") or None,
-    "reused_successful_artifacts": os.getenv("PHASE8_REUSED_ARTIFACTS", "").split(),
+    "reused_successful_runs": (os.getenv("PHASE8_PRIOR_RUN") or "").split(",") if os.getenv("PHASE8_PRIOR_RUN") else [],
+    "reused_successful_artifacts": json.loads(os.getenv("PHASE8_REUSED_ARTIFACTS") or "[]"),
 }
 print(json.dumps(result, indent=2))

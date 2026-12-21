@@ -244,6 +244,10 @@ type seededIdentity struct {
 }
 
 func (e *testEnvironment) seedIdentity(t *testing.T, uid, role string) seededIdentity {
+	return e.seedIdentityWithActivationTTL(t, uid, role, time.Hour)
+}
+
+func (e *testEnvironment) seedIdentityWithActivationTTL(t *testing.T, uid, role string, activationTTL time.Duration) seededIdentity {
 	t.Helper()
 	ctx := context.Background()
 	slug := "t-" + strings.ReplaceAll(uuid.NewString(), "-", "")[:20]
@@ -272,10 +276,10 @@ func (e *testEnvironment) seedIdentity(t *testing.T, uid, role string) seededIde
 		t.Fatalf("issue test access token: %v", err)
 	}
 	identity := seededIdentity{TenantID: tenantID, UserID: userID, Role: role, Token: token}
-	identity.Certificate, identity.LicenseID = e.seedClientActivation(t, identity, uid)
+	identity.Certificate, identity.LicenseID = e.seedClientActivation(t, identity, uid, activationTTL)
 	e.activations[token] = identity.Certificate
 	if role == "admin" {
-		adminCertificate, _ := e.seedAdminActivation(t, identity, uid)
+		adminCertificate, _ := e.seedAdminActivation(t, identity, uid, activationTTL)
 		e.adminActivations[token] = adminCertificate
 	}
 	return identity

@@ -1,0 +1,83 @@
+{
+  "preparation_failures": null,
+  "sessions": [
+    {
+      "scenario": "database",
+      "shard": 1,
+      "round": 1,
+      "profile": "902269bc-2318-4aec-b796-fe3747e77da3",
+      "session": "e55d6eb6-2cc5-414d-85bc-e5e61c01a740",
+      "lease": "0e91845e-cee2-4614-9ce3-6f24638b6c2e",
+      "state": "failed",
+      "boot_seconds": 25.291774922,
+      "probe_checks": 285,
+      "leaks": 0,
+      "closed": true
+    },
+    {
+      "scenario": "database",
+      "shard": 1,
+      "round": 1,
+      "profile": "55451e9a-e90b-4e4e-b124-72c635bda4b8",
+      "session": "397df0db-32da-4e60-b967-f899259de5e9",
+      "lease": "3e1366ea-4edb-4372-a896-1cdf044dafde",
+      "state": "failed",
+      "boot_seconds": 11.57227572,
+      "probe_checks": 276,
+      "leaks": 0,
+      "closed": true
+    },
+    {
+      "scenario": "database",
+      "shard": 1,
+      "round": 1,
+      "profile": "4ee2ecc1-3ba8-489b-a5de-c34df4aa0371",
+      "session": "d4e800cd-158c-41a5-90c0-7d82412b1f93",
+      "lease": "3b6aeed6-596a-477f-a87d-2160a00f61a7",
+      "state": "failed",
+      "boot_seconds": 16.124346771,
+      "probe_checks": 279,
+      "leaks": 0,
+      "closed": true
+    },
+    {
+      "scenario": "database",
+      "shard": 1,
+      "round": 1,
+      "profile": "dee84bd6-24c3-4a95-beac-417fa7a85d7f",
+      "session": "1aff7ce2-1bd9-41cc-94b6-60e2d8361c01",
+      "lease": "49d6164d-3f96-4be0-8bf9-df404aecfc63",
+      "state": "failed",
+      "boot_seconds": 27.805820814,
+      "probe_checks": 218,
+      "leaks": 0,
+      "closed": true
+    },
+    {
+      "scenario": "database",
+      "shard": 1,
+      "round": 1,
+      "profile": "627973be-4eec-4027-83dc-c4b9983e7398",
+      "session": "a9f0835f-2493-44f6-8168-cffabab8e9eb",
+      "lease": "a4471d63-cf63-4941-83f3-e8dfec236ac5",
+      "state": "failed",
+      "boot_seconds": 22.625802002,
+      "probe_checks": 286,
+      "leaks": 0,
+      "closed": true
+    }
+  ],
+  "summary": {
+    "mode": "chaos",
+    "scenario": "database",
+    "shard": 1,
+    "sessions": 5,
+    "passed": 5,
+    "leaks": 0,
+    "duration_seconds": 83.975967023,
+    "cold_p95_seconds": 27.805820814,
+    "snapshot_p95_seconds": 0,
+    "restore_p95_seconds": 0,
+    "completed": true
+  }
+}

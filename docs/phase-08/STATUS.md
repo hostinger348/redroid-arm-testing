@@ -702,3 +702,29 @@ again, reruns the failed gateway and load jobs, then validates all original
 successful ARM64 reports from the source run together with the new results.
 The source run ID and reused artifact names are explicit in the final
 summary. No prior partial reports qualify for reuse.
+
+Recovery run `50761505055` (commit `de438e7`) passed the full ARM64 regression,
+smoke and the previously failed 100-session gateway shard. Across the two
+runs, all ten completed chaos reports now contain 1000 distinct session IDs
+and 1000 distinct lease IDs, every session fenced and failed as expected,
+with zero observed leaks and four additional recorded preparation failures.
+The original successful 50-snapshot report remains valid.
+
+The load job reached 1010 sessions (1006 passed, 99.60%) and 3531.19 seconds
+of active five-profile load, recovering two failed runtimes with 53.82
+seconds excluded from the active-load timer. The full load gate failed at
+the next workflow launch with HTTP 403 `activation_required`. The seeded
+lab client/admin license and its signed activation had a fixed one-hour
+expiry, shorter than the workload plus setup/recovery time. The production
+activation checks correctly rejected the expired fixture. Only the
+long-acceptance fixture now receives a three-hour activation and license;
+normal test fixtures retain their original one-hour lifetime and product
+license/activation behavior is unchanged. The local regression validates
+the longer signed test activation and the normal entitlement restrictions.
+
+The next run must complete the full one-hour load and final report validator.
+The successful gateway report is selected from run 50761505055 and the other
+nine chaos reports plus snapshot report from run 50748818536. The planner
+reuses only jobs with a recorded successful GitHub conclusion, and the
+validator verifies all distinct leases, sessions, probe results and SLOs.
+Previous partial load reports remain preserved.

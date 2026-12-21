@@ -18,13 +18,13 @@ import (
 // Existing runtime regressions now explicitly have an activated-client fixture.
 // Raw insertion isolates these fixtures from issuance audit/event counts; the
 // actual challenge/activation protocol has its own integration tests.
-func (e *testEnvironment) seedClientActivation(t *testing.T, identity seededIdentity, uid string) (string, uuid.UUID) {
+func (e *testEnvironment) seedClientActivation(t *testing.T, identity seededIdentity, uid string, activationTTL time.Duration) (string, uuid.UUID) {
 	t.Helper()
 	machine := newTestMachine(t)
 	raw := elliptic.Marshal(machine.key.Curve, machine.key.X, machine.key.Y)
 	digest := sha256.Sum256(raw)
 	binding, id := uuid.New(), uuid.New()
-	expires := time.Now().Add(time.Hour).UTC()
+	expires := time.Now().Add(activationTTL).UTC()
 	_, err := e.pool.Exec(context.Background(), `INSERT INTO licenses
 		(id, tenant_id, customer_firebase_uid, product, environment, source, expires_at,
 		 approved_machine_key, machine_binding_id)

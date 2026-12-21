@@ -321,9 +321,9 @@ jobs:
           REUSED_ARTIFACTS: ${{ needs.acceptance-plan.outputs.reused }}
         run: |
           set -euo pipefail
-          for name in $REUSED_ARTIFACTS; do
-            gh run download "$PRIOR_RUN" --name "$name" --dir "acceptance-results/$name"
-          done
+          while IFS=$'\t' read -r run name; do
+            gh run download "$run" --name "$name" --dir "acceptance-results/$name"
+          done < <(jq -r '.[] | [.run,.name] | @tsv' <<< "$REUSED_ARTIFACTS")
           printf 'Reused evidence from run %s: %s\n' "$PRIOR_RUN" "$REUSED_ARTIFACTS" >> "$GITHUB_STEP_SUMMARY"
       - name: Verify complete lab acceptance evidence
         env:

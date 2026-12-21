@@ -89,7 +89,7 @@ func newAcceptanceLab(t *testing.T, slots int, snapshot bool) *acceptanceLab {
 	t.Cleanup(server.Close)
 	we.env.server = server
 	ctx, cancel := context.WithCancel(context.Background())
-	a := &acceptanceLab{t: t, we: we, admin: we.env.seedIdentity(t, "acceptance-admin", "admin"), binary: binary, root: root, gateway: gateway, stateDir: t.TempDir(), configDir: t.TempDir(), slots: slots, snapshot: snapshot, ctx: ctx, cancel: cancel}
+	a := &acceptanceLab{t: t, we: we, admin: we.env.seedIdentityWithActivationTTL(t, "acceptance-admin", "admin", 3*time.Hour), binary: binary, root: root, gateway: gateway, stateDir: t.TempDir(), configDir: t.TempDir(), slots: slots, snapshot: snapshot, ctx: ctx, cancel: cancel}
 	a.rotateAdminSession(we.env.request(t, http.MethodPost, "/v1/auth/firebase/exchange", "", map[string]string{"id_token": we.env.firebaseToken(t, "acceptance-admin")}, nil))
 	a.ca = filepath.Join(a.stateDir, "ca.pem")
 	if err := os.WriteFile(a.ca, we.ca.CertificatePEM(), 0600); err != nil {
@@ -212,7 +212,11 @@ func TestPhase8AcceptanceClientRefresh(t *testing.T) {
 	server := httptest.NewServer(we.api.Router())
 	t.Cleanup(server.Close)
 	we.env.server = server
-	a := &acceptanceLab{t: t, we: we, admin: we.env.seedIdentity(t, "acceptance-refresh", "admin")}
+	a := &acceptanceLab{t: t, we: we, admin: we.env.seedIdentityWithActivationTTL(t, "acceptance-refresh", "admin", 3*time.Hour)}
+	claims, err := we.env.issuer.ParseActivation(a.admin.Certificate)
+	if err != nil || time.Until(claims.ExpiresAt.Time) < 2*time.Hour {
+		t.Fatal("long-load activation does not cover the test duration")
+	}
 	a.rotateAdminSession(we.env.request(t, http.MethodPost, "/v1/auth/firebase/exchange", "", map[string]string{"id_token": we.env.firebaseToken(t, "acceptance-refresh")}, nil))
 	a.call(http.MethodGet, "/v1/devices", nil, http.StatusOK)
 	previous := a.refreshToken
@@ -718,6 +722,11 @@ func runAcceptanceLoad(t *testing.T, dir string, seconds int) {
 			summary.DurationSeconds = time.Since(start).Seconds() - summary.RecoverySeconds
 		}
 		summary.ColdP95 = acceptanceP95(boots)
+		if len(summary.SLO) == 0 {
+			if err := a.we.env.pool.QueryRow(a.ctx, `SELECT COALESCE(jsonb_agg(to_jsonb(s)),'[]'::jsonb) FROM operations_slo s`).Scan(&summary.SLO); err != nil {
+				t.Logf("could not retain partial load SLO evidence: %v", err)
+			}
+		}
 		acceptanceWrite(t, filepath.Join(dir, "load.json"), map[string]any{"summary": summary, "sessions": records})
 	}()
 	round := 0

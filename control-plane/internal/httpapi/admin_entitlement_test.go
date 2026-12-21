@@ -16,13 +16,13 @@ import (
 
 // seedAdminActivation inserts a zelodroid-admin license plus a signed activation
 // for one identity, mirroring seedClientActivation for the separate admin gate.
-func (e *testEnvironment) seedAdminActivation(t *testing.T, identity seededIdentity, uid string) (string, uuid.UUID) {
+func (e *testEnvironment) seedAdminActivation(t *testing.T, identity seededIdentity, uid string, activationTTL time.Duration) (string, uuid.UUID) {
 	t.Helper()
 	machine := newTestMachine(t)
 	raw := elliptic.Marshal(machine.key.Curve, machine.key.X, machine.key.Y)
 	digest := sha256.Sum256(raw)
 	binding, id := uuid.New(), uuid.New()
-	expires := time.Now().Add(time.Hour).UTC()
+	expires := time.Now().Add(activationTTL).UTC()
 	_, err := e.pool.Exec(context.Background(), `INSERT INTO licenses
 		(id, tenant_id, customer_firebase_uid, product, environment, source, expires_at,
 		 approved_machine_key, machine_binding_id)
