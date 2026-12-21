@@ -133,6 +133,8 @@ The team builds the Apps Tab user interface, the social media library, the custo
 ### Phase 8 — Fleet Orchestration
 The team builds the rolling batch scheduler, the warm pool strategy, snapshot creation and restore, the retry policy with geo re-validation, the watchdog, the two-layer fail-closed model, Prometheus metrics, and SLO alerts. This phase needs File 5 (Parts 6, 10, 12, and 13). It is built through AI-assisted generation. The estimated time is ten to twelve days.
 
+**Implementation status (2026-12-21):** Phase 8 Steps 1–10 software and lab acceptance are complete. Final ARM64 run `50776365217` (commit `d054335`) passed the five-device 3613.13-second load with 1039/1045 successful sessions (99.43%), 50/50 sequential restores, 1000 distinct chaos sessions with zero observed leaks, cold boot p95 21.06s and snapshot restore p95 7.79s. Control API SLOs, lab uptime and artifact success passed. The owner accepted separate reporting of bulk encrypted snapshot-transfer latency and deferred physical multi-host/live production acceptance until deployment inputs are available. See [Phase 8 status and acceptance evidence](docs/phase-08/STATUS.md).
+
 ### Phase 9 — Security Hardening
 The team implements RBAC, rate limiting, secret management, the audit log, Prometheus and Grafana dashboards, log redaction, backup automation, and a penetration-testing checklist. This phase needs File 5 (Part 9) and File 1 (Section 14). It is built through AI-assisted generation plus DevOps work. The estimated time is seven to ten days.
 

@@ -1,0 +1,117 @@
+{
+  "lab_acceptance": "pass",
+  "load_duration_seconds": 3613.1250706230003,
+  "parallel_devices": 5,
+  "healthy_sessions": 1045,
+  "healthy_success_rate": 0.9942583732057416,
+  "load_runtime_recoveries": 5,
+  "load_recovery_seconds": 138.437505215,
+  "lab_artifact_upload_success_percent": 100,
+  "lab_artifact_upload_samples": 3117,
+  "lab_uptime_percent": 100,
+  "lab_uptime_minutes": 63,
+  "lab_api_latency_slo": "pass",
+  "snapshot_artifact_upload_success_percent": 100,
+  "snapshot_job_control_api_latency_slo": "pass",
+  "snapshot_bulk_transfer_latency": [
+    {
+      "value": 5000,
+      "status": "breached",
+      "target": 500,
+      "samples": 1,
+      "dimension": "POST /v1/workers/{id}/commands/{command_id}/snapshot",
+      "indicator": "api_latency_p99",
+      "violations": 1,
+      "computed_at": "2026-12-21T07:44:34.69415+00:00",
+      "budget_remaining": 0
+    }
+  ],
+  "snapshot_sessions": 50,
+  "chaos_sessions": 1000,
+  "chaos_scenarios": {
+    "gateway": 200,
+    "phone": 200,
+    "partition": 200,
+    "database": 200,
+    "worker": 200
+  },
+  "network_leaks_observed": 0,
+  "cold_boot_p95_seconds": 21.064414593,
+  "chaos_preparation_failures": [
+    {
+      "elapsed_seconds": 122.262182,
+      "error": "device.start expired: runtime removed by watchdog",
+      "profile": "6bdc5a05-21c4-4322-a221-744969f69e0b"
+    },
+    {
+      "elapsed_seconds": 127.285866,
+      "error": "device.start expired: runtime removed by watchdog",
+      "profile": "98b5eaad-3a5d-4036-b11c-71225270e9d9"
+    },
+    {
+      "elapsed_seconds": 128.605883,
+      "error": "device.start expired: runtime removed by watchdog",
+      "profile": "e7ad04cf-69c4-4279-97a9-ae55eac5fcbb"
+    },
+    {
+      "elapsed_seconds": 122.120637,
+      "error": "device.start expired: runtime removed by watchdog",
+      "profile": "ea364c1f-693c-443a-9381-20367eed28d3"
+    }
+  ],
+  "chaos_preparation_success_rate": 0.9960159362549801,
+  "snapshot_boot_p95_seconds": 7.057375261,
+  "snapshot_restore_p95_seconds": 7.788123434,
+  "identity_verifier": "approved deterministic lab fixture",
+  "physical_multi_host_and_production_provider": "operator-deferred; not claimed",
+  "reused_successful_runs": [
+    "50761505055",
+    "50748818536"
+  ],
+  "reused_successful_artifacts": [
+    {
+      "run": "50761505055",
+      "name": "phase8-final-gateway-1"
+    },
+    {
+      "run": "50748818536",
+      "name": "phase8-final-snapshots-1"
+    },
+    {
+      "run": "50748818536",
+      "name": "phase8-final-gateway-2"
+    },
+    {
+      "run": "50748818536",
+      "name": "phase8-final-phone-1"
+    },
+    {
+      "run": "50748818536",
+      "name": "phase8-final-phone-2"
+    },
+    {
+      "run": "50748818536",
+      "name": "phase8-final-partition-1"
+    },
+    {
+      "run": "50748818536",
+      "name": "phase8-final-partition-2"
+    },
+    {
+      "run": "50748818536",
+      "name": "phase8-final-database-1"
+    },
+    {
+      "run": "50748818536",
+      "name": "phase8-final-database-2"
+    },
+    {
+      "run": "50748818536",
+      "name": "phase8-final-worker-1"
+    },
+    {
+      "run": "50748818536",
+      "name": "phase8-final-worker-2"
+    }
+  ]
+}

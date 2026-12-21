@@ -1,0 +1,304 @@
+{
+  "sessions": [
+    {
+      "scenario": "",
+      "shard": 0,
+      "round": 1,
+      "profile": "a6fa123d-cd33-4c52-b01a-76bd46aad417",
+      "session": "2894e5fe-3235-436d-96b1-840ee649fe6c",
+      "lease": "1ff972c7-8e74-4740-8a20-149289178136",
+      "state": "passed",
+      "boot_seconds": 20.732022976,
+      "leaks": 0
+    },
+    {
+      "scenario": "",
+      "shard": 0,
+      "round": 1,
+      "profile": "c0f0ad98-9d86-4c1a-9f08-ba198f9637c9",
+      "session": "b3dd73bb-6781-4e8a-b8a3-87d2f68a4751",
+      "lease": "803db026-1624-4be6-8c5d-49db4cc9f86c",
+      "state": "passed",
+      "boot_seconds": 27.975926634,
+      "leaks": 0
+    },
+    {
+      "scenario": "",
+      "shard": 0,
+      "round": 1,
+      "profile": "fb80851c-0799-4286-adeb-1da3180eb9c8",
+      "session": "a102db56-a21d-4d4d-a56d-682e0fd9da6c",
+      "lease": "4a4df0dc-01b5-4441-ad42-fd9cdd69d495",
+      "state": "passed",
+      "boot_seconds": 13.680045653,
+      "leaks": 0
+    },
+    {
+      "scenario": "",
+      "shard": 0,
+      "round": 1,
+      "profile": "2af8e163-0a73-4c01-9e9d-b94578c52878",
+      "session": "323d3a3b-9181-48d5-a106-e83c579e47d8",
+      "lease": "82998700-41fc-4ee6-b9ce-af05c795f1ed",
+      "state": "passed",
+      "boot_seconds": 24.865260529,
+      "leaks": 0
+    },
+    {
+      "scenario": "",
+      "shard": 0,
+      "round": 1,
+      "profile": "2e6eb4a9-5f3d-4bd0-a987-dd6aeec07026",
+      "session": "476d6cf0-f054-4ec2-b9bb-455a8ededb48",
+      "lease": "0ca7bb39-d543-4e5b-9915-1c8569a166fe",
+      "state": "passed",
+      "boot_seconds": 22.320169247,
+      "leaks": 0
+    },
+    {
+      "scenario": "",
+      "shard": 0,
+      "round": 2,
+      "profile": "a6fa123d-cd33-4c52-b01a-76bd46aad417",
+      "session": "e84f49a1-7cc8-4e3d-badf-1da8bae25327",
+      "lease": "1ff972c7-8e74-4740-8a20-149289178136",
+      "state": "passed",
+      "boot_seconds": 20.732022976,
+      "leaks": 0
+    },
+    {
+      "scenario": "",
+      "shard": 0,
+      "round": 2,
+      "profile": "c0f0ad98-9d86-4c1a-9f08-ba198f9637c9",
+      "session": "50d2cc6d-a987-42fa-b906-d9cea642c361",
+      "lease": "803db026-1624-4be6-8c5d-49db4cc9f86c",
+      "state": "passed",
+      "boot_seconds": 27.975926634,
+      "leaks": 0
+    },
+    {
+      "scenario": "",
+      "shard": 0,
+      "round": 2,
+      "profile": "fb80851c-0799-4286-adeb-1da3180eb9c8",
+      "session": "296ae064-0fbf-4765-a3ac-de4b0c1a9cdf",
+      "lease": "4a4df0dc-01b5-4441-ad42-fd9cdd69d495",
+      "state": "passed",
+      "boot_seconds": 13.680045653,
+      "leaks": 0
+    },
+    {
+      "scenario": "",
+      "shard": 0,
+      "round": 2,
+      "profile": "2af8e163-0a73-4c01-9e9d-b94578c52878",
+      "session": "61599911-d77e-45d4-854e-f1cbd08ba0b9",
+      "lease": "82998700-41fc-4ee6-b9ce-af05c795f1ed",
+      "state": "passed",
+      "boot_seconds": 24.865260529,
+      "leaks": 0
+    },
+    {
+      "scenario": "",
+      "shard": 0,
+      "round": 2,
+      "profile": "2e6eb4a9-5f3d-4bd0-a987-dd6aeec07026",
+      "session": "f96a6dbc-69e3-45ec-976f-9ece7117db31",
+      "lease": "0ca7bb39-d543-4e5b-9915-1c8569a166fe",
+      "state": "passed",
+      "boot_seconds": 22.320169247,
+      "leaks": 0
+    }
+  ],
+  "summary": {
+    "mode": "load",
+    "shard": 0,
+    "sessions": 10,
+    "passed": 10,
+    "leaks": 0,
+    "duration_seconds": 35.169379443,
+    "cold_p95_seconds": 27.975926634,
+    "snapshot_p95_seconds": 0,
+    "restore_p95_seconds": 0,
+    "completed": true,
+    "slo": [
+      {
+        "value": 25,
+        "status": "healthy",
+        "target": 500,
+        "samples": 15,
+        "dimension": "POST /v1/workers/{id}/commands/{command_id}/result",
+        "indicator": "api_latency_p99",
+        "violations": 0,
+        "computed_at": "2026-12-21T10:27:04.513034+00:00",
+        "budget_remaining": 1
+      },
+      {
+        "value": 50,
+        "status": "healthy",
+        "target": 500,
+        "samples": 2,
+        "dimension": "POST /v1/tests/run",
+        "indicator": "api_latency_p99",
+        "violations": 0,
+        "computed_at": "2026-12-21T10:27:04.513034+00:00",
+        "budget_remaining": 1
+      },
+      {
+        "value": 250,
+        "status": "healthy",
+        "target": 500,
+        "samples": 1,
+        "dimension": "POST /v1/auth/firebase/exchange",
+        "indicator": "api_latency_p99",
+        "violations": 0,
+        "computed_at": "2026-12-21T10:27:04.513034+00:00",
+        "budget_remaining": 1
+      },
+      {
+        "value": 100,
+        "status": "healthy",
+        "target": 99.5,
+        "samples": 30,
+        "dimension": "",
+        "indicator": "artifact_upload_success",
+        "violations": 0,
+        "computed_at": "2026-12-21T10:27:04.513034+00:00",
+        "budget_remaining": 1
+      },
+      {
+        "value": 100,
+        "status": "healthy",
+        "target": 99.9,
+        "samples": 2,
+        "dimension": "",
+        "indicator": "platform_uptime",
+        "violations": 0,
+        "computed_at": "2026-12-21T10:27:04.513034+00:00",
+        "budget_remaining": 1
+      },
+      {
+        "value": 100,
+        "status": "healthy",
+        "target": 99,
+        "samples": 10,
+        "dimension": "",
+        "indicator": "session_success",
+        "violations": 0,
+        "computed_at": "2026-12-21T10:27:04.513034+00:00",
+        "budget_remaining": 1
+      },
+      {
+        "value": null,
+        "status": "unknown",
+        "target": 15,
+        "samples": 0,
+        "dimension": "",
+        "indicator": "snapshot_boot_p95",
+        "violations": 0,
+        "computed_at": "2026-12-21T10:27:04.513034+00:00",
+        "budget_remaining": null
+      },
+      {
+        "value": 27.353793413,
+        "status": "healthy",
+        "target": 90,
+        "samples": 5,
+        "dimension": "",
+        "indicator": "cold_boot_p95",
+        "violations": 0,
+        "computed_at": "2026-12-21T10:27:04.513034+00:00",
+        "budget_remaining": 1
+      },
+      {
+        "value": 25,
+        "status": "healthy",
+        "target": 500,
+        "samples": 5,
+        "dimension": "POST /v1/devices/{id}/start",
+        "indicator": "api_latency_p99",
+        "violations": 0,
+        "computed_at": "2026-12-21T10:27:04.513034+00:00",
+        "budget_remaining": 1
+      },
+      {
+        "value": 10,
+        "status": "healthy",
+        "target": 500,
+        "samples": 174,
+        "dimension": "GET /v1/workers/{id}/commands/{command_id}/workflow",
+        "indicator": "api_latency_p99",
+        "violations": 0,
+        "computed_at": "2026-12-21T10:27:04.513034+00:00",
+        "budget_remaining": 1
+      },
+      {
+        "value": 100,
+        "status": "healthy",
+        "target": 500,
+        "samples": 65,
+        "dimension": "POST /v1/workers/{id}/heartbeat",
+        "indicator": "api_latency_p99",
+        "violations": 0,
+        "computed_at": "2026-12-21T10:27:04.513034+00:00",
+        "budget_remaining": 1
+      },
+      {
+        "value": 10,
+        "status": "healthy",
+        "target": 500,
+        "samples": 5,
+        "dimension": "POST /v1/workers/{id}/egress-check",
+        "indicator": "api_latency_p99",
+        "violations": 0,
+        "computed_at": "2026-12-21T10:27:04.513034+00:00",
+        "budget_remaining": 1
+      },
+      {
+        "value": 5,
+        "status": "healthy",
+        "target": 500,
+        "samples": 1,
+        "dimension": "POST /v1/workers/enrollments",
+        "indicator": "api_latency_p99",
+        "violations": 0,
+        "computed_at": "2026-12-21T10:27:04.513034+00:00",
+        "budget_remaining": 1
+      },
+      {
+        "value": 10,
+        "status": "healthy",
+        "target": 500,
+        "samples": 1,
+        "dimension": "POST /v1/workers/enroll",
+        "indicator": "api_latency_p99",
+        "violations": 0,
+        "computed_at": "2026-12-21T10:27:04.513034+00:00",
+        "budget_remaining": 1
+      },
+      {
+        "value": 5,
+        "status": "healthy",
+        "target": 500,
+        "samples": 5,
+        "dimension": "POST /v1/devices",
+        "indicator": "api_latency_p99",
+        "violations": 0,
+        "computed_at": "2026-12-21T10:27:04.513034+00:00",
+        "budget_remaining": 1
+      },
+      {
+        "value": 100,
+        "status": "healthy",
+        "target": 500,
+        "samples": 30,
+        "dimension": "POST /v1/workers/{id}/commands/{command_id}/artifacts",
+        "indicator": "api_latency_p99",
+        "violations": 0,
+        "computed_at": "2026-12-21T10:27:04.513034+00:00",
+        "budget_remaining": 1
+      }
+    ]
+  }
+}

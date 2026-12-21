@@ -1,0 +1,83 @@
+{
+  "preparation_failures": null,
+  "sessions": [
+    {
+      "scenario": "worker",
+      "shard": 1,
+      "round": 1,
+      "profile": "309d0353-eef9-4eec-ad1d-11d4dab028e6",
+      "session": "166f3201-b795-4c48-bfb7-cb5194102845",
+      "lease": "02746963-307c-4f44-83bf-4631393624db",
+      "state": "failed",
+      "boot_seconds": 27.716852683,
+      "probe_checks": 256,
+      "leaks": 0,
+      "closed": true
+    },
+    {
+      "scenario": "worker",
+      "shard": 1,
+      "round": 1,
+      "profile": "5b947c3d-616c-4ab9-bfe7-d879fe8f264a",
+      "session": "419c721f-1468-474c-b121-47404d792f2a",
+      "lease": "a6043b11-56cb-41c9-8b81-e1fabdf33588",
+      "state": "failed",
+      "boot_seconds": 13.542991434,
+      "probe_checks": 239,
+      "leaks": 0,
+      "closed": true
+    },
+    {
+      "scenario": "worker",
+      "shard": 1,
+      "round": 1,
+      "profile": "1ea7783e-a1ac-4ac6-9224-fc060b92a0f4",
+      "session": "5e5c575d-90a4-40a8-8251-da7dd288c704",
+      "lease": "a56da9ac-277d-489d-8ba7-fea259888cfb",
+      "state": "failed",
+      "boot_seconds": 15.320725084,
+      "probe_checks": 245,
+      "leaks": 0,
+      "closed": true
+    },
+    {
+      "scenario": "worker",
+      "shard": 1,
+      "round": 1,
+      "profile": "6bce56ee-df7e-4ee6-93cf-295a2c608c20",
+      "session": "f85b0be6-1689-476b-818a-1ae5046f8daf",
+      "lease": "0e2143bb-fc6e-45b8-ba87-ec22ff16faa8",
+      "state": "failed",
+      "boot_seconds": 22.54552715,
+      "probe_checks": 248,
+      "leaks": 0,
+      "closed": true
+    },
+    {
+      "scenario": "worker",
+      "shard": 1,
+      "round": 1,
+      "profile": "27618fbb-3408-46b4-9414-395ed35be5ac",
+      "session": "346238a4-276f-46ac-9c34-b1d500882a1e",
+      "lease": "b768885d-6611-475d-8939-9b390b473509",
+      "state": "failed",
+      "boot_seconds": 26.793643351,
+      "probe_checks": 253,
+      "leaks": 0,
+      "closed": true
+    }
+  ],
+  "summary": {
+    "mode": "chaos",
+    "scenario": "worker",
+    "shard": 1,
+    "sessions": 5,
+    "passed": 5,
+    "leaks": 0,
+    "duration_seconds": 97.354778376,
+    "cold_p95_seconds": 27.716852683,
+    "snapshot_p95_seconds": 0,
+    "restore_p95_seconds": 0,
+    "completed": true
+  }
+}

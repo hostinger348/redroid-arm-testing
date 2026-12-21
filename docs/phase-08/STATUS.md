@@ -1,9 +1,11 @@
 # Phase 8 — Fleet orchestration
 
-**Current status (2026-12-20): Steps 1–8 verified complete and Step 9 implementation and lab acceptance verified for the Phase 8
-runtime implementation.** Gateway, recovery, observability and P0 acceptance
-passed final ARM64 audit run `50695682472` (`868a95c`). Live Step 9 deployment, Step 10 and the final production-provider
-and multi-host load acceptance remain open.
+**Current status (2026-12-21): Phase 8 Steps 1–10 software and lab acceptance complete.**
+Final ARM64 acceptance passed run `50776365217` (commit `d054335`), including
+the full-duration five-device load, 50 sequential restores and 1000 distinct
+chaos sessions with zero observed leaks. Per owner confirmation, physical
+multi-host, approved live production provider and production SLO windows
+remain deferred until deployment inputs are available.
 
 ## Step 1 — Isolated multi-profile runtime and scheduler foundation
 
@@ -582,7 +584,7 @@ Local PostgreSQL-backed control-plane and worker Go suites passed; Windows typec
 
 Step 8 remains verified complete and Step 9 implementation and lab acceptance remain verified complete. Live production provider deployment inputs and Step 10 full acceptance remain open.
 
-### Step 10 — Final lab acceptance (verification in progress)
+### Step 10 — Final lab acceptance (verification history)
 
 The final acceptance workflow runs a real ARM64 regression and a short smoke
 check, then the full acceptance jobs under one workflow run. The full lab gate
@@ -728,3 +730,46 @@ nine chaos reports plus snapshot report from run 50748818536. The planner
 reuses only jobs with a recorded successful GitHub conclusion, and the
 validator verifies all distinct leases, sessions, probe results and SLOs.
 Previous partial load reports remain preserved.
+
+### Step 10 final acceptance — PASS (2026-12-21 UTC)
+
+Final green workflow: [run 50776365217](https://github.com/hostinger348/redroid-arm-testing/actions/runs/50776365217), commit `d0543357be107efb8d2c410cca02cd270ad1af92`.
+All six jobs succeeded, including the real ARM64 fleet regression, smoke,
+full load, and final acceptance validator. The validator retrieved only
+successful original artifacts from runs `50761505055` and `50748818536`
+for the ten chaos shards and 50 sequential snapshot restores.
+
+| Acceptance check | Verified result |
+|---|---|
+| Five parallel devices, active load duration | 3613.13 s (60 min 13.13 s) |
+| Healthy session success | 1039/1045 (99.43%; target >=99%) |
+| Load runtime recovery | 5 recoveries; 138.44 s excluded from the active-load timer |
+| Control API latency p99 | PASS; highest measured load endpoint histogram bucket 250 ms |
+| Artifact upload success | 100%, 3117 samples |
+| Lab platform uptime | 100%, 63 minute samples |
+| Sequential snapshot restores | 50/50, persisted data verified |
+| Snapshot boot p95 | 7.06 s (target <15 s) |
+| End-to-end snapshot restore p95 | 7.79 s (target <15 s) |
+| Cold boot p95 | 21.06 s (target <90 s) |
+| Chaos sessions | 1000 distinct sessions and 1000 distinct leases; 200 each across gateway, phone, partition, DB and worker failure |
+| Network leak and fail-closed invariant | 0 observed leaks; all 1000 faulted sessions failed and closed |
+| Chaos preparation | 1000 successful preparations out of 1004 attempts (99.60%); failed starts recorded and recovered |
+| Snapshot job control API latency | PASS |
+| Owner-accepted bulk snapshot transfer exception | One encrypted upload p99 histogram bucket 5000 ms against the 500 ms API target; reported separately |
+| Software/lab gate | PASS |
+
+Evidence is in `qa-evidence/phase8-step10-run-50776365217/`, including the
+final machine-readable summary and load report. Original reused reports
+are stored under `qa-evidence/phase8-step10-run-50761505055/` and
+`qa-evidence/phase8-step10-run-50748818536/`. All partial earlier attempts
+are preserved. The final load used actual authentication refresh and
+valid long-lived test activation, the production runtime recovery flow,
+and monitored approved/forbidden egress probes.
+
+Phase 8 Steps 1–10 software and lab acceptance are complete for the scope
+approved by the owner. Actual physical multi-host deployment, real approved
+network/geo verification, production image/template publication, provider
+rollout, and seven-day/month-long production SLO measurements remain
+operator-deferred. The 63-minute lab uptime is not a monthly production
+uptime measurement. The separately accepted bulk upload latency is recorded
+above.
