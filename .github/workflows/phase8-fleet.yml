@@ -81,7 +81,7 @@ jobs:
         ports:
           - 5432:5432
         options: >-
-          --health-cmd "pg_isready -U zelo"
+          --health-cmd "pg_isready -U zelo -d zelodroid_control_plane_test"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
@@ -229,7 +229,7 @@ jobs:
           POSTGRES_PASSWORD: zelo
           POSTGRES_DB: zelodroid_control_plane_test
         ports: ['5432:5432']
-        options: --health-cmd "pg_isready -U zelo" --health-interval 5s --health-timeout 5s --health-retries 10
+        options: --health-cmd "pg_isready -U zelo -d zelodroid_control_plane_test" --health-interval 5s --health-timeout 5s --health-retries 10
     env:
       ZELODROID_TEST_DATABASE_URL: postgres://zelo:zelo@127.0.0.1:5432/zelodroid_control_plane_test?sslmode=disable
       ZELODROID_E2E_BINDER_ROOT: /var/lib/fleet/binderfs
@@ -279,7 +279,7 @@ jobs:
           POSTGRES_PASSWORD: zelo
           POSTGRES_DB: zelodroid_control_plane_test
         ports: ['5432:5432']
-        options: --health-cmd "pg_isready -U zelo" --health-interval 5s --health-timeout 5s --health-retries 10
+        options: --health-cmd "pg_isready -U zelo -d zelodroid_control_plane_test" --health-interval 5s --health-timeout 5s --health-retries 10
     env:
       ZELODROID_TEST_DATABASE_URL: postgres://zelo:zelo@127.0.0.1:5432/zelodroid_control_plane_test?sslmode=disable
       ZELODROID_E2E_BINDER_ROOT: /var/lib/fleet/binderfs

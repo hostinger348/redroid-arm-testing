@@ -3,6 +3,7 @@ package httpapi_test
 import (
 	"bufio"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"encoding/pem"
 	"fmt"
@@ -16,6 +17,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -740,5 +742,103 @@ assert subprocess.check_output(['adb','-s',os.environ['ZELODROID_ADB_SERIAL'],'s
 	if acceptanceP95(boots) >= 15 || acceptanceP95(restores) >= 15 {
 		t.Fatalf("snapshot latency target failed: boot %.2f restore %.2f", acceptanceP95(boots), acceptanceP95(restores))
 	}
+	if err := a.we.api.ComputeSLO(a.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.we.env.pool.QueryRow(a.ctx, `SELECT COALESCE(jsonb_agg(to_jsonb(s)),'[]'::jsonb) FROM operations_slo s`).Scan(&summary.SLO); err != nil {
+		t.Fatal(err)
+	}
+	var artifactSamples int
+	var artifactSuccess float64
+	if err := a.we.env.pool.QueryRow(a.ctx, `SELECT samples,COALESCE(value,0) FROM operations_slo WHERE indicator='artifact_upload_success'`).Scan(&artifactSamples, &artifactSuccess); err != nil || artifactSamples == 0 || artifactSuccess < 99.5 {
+		t.Fatalf("snapshot artifact SLO: samples=%d success=%.2f %v", artifactSamples, artifactSuccess, err)
+	}
 	summary.Completed = true
+}
+
+// Parallel terminal reports insert child artifacts and then aggregate the same
+// parent run. All five acknowledgements must succeed on their first attempt.
+func TestPhase8ConcurrentWorkflowResult(t *testing.T) {
+	we := setupWorkerEnvironment(t)
+	admin := we.env.seedIdentity(t, "parallel-result-admin", "admin")
+	created := we.env.request(t, http.MethodPost, "/v1/workers/enrollments", admin.Token, map[string]any{"name": "parallel-result-worker", "capacity_profiles": 5}, nil)
+	requireStatus(t, created, 201)
+	key, csr := generateWorkerCSR(t)
+	caps := map[string]any{"multi_profile_runtime": true, "runtime_capacity": 5, "scheduler_capacity": 5}
+	enrolled := we.mtlsRequest(t, we.client(), http.MethodPost, "/v1/workers/enroll", map[string]any{"enrollment_code": nestedID(t, created.Body, "enrollment_code"), "csr": string(csr), "capabilities": caps, "architecture": "arm64"})
+	requireStatus(t, enrolled, 201)
+	pair, err := tls.X509KeyPair([]byte(nestedID(t, enrolled.Body, "certificate")), key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := we.client(pair)
+	workerID := nestedID(t, enrolled.Body, "worker", "id")
+	base := "/v1/workers/" + workerID
+	requireStatus(t, we.mtlsRequest(t, client, http.MethodPost, base+"/heartbeat", map[string]any{"capabilities": caps, "architecture": "arm64"}), 200)
+	var profiles []string
+	for i := 0; i < 5; i++ {
+		device := we.env.request(t, http.MethodPost, "/v1/devices", admin.Token, map[string]any{"name": fmt.Sprintf("parallel-result-%d", i)}, nil)
+		requireStatus(t, device, 201)
+		id := nestedID(t, device.Body, "device", "id")
+		profiles = append(profiles, id)
+		requireStatus(t, we.env.request(t, http.MethodPost, "/v1/devices/"+id+"/start", admin.Token, nil, nil), 200)
+	}
+	requireStatus(t, we.mtlsRequest(t, client, http.MethodGet, base+"/commands", nil), 200)
+	ctx := context.Background()
+	for _, profile := range profiles {
+		var command string
+		if err := we.env.pool.QueryRow(ctx, `SELECT id::text FROM worker_commands WHERE payload->>'device_id'=$1 AND type='device.start'`, profile).Scan(&command); err != nil {
+			t.Fatal(err)
+		}
+		requireStatus(t, we.mtlsRequest(t, client, http.MethodPost, base+"/commands/"+command+"/result", map[string]any{"state": "succeeded", "result": map[string]any{"ready": true, "boot_seconds": 1}}), 200)
+	}
+	run := we.env.request(t, http.MethodPost, "/v1/tests/run", admin.Token, map[string]any{"profiles": profiles, "script_name": "parallel.py", "script_language": "python", "script_source": "print(1)"}, nil)
+	requireStatus(t, run, 202)
+	runID := nestedID(t, run.Body, "run_id")
+	requireStatus(t, we.mtlsRequest(t, client, http.MethodGet, base+"/commands", nil), 200)
+	rows, err := we.env.pool.Query(ctx, `SELECT command_id::text FROM workflow_sessions WHERE run_id=$1`, runID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err = rows.Scan(&id); err != nil {
+			rows.Close()
+			t.Fatal(err)
+		}
+		ids = append(ids, id)
+	}
+	err = rows.Err()
+	rows.Close()
+	if err != nil || len(ids) != 5 {
+		t.Fatalf("parallel commands %d %v", len(ids), err)
+	}
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	results := make(chan httpResult, len(ids))
+	for _, id := range ids {
+		wg.Add(1)
+		go func(command string) {
+			defer wg.Done()
+			<-start
+			results <- we.mtlsRequest(t, client, http.MethodPost, base+"/commands/"+command+"/result", map[string]any{"state": "succeeded", "result": map[string]any{"state": "passed", "steps": []map[string]any{{"index": 1, "action": "fixture", "status": "passed"}}}})
+		}(id)
+	}
+	close(start)
+	wg.Wait()
+	close(results)
+	count := 0
+	for result := range results {
+		requireStatus(t, result, 200)
+		count++
+	}
+	if count != 5 {
+		t.Fatalf("only %d terminal acknowledgements", count)
+	}
+	var state string
+	var artifacts int
+	if err := we.env.pool.QueryRow(ctx, `SELECT state,(SELECT count(*) FROM workflow_artifacts WHERE run_id=$1 AND name IN ('report.json','junit.xml')) FROM workflow_runs WHERE id=$1`, runID).Scan(&state, &artifacts); err != nil || state != "passed" || artifacts != 12 {
+		t.Fatalf("parallel aggregation state=%s artifacts=%d error=%v", state, artifacts, err)
+	}
 }

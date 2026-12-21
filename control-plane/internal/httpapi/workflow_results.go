@@ -197,7 +197,10 @@ func (a *API) applyWorkflowResult(ctx context.Context, command worker.Command) e
 }
 
 func (a *API) aggregateWorkflowRun(ctx context.Context, tx pgx.Tx, runID uuid.UUID) error {
-	if _, err := tx.Exec(ctx, `SELECT id FROM workflow_runs WHERE id=$1 FOR UPDATE`, runID); err != nil {
+	// Child artifact inserts hold foreign-key KEY SHARE locks on the run.
+	// Serialize aggregation without upgrading those locks to FOR UPDATE;
+	// concurrent child completions otherwise deadlock each other.
+	if _, err := tx.Exec(ctx, `SELECT id FROM workflow_runs WHERE id=$1 FOR NO KEY UPDATE`, runID); err != nil {
 		return err
 	}
 	var active, failed, cancelled int

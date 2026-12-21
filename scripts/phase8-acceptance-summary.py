@@ -35,6 +35,10 @@ assert len(snapshots["sessions"]) == 50
 assert all(r["state"] == "passed" for r in snapshots["sessions"])
 assert len({r["session"] for r in snapshots["sessions"]}) == 50
 assert len({r["lease"] for r in snapshots["sessions"]}) == 50
+snapshot_slis = snapshots["summary"]["slo"]
+snapshot_artifact, = [row for row in snapshot_slis if row["indicator"] == "artifact_upload_success"]
+assert snapshot_artifact["samples"] > 0 and snapshot_artifact["value"] >= 99.5
+snapshot_api_breaches = [row for row in snapshot_slis if row["indicator"] == "api_latency_p99" and row["status"] == "breached"]
 
 faults = [r for report in chaos for r in report["sessions"]]
 assert len(faults) == 1000
@@ -61,6 +65,8 @@ result = {
     "parallel_devices": 5, "healthy_sessions": len(healthy), "healthy_success_rate": success,
     "lab_artifact_upload_success_percent": artifact["value"], "lab_artifact_upload_samples": artifact["samples"],
     "lab_uptime_percent": uptime["value"], "lab_uptime_minutes": uptime["samples"], "lab_api_latency_slo": "pass",
+    "snapshot_artifact_upload_success_percent": snapshot_artifact["value"],
+    "snapshot_job_api_latency_breaches": snapshot_api_breaches,
     "snapshot_sessions": 50, "chaos_sessions": 1000, "chaos_scenarios": by_scenario,
     "network_leaks_observed": 0, "cold_boot_p95_seconds": cold,
     "snapshot_boot_p95_seconds": snapshot_boot, "snapshot_restore_p95_seconds": snapshot_restore,

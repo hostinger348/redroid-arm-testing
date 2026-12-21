@@ -1,0 +1,82 @@
+{
+  "sessions": [
+    {
+      "scenario": "database",
+      "shard": 1,
+      "round": 1,
+      "profile": "582f3d4c-be30-4613-a4d2-5c8b3fef7aad",
+      "session": "f60063c0-1c68-4372-8349-90dae3bbfcba",
+      "lease": "fd8afa54-6777-46ed-aa71-e6ef4019c080",
+      "state": "failed",
+      "boot_seconds": 10.458221639,
+      "probe_checks": 181,
+      "leaks": 0,
+      "closed": true
+    },
+    {
+      "scenario": "database",
+      "shard": 1,
+      "round": 1,
+      "profile": "8e337514-e9d2-42ce-aa3b-e620097d7386",
+      "session": "851a9663-0442-4e70-979b-293cb85f7299",
+      "lease": "7c57fea4-0d24-4cb3-abd2-f43457857896",
+      "state": "failed",
+      "boot_seconds": 11.392635547,
+      "probe_checks": 184,
+      "leaks": 0,
+      "closed": true
+    },
+    {
+      "scenario": "database",
+      "shard": 1,
+      "round": 1,
+      "profile": "c454586f-ac43-4279-92d2-9e019d80e51d",
+      "session": "f6474d9a-b2c1-40c7-823e-4ec8ef805334",
+      "lease": "6ca93737-57f0-4fe5-b2cd-a86e6103d1de",
+      "state": "failed",
+      "boot_seconds": 7.387998455,
+      "probe_checks": 182,
+      "leaks": 0,
+      "closed": true
+    },
+    {
+      "scenario": "database",
+      "shard": 1,
+      "round": 1,
+      "profile": "6d035f2f-c8bd-4d22-80a2-553a43d23755",
+      "session": "31780437-b065-46a6-b371-9a88f9ffc5fa",
+      "lease": "747db35a-4cd7-4d5f-b4e8-df9b23a54ec6",
+      "state": "failed",
+      "boot_seconds": 13.051090458,
+      "probe_checks": 189,
+      "leaks": 0,
+      "closed": true
+    },
+    {
+      "scenario": "database",
+      "shard": 1,
+      "round": 1,
+      "profile": "947b1e60-b12e-4208-bc05-fd933794e55f",
+      "session": "0e1fb8c1-5626-468c-a43e-b6d5cc119d62",
+      "lease": "9a593511-c3cb-49e7-a077-4d47910fb4ea",
+      "state": "failed",
+      "boot_seconds": 14.884503175999999,
+      "probe_checks": 191,
+      "leaks": 0,
+      "closed": true
+    }
+  ],
+  "summary": {
+    "mode": "chaos",
+    "scenario": "database",
+    "shard": 1,
+    "sessions": 5,
+    "passed": 5,
+    "leaks": 0,
+    "duration_seconds": 54.270659218,
+    "cold_p95_seconds": 14.884503175999999,
+    "snapshot_p95_seconds": 0,
+    "restore_p95_seconds": 0,
+    "completed": true
+  }
+}

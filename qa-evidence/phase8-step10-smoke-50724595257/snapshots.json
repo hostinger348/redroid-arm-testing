@@ -1,0 +1,40 @@
+{
+  "sessions": [
+    {
+      "scenario": "",
+      "shard": 0,
+      "round": 1,
+      "profile": "fddaf401-380b-4982-a1dc-1c0af11d9bcc",
+      "session": "a8ea9be6-b3cf-4ce8-a838-d82be914c9a7",
+      "lease": "14a24309-68dc-49b3-874c-bba63b366512",
+      "state": "passed",
+      "boot_seconds": 4.384907099,
+      "restore_seconds": 5.275367815,
+      "leaks": 0
+    },
+    {
+      "scenario": "",
+      "shard": 0,
+      "round": 2,
+      "profile": "fddaf401-380b-4982-a1dc-1c0af11d9bcc",
+      "session": "aff5f850-eccd-43b9-a510-1907e701ec7a",
+      "lease": "30a5c67c-3b41-492c-a0b0-9356502dc14b",
+      "state": "passed",
+      "boot_seconds": 3.38456948,
+      "restore_seconds": 4.5238879260000004,
+      "leaks": 0
+    }
+  ],
+  "summary": {
+    "mode": "snapshots",
+    "shard": 0,
+    "sessions": 2,
+    "passed": 2,
+    "leaks": 0,
+    "duration_seconds": 15.124339536,
+    "cold_p95_seconds": 0,
+    "snapshot_p95_seconds": 4.384907099,
+    "restore_p95_seconds": 5.275367815,
+    "completed": true
+  }
+}

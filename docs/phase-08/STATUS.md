@@ -608,3 +608,14 @@ and published production image/template are provided. Lab verifier geography
 uses deterministic fixtures and worker-process failure models node-agent loss
 on the runner. Seven-day/month-long production SLO windows and actual physical
 multi-host acceptance cannot be established by these lab measurements.
+
+Initial acceptance run `50724595257` passed prior ARM64 regression and all
+five smoke chaos scenarios (25 real sessions, zero observed leaks), plus two
+snapshot cycles. The 30-second load smoke had 10/10 successful sessions and
+100% artifact/uptime samples, but the worker command-result API had 10 of 22
+requests at or above 500 ms (p99 bucket 2500 ms). PostgreSQL logs confirmed
+concurrent parent-run row-lock upgrade deadlocks after child artifact inserts.
+The acceptance gate correctly withheld the full matrix. Aggregation now uses
+`FOR NO KEY UPDATE`, retaining serialization while allowing child foreign-key
+locks. The subsequent acceptance run must pass the unchanged SLO requirements.
+Failed-smoke evidence: `qa-evidence/phase8-step10-smoke-50724595257/`.
