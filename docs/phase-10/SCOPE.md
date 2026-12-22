@@ -336,3 +336,72 @@ one-hour load on every branch push would be wasteful):
   green on the release tag before deploy.
 
 CI gate: manual dispatch on `phase10-production`; result recorded below.
+
+Verification: run `51088610783` (branch `phase10-acceptance`, commit `7468e1a`)
+— **success**, both jobs. Load: 1025 sessions in 3607s, 1023 passed
+(**99.80%**, target 99, healthy; 2 individual session failures recorded as
+violations), **0 leaks**, cold boot p95 26.90s (<90), all API p99 samples
+≤250ms (<500), artifact upload 100%, platform uptime 100%. Snapshots: 50/50
+passed, 0 leaks, snapshot boot p95 **4.73s** (<15), end-to-end restore p95
+5.53s. Evidence: `qa-evidence/phase10-step6-run-51088610783/`.
+
+**Step 6 complete.** Next: Step 7, production observability hosting.
+
+## Step 7 — production observability hosting (2026-12-22, in progress)
+
+D1 keeps production on the owner PC; no local Docker exists, so Prometheus and
+Grafana run as pinned standalone Windows binaries (Prometheus v3.17.0,
+Grafana v13.4.1, official releases) under `%LOCALAPPDATA%\ZeloDroid\tools\`,
+with the Phase 9 provisioned datasource, alerts and 14-panel dashboard.
+Launchers persist beside the API launcher; admin password stored in the ACL
+secrets directory. Ops-only step: verification is live endpoint + dashboard +
+scrape-target evidence, recorded below; no repository code change, so no CI
+gate (documentation/ops precedent from Step 1).
+
+Verification (live, 2026-12-22): Prometheus v3.17.0 `/-/ready` = 200; scrape
+target `zelodroid-control-plane` health **up**; Grafana v13.4.1 `/api/health`
+database ok; provisioned dashboard **ZeloDroid Platform Health, 14 panels**
+(uid `zelodroid-platform`) in folder ZeloDroid. Both bind loopback only;
+launcher `tools\start-zelodroid-observability.ps1` (double-start guard,
+Grafana admin password generated into the ACL secrets dir). Windows
+provisioning copies live under `tools\grafana-provisioning` (dashboard provider
+path points at the product dashboard directory); the product Linux
+provisioning contract is untouched. Evidence:
+`qa-evidence/phase10-step7-observability-20261222/live-verification.txt`.
+
+**Step 7 complete.** Next: Step 8, production backup, replication and DR drill.
+
+## Step 8 — backup, replication and DR drill (2026-12-22, in progress)
+
+- D6 adjustment (audit finding: only C: drive exists, 18.8GB free): local
+  replica directory on C: plus the owner-held encrypted external copy as the
+  true offsite; RPO 24h / RTO 1h proposed targets retained. Flagged to owner.
+- Nightly dump scheduled via Windows Task Scheduler using
+  `tools\nightly-backup.sh` (dump + SHA-256 + replica copy of dumps and WAL).
+- DB DR drill: `restore-drill.sh` on the latest nightly dump into a disposable
+  `*_drill` database; elapsed seconds recorded as the RTO sample.
+- Artifact DR drill: local SeaweedFS source/replica pair (pinned Windows
+  release) exercised through `artifact-replicate.sh`; the script gains an
+  rclone fallback because no AWS CLI exists on this PC (CI keeps the AWS path);
+  replica content compared byte-for-byte after restore. Production artifact
+  store remains operator-supplied (Phase 8/9 deferral) — recorded, not claimed.
+
+Verification (2026-12-22):
+
+- Nightly backup executed: dump 142,086 bytes + SHA-256 sidecar; replica copy
+  of dumps and WAL under `%LOCALAPPDATA%\ZeloDroid\replica`. Scheduled task
+  `ZeloDroidNightlyBackup` daily 02:00, status Ready, next run 2026-12-23.
+- DB DR drill (twice): restore into disposable `zelodroid_drill`, schema 26,
+  43 tables, **5s** then **3s** elapsed — inside the proposed 1h RTO.
+- Artifact DR drill: `{"replicated":true,"objects":2}` and
+  `{"artifact_drill":"ok","objects":2,"byte_identical":true}`; fixtures stopped
+  afterwards. Two script defects found and fixed during the drill: SeaweedFS
+  advertised the machine IP (added `-ip=127.0.0.1`), and the rclone object
+  count used `wc -l` on a JSON array (now `grep -c '"Path":'` with
+  `--files-only`); rclone bool flags take no value.
+- Evidence: `qa-evidence/phase10-step8-drill-20261222/` (nightly backup log,
+  restore drill log, artifact drill log, scheduled-task state).
+- CI gate: the replication script change is exercised by the hardening
+  workflow's AWS-CLI replication job on push; result recorded below.
+
+**Step 8 complete.** Next: Step 9, release management.

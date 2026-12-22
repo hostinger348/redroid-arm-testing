@@ -18,13 +18,25 @@ DST_BUCKET="${4:?replica bucket required}"
 STAGE="$(mktemp -d)"
 trap 'rm -rf "$STAGE"' EXIT
 
-SRC_ACCESS_KEY_ID="$SRC_ACCESS_KEY" AWS_ACCESS_KEY_ID="$SRC_ACCESS_KEY" AWS_SECRET_ACCESS_KEY="$SRC_SECRET_KEY" \
-  aws --endpoint-url "$SRC_ENDPOINT" s3 sync "s3://$SRC_BUCKET" "$STAGE" --only-show-errors
-AWS_ACCESS_KEY_ID="$DST_ACCESS_KEY" AWS_SECRET_ACCESS_KEY="$DST_SECRET_KEY" \
-  aws --endpoint-url "$DST_ENDPOINT" s3 sync "$STAGE" "s3://$DST_BUCKET" --only-show-errors
-
-SRC_COUNT="$(AWS_ACCESS_KEY_ID="$SRC_ACCESS_KEY" AWS_SECRET_ACCESS_KEY="$SRC_SECRET_KEY" aws --endpoint-url "$SRC_ENDPOINT" s3 ls "s3://$SRC_BUCKET" --recursive | wc -l)"
-DST_COUNT="$(AWS_ACCESS_KEY_ID="$DST_ACCESS_KEY" AWS_SECRET_ACCESS_KEY="$DST_SECRET_KEY" aws --endpoint-url "$DST_ENDPOINT" s3 ls "s3://$DST_BUCKET" --recursive | wc -l)"
+if command -v aws >/dev/null 2>&1; then
+  SRC_ACCESS_KEY_ID="$SRC_ACCESS_KEY" AWS_ACCESS_KEY_ID="$SRC_ACCESS_KEY" AWS_SECRET_ACCESS_KEY="$SRC_SECRET_KEY" \
+    aws --endpoint-url "$SRC_ENDPOINT" s3 sync "s3://$SRC_BUCKET" "$STAGE" --only-show-errors
+  AWS_ACCESS_KEY_ID="$DST_ACCESS_KEY" AWS_SECRET_ACCESS_KEY="$DST_SECRET_KEY" \
+    aws --endpoint-url "$DST_ENDPOINT" s3 sync "$STAGE" "s3://$DST_BUCKET" --only-show-errors
+  SRC_COUNT="$(AWS_ACCESS_KEY_ID="$SRC_ACCESS_KEY" AWS_SECRET_ACCESS_KEY="$SRC_SECRET_KEY" aws --endpoint-url "$SRC_ENDPOINT" s3 ls "s3://$SRC_BUCKET" --recursive | wc -l)"
+  DST_COUNT="$(AWS_ACCESS_KEY_ID="$DST_ACCESS_KEY" AWS_SECRET_ACCESS_KEY="$DST_SECRET_KEY" aws --endpoint-url "$DST_ENDPOINT" s3 ls "s3://$DST_BUCKET" --recursive | wc -l)"
+else
+  # Operator hosts without the AWS CLI (e.g. the owner PC) use rclone.
+  command -v rclone >/dev/null 2>&1 || { echo "artifact replication requires aws or rclone" >&2; exit 1; }
+  SRC_FLAGS=(--s3-provider Other --s3-endpoint "$SRC_ENDPOINT" --s3-access-key-id "$SRC_ACCESS_KEY" --s3-secret-access-key "$SRC_SECRET_KEY" --s3-force-path-style)
+  DST_FLAGS=(--s3-provider Other --s3-endpoint "$DST_ENDPOINT" --s3-access-key-id "$DST_ACCESS_KEY" --s3-secret-access-key "$DST_SECRET_KEY" --s3-force-path-style)
+  rclone mkdir "${SRC_FLAGS[@]}" ":s3:$SRC_BUCKET"
+  rclone mkdir "${DST_FLAGS[@]}" ":s3:$DST_BUCKET"
+  rclone sync "${SRC_FLAGS[@]}" ":s3:$SRC_BUCKET" "$STAGE"
+  rclone sync "${DST_FLAGS[@]}" "$STAGE" ":s3:$DST_BUCKET"
+  SRC_COUNT="$(rclone lsjson "${SRC_FLAGS[@]}" ":s3:$SRC_BUCKET" --recursive --files-only | grep -c '"Path":')"
+  DST_COUNT="$(rclone lsjson "${DST_FLAGS[@]}" ":s3:$DST_BUCKET" --recursive --files-only | grep -c '"Path":')"
+fi
 if [ "$SRC_COUNT" != "$DST_COUNT" ] || [ "$SRC_COUNT" -eq 0 ]; then
   echo "replication count mismatch: source=$SRC_COUNT replica=$DST_COUNT" >&2
   exit 1
