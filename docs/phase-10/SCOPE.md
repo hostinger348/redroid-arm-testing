@@ -404,4 +404,23 @@ Verification (2026-12-22):
 - CI gate: the replication script change is exercised by the hardening
   workflow's AWS-CLI replication job on push; result recorded below.
 
+CI gate results: hardening run `51108080755` — success (`control-plane-regression`,
+`artifact-replication` with the AWS CLI path, proving the rclone fallback did
+not regress CI); release pipeline run `51108081044` — success (`regression`,
+`chaos-regression`, `release-artifacts`). Summaries archived beside the drill
+evidence.
+
 **Step 8 complete.** Next: Step 9, release management.
+
+## Step 9 — release management (2026-12-22, in progress)
+
+- `CHANGELOG.md` (product root) records releases with evidence run IDs.
+- `docs/phase-10/RELEASE-CHECKLIST.md`: pre-tag gates, deploy procedure
+  reference (PRODUCTION-ENV.md), rollback, post-deploy smoke, evidence archive.
+- Versioning: semver tags `v*` on the lab repo trigger the release pipeline,
+  the Windows build and the load/snapshot acceptance; artifacts carry the tag
+  name and `buildinfo` provenance; `ZELODROID_ACTIVATION_VERSIONS` pins the
+  released identifier at deploy.
+- Verification: release-candidate tag `v0.1.0-rc.1` exercises the tag triggers;
+  results recorded below. The production tag itself is cut at cutover (Step 11)
+  after owner approvals.
