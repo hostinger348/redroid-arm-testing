@@ -150,6 +150,7 @@ func prepareGlobal(databaseURL string) error {
 		EventPollInterval: 50 * time.Millisecond,
 		TenantRateLimit:   10000,
 		AuthRateLimit:     10000,
+		DeviceRateLimit:   10000,
 		LicenseOwnerUID:   "machine-owner",
 		EnrollmentTTL:     15 * time.Minute,
 		LogLevel:          "error",

@@ -26,6 +26,7 @@ const (
 	defaultEventPoll       = time.Second
 	defaultTenantRateLimit = 100
 	defaultAuthRateLimit   = 30
+	defaultDeviceRateLimit = 60
 	defaultEnrollmentTTL   = 15 * time.Minute
 )
 
@@ -52,6 +53,7 @@ type Config struct {
 	EventPollInterval  time.Duration
 	TenantRateLimit    int
 	AuthRateLimit      int
+	DeviceRateLimit    int
 	AutoMigrate        bool
 	LogLevel           string
 	ShutdownTimeout    time.Duration
@@ -113,6 +115,9 @@ func Load() (Config, error) {
 		return Config{}, err
 	}
 	if cfg.AuthRateLimit, err = intEnv("ZELODROID_AUTH_RATE_LIMIT", defaultAuthRateLimit); err != nil {
+		return Config{}, err
+	}
+	if cfg.DeviceRateLimit, err = intEnv("ZELODROID_DEVICE_RATE_LIMIT", defaultDeviceRateLimit); err != nil {
 		return Config{}, err
 	}
 	if cfg.AutoMigrate, err = boolEnv("ZELODROID_AUTO_MIGRATE", false); err != nil {
@@ -204,6 +209,9 @@ func (c Config) validate() error {
 	}
 	if c.AuthRateLimit < 1 || c.AuthRateLimit > 100000 {
 		return fmt.Errorf("ZELODROID_AUTH_RATE_LIMIT must be between 1 and 100000")
+	}
+	if c.DeviceRateLimit < 1 || c.DeviceRateLimit > 100000 {
+		return fmt.Errorf("ZELODROID_DEVICE_RATE_LIMIT must be between 1 and 100000")
 	}
 	if c.AllowQueryToken && !c.LoopbackOnly() {
 		return fmt.Errorf("ZELODROID_ALLOW_QUERY_TOKEN is only permitted when ZELODROID_HTTP_ADDR is loopback")

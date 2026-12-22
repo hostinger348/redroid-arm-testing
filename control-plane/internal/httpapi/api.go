@@ -235,7 +235,7 @@ func (a *API) Router() http.Handler {
 			r.With(a.requireHumanAdmin, a.requireAdminEntitlement, a.requireLicenseOwner, a.idempotency).Post("/licenses/{id}/machine-transfer", a.transferMachine)
 
 			r.Group(func(r chi.Router) {
-				r.Use(a.requireClientEntitlement)
+				r.Use(a.limitDevice, a.requireClientEntitlement)
 				r.With(a.requireScope(auth.ScopeDeviceRead)).Get("/devices", a.listDevices)
 				r.With(a.requireScope(auth.ScopeDeviceRead)).Get("/provider-sessions", a.listProviderSessions)
 				r.With(a.requireScope(auth.ScopeDeviceWrite), a.idempotency).Post("/provider-sessions", a.createProviderSession)

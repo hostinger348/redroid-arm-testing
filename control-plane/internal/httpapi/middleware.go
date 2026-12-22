@@ -256,6 +256,39 @@ func (a *API) limitTenant(next http.Handler) http.Handler {
 	})
 }
 
+// limitDevice enforces a per-tenant, per-device window on device-scoped
+// routes. On those routes the rate headers describe the device window; the
+// tenant window is still enforced independently by limitTenant.
+func (a *API) limitDevice(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		principal, ok := auth.PrincipalFrom(r.Context())
+		if !ok {
+			next.ServeHTTP(w, r)
+			return
+		}
+		pattern := chi.RouteContext(r.Context()).RoutePattern()
+		if !strings.Contains(pattern, "/devices/{id}") {
+			next.ServeHTTP(w, r)
+			return
+		}
+		deviceID, err := routeID(r, "id")
+		if err != nil {
+			next.ServeHTTP(w, r)
+			return
+		}
+		allowed, remaining, reset := a.limiter.allow(
+			"device:"+principal.TenantID.String()+":"+deviceID.String(),
+			a.cfg.DeviceRateLimit, a.now())
+		setRateHeaders(w, a.cfg.DeviceRateLimit, remaining, reset)
+		if !allowed {
+			w.Header().Set("Retry-After", "60")
+			httpx.Fail(w, r, http.StatusTooManyRequests, "rate_limited", "The device request rate limit has been exceeded.")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
 func (a *API) limitAuthIP(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		allowed, remaining, reset := a.limiter.allow("auth:"+remoteIP(r).String(), a.cfg.AuthRateLimit, a.now())
