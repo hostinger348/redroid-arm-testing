@@ -2,7 +2,7 @@ import type { FormEvent } from 'react'
 
 type SignInProps = {
   connect: (value: string) => void
-  signIn: (email: string, password: string) => void
+  signIn: (email: string, password: string, mfaCode?: string) => void
   configured: boolean
   checking: boolean
   message?: string
@@ -15,8 +15,9 @@ export function SignIn({ connect, signIn, configured, checking, message }: SignI
     const fields = new FormData(form)
     const email = String(fields.get('email') ?? '').trim()
     const password = String(fields.get('password') ?? '')
+    const mfaCode = String(fields.get('mfaCode') ?? '').trim()
     form.reset()
-    if (email && password && configured) signIn(email, password)
+    if (email && password && configured) signIn(email, password, mfaCode || undefined)
   }
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -40,9 +41,11 @@ export function SignIn({ connect, signIn, configured, checking, message }: SignI
             <input id="email" name="email" type="email" required maxLength={254} autoComplete="username" autoFocus />
             <label htmlFor="password">Password</label>
             <input id="password" name="password" type="password" required maxLength={4096} autoComplete="current-password" />
+            <label htmlFor="mfaCode">Authenticator code (administrators, once enforcement is enabled)</label>
+            <input id="mfaCode" name="mfaCode" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} autoComplete="one-time-code" />
             <button disabled={!configured}>Sign in</button>
             {!configured && <p className="muted" role="status">Firebase sign-in is not configured on this build.</p>}
-            <p className="muted">Operator sign-in uses Firebase Authentication. Administrator sign-in remains blocked in this flow until desktop MFA is available. Sessions are memory-only.</p>
+            <p className="muted">Operator sign-in uses Firebase Authentication. Administrator sign-in requires a current authenticator code once MFA enforcement is enabled. Sessions are memory-only.</p>
           </form>
           {import.meta.env.DEV && (
             <details>

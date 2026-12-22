@@ -145,7 +145,7 @@ describe('desktop activation/session gate', () => {
       container.querySelector('#password-sign-in')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
     })
     expect(services.firebase.signIn).toHaveBeenCalledWith('operator@example.test', 'not-a-real-password')
-    expect(services.api.exchange).toHaveBeenCalledWith('firebase-id-token', license.tenantID, stored.certificate)
+    expect(services.api.exchange).toHaveBeenCalledWith('firebase-id-token', license.tenantID, stored.certificate, undefined)
     expect(services.api.me).toHaveBeenCalledWith('new-access', stored.certificate)
     expect(container.textContent).toContain('Operator session')
     expect(password.value).toBe('')

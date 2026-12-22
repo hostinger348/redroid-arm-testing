@@ -23,6 +23,16 @@ describe('local desktop session', () => {
     }))
   })
 
+  it('forwards an optional authenticator code as mfa_code', async () => {
+    const fetch = vi.fn().mockResolvedValue(Response.json({
+      access_token: 'a', refresh_token: 'r', token_type: 'Bearer', expires_in: 900,
+    }))
+    await controlPlane(fetch).exchange('firebase-id', me.tenant_id, 'certificate', '123456')
+    expect(fetch).toHaveBeenCalledWith('http://127.0.0.1:8080/v1/auth/firebase/exchange', expect.objectContaining({
+      body: JSON.stringify({ id_token: 'firebase-id', tenant_id: me.tenant_id, mfa_code: '123456' }),
+    }))
+  })
+
   it('rotates exactly once and preserves the failure class without inviting a retry', async () => {
     const outage = vi.fn().mockResolvedValue(new Response(null, { status: 503 }))
     // A server outage must not be retried (the token may be consumed), but it

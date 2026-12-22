@@ -43,7 +43,7 @@ export function parseSession(value: unknown): UserSession {
 
 export interface SessionAPI {
   me(token: string, certificate?: string): Promise<UserSession>
-  exchange(idToken: string, tenantID: string, certificate: string): Promise<SessionTokens>
+  exchange(idToken: string, tenantID: string, certificate: string, mfaCode?: string): Promise<SessionTokens>
   rotate(refreshToken: string, certificate: string): Promise<SessionTokens>
   logout(token: string, refreshToken?: string): Promise<void>
 }
@@ -102,10 +102,10 @@ export function controlPlane(transport: typeof nativeFetch = nativeFetch): Sessi
       const response = await request('/v1/auth/me', 'GET', token, certificate)
       return parseSession(await response.json())
     },
-    async exchange(idToken, tenantID, certificate) {
+    async exchange(idToken, tenantID, certificate, mfaCode) {
       const startedAt = Date.now()
       const response = await request('/v1/auth/firebase/exchange', 'POST', undefined, certificate, {
-        id_token: idToken, tenant_id: tenantID,
+        id_token: idToken, tenant_id: tenantID, ...(mfaCode ? { mfa_code: mfaCode } : {}),
       })
       return parseSessionTokens(await response.json(), startedAt)
     },

@@ -118,10 +118,10 @@ function SessionShell({ api, firebase, license, devices, certificate, store, ide
     if (import.meta.env.DEV && value) void session.current?.connect(async () => ({ accessToken: value }), false)
   }
 
-  function signIn(email: string, password: string) {
+  function signIn(email: string, password: string, mfaCode?: string) {
     void session.current?.connect(async () => {
       const idToken = await firebase.signIn(email, password)
-      return api.exchange(idToken, license.tenantID, certificate)
+      return api.exchange(idToken, license.tenantID, certificate, mfaCode)
     }, true)
   }
 
