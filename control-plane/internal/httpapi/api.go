@@ -183,6 +183,7 @@ func (a *API) WorkerRouter() http.Handler {
 func (a *API) Router() http.Handler {
 	router := chi.NewRouter()
 	router.Use(
+		a.cors,
 		httpx.RequestID,
 		a.traceHTTP,
 		httpx.Observe(a.recordHTTP),

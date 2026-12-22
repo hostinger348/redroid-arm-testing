@@ -28,6 +28,7 @@ const (
 	defaultAuthRateLimit   = 30
 	defaultDeviceRateLimit = 60
 	defaultEnrollmentTTL   = 15 * time.Minute
+	defaultCORSOrigins     = "https://zelodroid-cloud.web.app,https://zelodroid-cloud.firebaseapp.com,http://127.0.0.1:5173,http://localhost:5173"
 )
 
 var (
@@ -61,6 +62,7 @@ type Config struct {
 	AllowQueryToken    bool
 	AdminMFARequired   bool
 	SecretsKeyFile     string
+	CORSOrigins        []string
 
 	// Worker-agent mTLS listener and the certificate authority that signs both
 	// worker client identities and the listener's server certificate.
@@ -133,6 +135,19 @@ func Load() (Config, error) {
 	}
 	if cfg.AdminMFARequired, err = boolEnv("ZELODROID_ADMIN_MFA_REQUIRED", false); err != nil {
 		return Config{}, err
+	}
+	corsRaw := envOr("ZELODROID_CORS_ORIGINS", defaultCORSOrigins)
+	for _, origin := range strings.Split(corsRaw, ",") {
+		origin = strings.TrimSpace(origin)
+		if origin == "" {
+			continue
+		}
+		parsed, err := url.Parse(origin)
+		if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" ||
+			(parsed.Path != "" && parsed.Path != "/") || parsed.RawQuery != "" || parsed.Fragment != "" {
+			return Config{}, fmt.Errorf("ZELODROID_CORS_ORIGINS must be comma-separated scheme://host origins: %q", origin)
+		}
+		cfg.CORSOrigins = append(cfg.CORSOrigins, strings.TrimSuffix(origin, "/"))
 	}
 	if cfg.EnrollmentTTL, err = durationEnv("ZELODROID_WORKER_ENROLLMENT_TTL", defaultEnrollmentTTL); err != nil {
 		return Config{}, err
