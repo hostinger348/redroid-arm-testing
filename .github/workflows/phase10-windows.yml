@@ -48,10 +48,11 @@ jobs:
         working-directory: android-fleet-admin-client
         run: |
           $bundle = "src-tauri/target/release/bundle/nsis"
-          Get-ChildItem $bundle/*.exe | ForEach-Object {
+          $lines = Get-ChildItem $bundle/*.exe | ForEach-Object {
             $hash = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower()
-            "$hash  $($_.Name)" | Out-File -Append -Encoding ascii "$bundle/SHA256SUMS"
+            "$hash  $($_.Name)"
           }
+          [IO.File]::WriteAllText("$bundle/SHA256SUMS", ($lines -join "`n") + "`n")
       - uses: actions/upload-artifact@v4
         with:
           name: zelodroid-windows-${{ github.ref_name }}

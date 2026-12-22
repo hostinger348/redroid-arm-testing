@@ -291,4 +291,24 @@ artifact + checksum verification).
   `phase10-windows.yml` on `windows-latest`: npm ci → typecheck → vitest →
   Rust toolchain → `tauri build` → NSIS installer artifact + checksums;
   optional signtool step guarded by certificate secrets.
-- CI gate result recorded below on completion.
+
+Verification: run `51084281390` (commit `c0be5a9`) — **success**
+(`windows-client`). Downloaded `ZeloDroid Desktop_0.1.0_x64-setup.exe`
+(3,654,237 bytes) verifies against `SHA256SUMS`; Authenticode status
+**NotSigned**, matching the D5 recorded unsigned exception. The first
+checksums file was written with CRLF (sha256sum -c failed on CR); the workflow
+now writes LF and the archived artifact verifies after CR stripping — defect
+fixed in `phase10-windows.yml`. Evidence:
+`qa-evidence/phase10-step4-run-51084281390/`.
+
+**Step 4 complete.** Next: Step 5, chaos suite in the pipeline.
+
+## Step 5 — chaos suite in the pipeline (2026-12-22, in progress)
+
+`phase10-release.yml` gains a `chaos-regression` job on `ubuntu-24.04-arm`
+running the existing Phase 8 acceptance harness in `smoke` mode, which executes
+all five Addendum 14.4 chaos scenarios (gateway kill, phone kill,
+gateway/upstream partition, DB connection loss, worker kill) plus a 30-second
+load and two snapshot restores, asserting the Phase 8 fail-closed and
+zero-leak invariants. `release-artifacts` now needs both `regression` and
+`chaos-regression`. Evidence uploaded per run. CI gate result recorded below.

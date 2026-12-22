@@ -51,8 +51,46 @@ jobs:
         run: |
           set -euo pipefail
           python3 infra/gateway/fleet/test_redact.py
+  chaos-regression:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: zelo
+          POSTGRES_PASSWORD: zelo
+          POSTGRES_DB: zelodroid_control_plane_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U zelo -d zelodroid_control_plane_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      ZELODROID_TEST_DATABASE_URL: postgres://zelo:zelo@127.0.0.1:5432/zelodroid_control_plane_test?sslmode=disable
+      ZELODROID_E2E_BINDER_ROOT: /var/lib/fleet/binderfs
+      ZELODROID_E2E_GATEWAY_IMAGE: zelodroid-fleet-gateway:lab
+      ZELODROID_ACCEPTANCE_MODE: smoke
+      ZELODROID_ACCEPTANCE_EVIDENCE: ${{ github.workspace }}/evidence/chaos
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.5'
+      - name: Chaos regression (Addendum 14.4 five scenarios, fail-closed and zero-leak invariants)
+        env:
+          ZELODROID_ACCEPTANCE_POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: bash scripts/phase8-acceptance-ci.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: phase10-chaos-regression
+          path: evidence/chaos/
+          if-no-files-found: error
   release-artifacts:
-    needs: regression
+    needs: [regression, chaos-regression]
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 15
     steps:
