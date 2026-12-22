@@ -52,6 +52,7 @@ func setupWorkerEnvironmentWithTTL(t *testing.T, ttl time.Duration) *workerEnvir
 		EventPollInterval: 50 * time.Millisecond,
 		TenantRateLimit:   10000,
 		AuthRateLimit:     10000,
+		DeviceRateLimit:   10000,
 		EnrollmentTTL:     15 * time.Minute,
 		ShutdownTimeout:   time.Second,
 		AccessLogDisabled: true,

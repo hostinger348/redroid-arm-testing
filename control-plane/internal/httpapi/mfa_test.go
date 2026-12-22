@@ -33,6 +33,7 @@ func TestAdminTOTPMFAEnforcement(t *testing.T) {
 	api := httpapi.New(config.Config{
 		AuthRateLimit:     10000,
 		TenantRateLimit:   10000,
+		DeviceRateLimit:   10000,
 		RefreshTokenTTL:   7 * 24 * time.Hour,
 		EventPollInterval: 50 * time.Millisecond,
 		AdminMFARequired:  true,
