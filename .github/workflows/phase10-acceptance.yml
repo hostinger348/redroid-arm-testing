@@ -124,7 +124,8 @@ jobs:
         with:
           name: phase10-snapshot-acceptance
           path: evidence/snapshots/
-          if-no-files-found: error  reuse-record:
+          if-no-files-found: error
+  reuse-record:
     needs: plan
     if: needs.plan.outputs.run == 'false'
     runs-on: ubuntu-24.04
