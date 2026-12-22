@@ -35,3 +35,24 @@ and offsite encryption per KEY-CUSTODY.md and D6 (RPO 24h / RTO 1h proposed).
 
 Windows file logs have no rotation yet (audit gap 15); apply a size/age-based
 rotation task at Step 7/8 ops hardening.
+
+## Deploy procedure (D1: owner-PC production, manual gate)
+
+The release pipeline (`phase10-release.yml`) runs the full regression and then
+publishes `zelodroid-release-<version>` containing `zelodroid-api`,
+`zelodroid-cli`, `zelodroid-migrate`, `zelodroid-keygen`, `zelodroid-worker`
+and `SHA256SUMS`. Control-plane binaries carry `buildinfo` version/commit/build
+time; the worker reports its version through `-agent-version` at deploy time.
+
+1. Download the artifact for the approved tag; verify every SHA-256 against
+   `SHA256SUMS` before replacing anything.
+2. Stop the `zelodroid-api` process; replace `tools\zelodroid-api.exe` with the
+   artifact binary; run `zelodroid-migrate` against the production database if
+   the release includes migrations.
+3. Start via `start-zelodroid-api.ps1`; verify `/health` reports the released
+   version and commit, locally and through the public endpoint.
+4. Worker hosts: replace the agent binary and restart with the same
+   `-agent-version` as the release; enrolled identities survive because the
+   worker CA is durable (Step 2).
+5. Record the deployed version, commit and artifact checksums in the release
+   changelog (Step 9). Rollback = redeploy the previous approved artifact.

@@ -1,0 +1,97 @@
+name: ZeloDroid Phase 10 - Release pipeline
+on:
+  workflow_dispatch:
+  push:
+    branches: [phase10-production]
+    tags: ['v*']
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: zelo
+          POSTGRES_PASSWORD: zelo
+          POSTGRES_DB: zelodroid_control_plane_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U zelo -d zelodroid_control_plane_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      ZELODROID_TEST_DATABASE_URL: postgres://zelo:zelo@127.0.0.1:5432/zelodroid_control_plane_test?sslmode=disable
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.5'
+      - name: Control-plane build and vet
+        run: |
+          set -euo pipefail
+          cd control-plane
+          go build ./...
+          go vet ./...
+      - name: Control-plane full suite
+        run: |
+          set -euo pipefail
+          cd control-plane
+          go test ./... -count=1
+      - name: Worker suite
+        run: |
+          set -euo pipefail
+          cd worker-agent
+          go test ./... -count=1
+      - name: Gateway log redaction tests
+        run: |
+          set -euo pipefail
+          python3 infra/gateway/fleet/test_redact.py
+  release-artifacts:
+    needs: regression
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.5'
+      - name: Resolve release version
+        id: ver
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            V="${GITHUB_REF#refs/tags/}"
+          else
+            V="0.0.0-${GITHUB_SHA::7}"
+          fi
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+      - name: Build control-plane deploy kit with release provenance
+        run: |
+          set -euo pipefail
+          cd control-plane
+          mkdir -p ../out
+          LDFLAGS="-X github.com/zelodroid/control-plane/internal/buildinfo.Version=${{ steps.ver.outputs.version }} -X github.com/zelodroid/control-plane/internal/buildinfo.Commit=${GITHUB_SHA} -X github.com/zelodroid/control-plane/internal/buildinfo.BuildTime=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          go build -ldflags "$LDFLAGS" -o ../out/zelodroid-api ./cmd/api
+          go build -ldflags "$LDFLAGS" -o ../out/zelodroid-cli ./cmd/fleet
+          go build -ldflags "$LDFLAGS" -o ../out/zelodroid-migrate ./cmd/migrate
+          go build -ldflags "$LDFLAGS" -o ../out/zelodroid-keygen ./cmd/keygen
+      - name: Build worker agent
+        run: |
+          set -euo pipefail
+          cd worker-agent
+          go build -o ../out/zelodroid-worker ./cmd/agent
+      - name: Checksums
+        run: |
+          set -euo pipefail
+          cd out
+          sha256sum zelodroid-api zelodroid-cli zelodroid-migrate zelodroid-keygen zelodroid-worker > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zelodroid-release-${{ steps.ver.outputs.version }}
+          path: out/
+          if-no-files-found: error

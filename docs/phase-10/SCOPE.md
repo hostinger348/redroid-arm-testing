@@ -206,3 +206,66 @@ Secret file contents were never read or echoed; only file names were listed.
 
 **Step 1 complete.** Next: Step 2 (production configuration and key custody) after owner
 answers D1–D10 (or accepts the recommended defaults) and gives the green signal.
+
+## Owner decisions accepted (2026-12-22)
+
+Owner replied "defaults accept" — D1–D10 recommended defaults are locked as recorded
+in the Step 1 decision table. Step 2 executed under the Phase 10 green signal
+("okay start kro") as a continuous assignment.
+
+## Step 2 — production configuration and key custody (2026-12-22)
+
+Deliverables:
+
+- `cmd/keygen` gains `-secrets-out` (raw 32-byte secretstore key, refuses overwrite
+  without `-force`) and `-out ""` to skip JWT generation.
+- Durable custody live: `secrets\control-plane-secrets.key` generated; worker CA
+  persisted to `secrets\worker-ca.pem` / `worker-ca-key.pem` by the API startup;
+  ACL verified (SYSTEM + owner only).
+- Persistent launcher `tools\start-zelodroid-api.ps1` (refuses double start; env from
+  secret files; MFA enforcement deliberately unset until D4 cutover enrollment).
+- Restart-survival regressions: `secretstore.TestKeyFileSurvivesRestart` (same key
+  file opens ciphertext after a simulated restart; a different key fails closed) and
+  `worker.TestCAFilesSurviveReload` + `TestCARequiresBothFiles` (worker certificate
+  issued before restart verifies under the reloaded CA).
+- Procedures documented: `docs/phase-10/KEY-CUSTODY.md` (inventory, offline encrypted
+  owner-held backup, rotation, backup encryption-key procedure) and
+  `docs/phase-10/PRODUCTION-ENV.md` (env checklist, restart procedure, cutover items).
+
+Verification:
+
+- Local: `go vet ./...` clean; full control-plane suite green (httpapi 66.870s;
+  secretstore, worker, profile, logredact ok). An earlier parallel-package run hit a
+  one-off 11-minute httpapi stall; two subsequent full runs passed (80.065s isolated,
+  66.870s full) — recorded, not reproduced.
+- Live: API restarted twice under the launcher (PIDs 23740 then 2744); `/health` ok
+  schema 26 both times; public ngrok `/health` 200; `worker-ca.pem` SHA-256 identical
+  across restarts; zero ephemeral-provider/CA warnings in the fresh log.
+- Mirror: 6 files hash-identical product/lab on branch `phase10-production`
+  (commit `7754d80`); hardening workflow trigger extended to the new branch.
+- CI gate: run `51082244024` (commit `7754d80`) — **success**, both jobs
+  (`control-plane-regression`, `artifact-replication`). Evidence:
+  `qa-evidence/phase10-step2-run-51082244024/` (workflow log + summary JSON).
+
+**Step 2 complete.** Next: Step 3, release CI/CD pipeline.
+
+## Step 3 — release CI/CD pipeline (2026-12-22, in progress)
+
+New lab workflow `.github/workflows/phase10-release.yml` (triggers:
+`phase10-production` pushes, `v*` tags, manual dispatch):
+
+- `regression` job on `ubuntu-24.04-arm`: control-plane build + vet + full
+  PostgreSQL-backed suite, worker suite, gateway redaction tests (same contract
+  as the Phase 9 gate).
+- `release-artifacts` job (needs regression): builds the deploy kit
+  (`zelodroid-api`, `zelodroid-cli`, `zelodroid-migrate`, `zelodroid-keygen`)
+  with `buildinfo` version/commit/build-time ldflags, plus `zelodroid-worker`;
+  writes `SHA256SUMS`; uploads `zelodroid-release-<version>` (tag name on tags,
+  `0.0.0-<sha7>` on branch pushes). Fails if artifacts are missing.
+- Deploy stays a manual, documented gate per D1 (owner-PC production):
+  `PRODUCTION-ENV.md` "Deploy procedure" — checksum verification, migrate,
+  launcher restart, `/health` version check, worker `-agent-version`, changelog
+  and rollback by previous approved artifact.
+
+Worker provenance uses the existing `-agent-version` flag; no new worker
+package was added. CI gate result recorded below on completion.
