@@ -488,3 +488,107 @@ artifacts), Windows run `51110997395`. Tag artifact checksums 5/5 OK and
 - Ops/doc step: verification is the live drill + probe evidence; no CI gate.
 
 **Step 10 complete.** Next: Step 11, production cutover and release.
+
+## Step 11 — production cutover and release (2026-12-22, in progress)
+
+Executed so far (owner approvals recorded above):
+
+- Privacy page publishes operator (ZeloDroid, Pakistan), contact/support
+  email, 12-month post-closure retention, permanent immutable audit trail;
+  deployed live (web tests 97/97 at deploy).
+- MFA enforcement enabled (`ZELODROID_ADMIN_MFA_REQUIRED=true` in launcher)
+  after owner enrollment; API restarted; live proof: owner-session connect
+  without a code returns "Administrator sign-in requires a TOTP code."
+- Desktop MFA sign-in: exchange accepts optional `mfa_code`, SignIn collects
+  it; desktop tests 145/145; mirrored with parity.
+- Production tag **v0.1.0** cut at commit `8874c99`; tag-triggered release,
+  Windows and acceptance pipelines running; gates recorded below.
+- D8 disposition: annual third-party penetration test **deferred with date** —
+  to be completed by 2027-03-22 (90 days from cutover) or before the first
+  paying customer, whichever is earlier; owner procures the vendor. PT-01
+  dedicated-host mitigation remains the interim control.
+- D10: 7-day production SLO measurement window starts at the v0.1.0 deploy
+  (timestamp recorded below); monthly window follows.
+
+Remaining: deploy the v0.1.0 artifact per RELEASE-CHECKLIST (checksums,
+binary swap, `ZELODROID_ACTIVATION_VERSIONS=v0.1.0`, restart, `/health`
+version check, public probe), post-deploy smoke, then Step 12 close-out.
+
+Process decision (owner delegated 2026-12-22: "tum khud behter decision lo"):
+the one-hour load is NOT re-run for releases whose runtime paths
+(`control-plane/`, `worker-agent/`, `infra/`) are unchanged since the last
+green acceptance. `phase10-acceptance.yml` gained a plan job implementing the
+Phase 8 reuse pattern; skipped runs upload a `phase10-acceptance-reuse`
+artifact naming the prior green run, and the release checklist accepts that
+recorded reuse. Commit `c2ae170`. The v0.1.0 run itself is justified because
+the CORS middleware changed control-plane runtime code after rc acceptance.
+
+v0.1.0 gates (all success): release `51131132094`, Windows `51131131989`,
+acceptance `51131131931` — load 1015 sessions / 1014 passed (99.90%), 0 leaks,
+3604s, cold p95 27.75s; snapshots 50/50, boot p95 7.23s, restore p95 8.30s.
+Evidence: `qa-evidence/phase10-release-v0.1.0/`.
+
+Two process defects found and fixed during cutover:
+
+1. The reuse-job append merged into the previous YAML line (missing trailing
+   newline), failing two branch-push acceptance runs with zero jobs
+   (`51132801247`, `51145208049`). Fixed in `b204635`; the v0.1.0 tag run
+   predates the defect and is unaffected.
+2. The release kit was Linux ARM64 only, while D1 owner-PC production is
+   Windows. Added `release-artifacts-windows` (CGO_ENABLED=0 GOOS=windows
+   GOARCH=amd64 cross-compile, same provenance ldflags + checksums) and cut
+   patch tag **v0.1.1** (`e6642e8`); its acceptance reuses v0.1.0 evidence
+   because only workflow/docs changed. Deploy uses the Windows kit.
+
+Reuse mechanism verified: v0.1.1 acceptance run `51145839551` — `plan` and
+`reuse-record` success, `load-acceptance` and `snapshot-acceptance` **skipped**;
+artifact records `{"reused":true,"prior_run":"51131131931",...}`. Evidence:
+`qa-evidence/phase10-reuse-verification-20261223/`. (The broken-YAML period
+also caused two spurious zero-job acceptance runs on branch pushes; with the
+fixed file, branch filters behave correctly and only tags/dispatch/trigger
+branch start acceptance.)
+
+v0.1.1 gates (all success): release `51145839628` (regression, chaos,
+`release-artifacts`, `release-artifacts-windows`), Windows client
+`51145839969`, acceptance `51145839551` (reuse).
+
+**Deploy executed 2026-12-22T19:25:31Z:** Windows kit checksums 4/4 OK;
+`zelodroid-api.exe` swapped (previous binary preserved as
+`zelodroid-api.pre-v0.1.1.exe`); `ZELODROID_ACTIVATION_VERSIONS=v0.1.1` pinned
+in launcher; `/health` = version `v0.1.1`, commit
+`e6642e8a8d3e50e67950a2025204e42bdc236e7d`, schema 26; public `/health` 200;
+uptime probe logged 200. Deployed binary SHA-256
+`d29664b384415287d1b2e85320319098c5d028d4dae47edfc73f7cc841d03a86`.
+
+Post-deploy smoke: owner Security & MFA and customer Licenses pages render in
+the signed-in browser; Grafana scrape target up; live privacy page contains
+operator (ZeloDroid, Pakistan), contact email and 12-month retention; MFA
+gate previously proven live (connect without code → mfa_required).
+
+**Step 11 complete.** Next: Step 12, final acceptance and close-out.
+
+## Step 12 — final acceptance and close-out (2026-12-23)
+
+- Parity audit (line-ending normalized): **363/363 files identical** across
+  control-plane, worker, infra, desktop, root config, docs/phase-10 and
+  CHANGELOG. The audit initially missed root `config/` and found 17 lab-ahead
+  Phase 6-era files (identity test, profile schema, sensor module sources,
+  profiles, identity/image scripts); all backported lab→product and the full
+  control-plane suite re-run green (httpapi 81.582s, profile ok).
+- SLO measurement (D10): 7-day production window started at deploy
+  (2026-12-22T19:25:31Z → 2026-12-29); monthly window follows. Interim SLO
+  evidence: v0.1.0 acceptance load 99.90% / 0 leaks.
+- Pen test (D8): dated deferral recorded — by 2027-03-22 or before first
+  paying customer; owner procures vendor; PT-01 dedicated-host mitigation
+  interim.
+- Evidence archived: `qa-evidence/phase10-release-v0.1.0/`,
+  `qa-evidence/phase10-release-v0.1.1/`,
+  `qa-evidence/phase10-reuse-verification-20261223/`, plus Step 2–10 dirs.
+- Changelog entries 0.1.0 / 0.1.1 recorded with run IDs and deploy checksum.
+- Open owner-supplied items (not Phase 10 blockers): offsite artifact store +
+  encrypted external backup copy (D6 procedure), dedicated ARM64 host (D1),
+  custom domain (D2), signing certificate (D5), pen-test vendor (D8).
+
+**Phase 10 COMPLETE for the owner-agreed scope.** Production runs v0.1.1 on
+the owner PC with durable custody, MFA enforcement, observability, scheduled
+backups and probes; releases are tag-gated with recorded acceptance reuse.

@@ -4,6 +4,31 @@ All notable changes to the ZeloDroid platform are recorded here with the
 evidence that verified them. Run IDs refer to
 `hostinger348/redroid-arm-testing` GitHub Actions unless stated otherwise.
 
+## [0.1.1] - 2026-12-23 (first production release, deployed)
+
+### Added
+- Windows cross-compile deploy kit (`release-artifacts-windows`) for the
+  owner-PC production topology (D1); deployed binary SHA-256
+  `d29664b384415287d1b2e85320319098c5d028d4dae47edfc73f7cc841d03a86`.
+- Acceptance reuse mechanism: one-hour load skipped when runtime paths are
+  unchanged since the last green acceptance; reused run recorded as artifact.
+
+### Verified
+- Gates: release `51145839628` (regression, chaos, Linux + Windows kits),
+  Windows client `51145839969`, acceptance `51145839551` (reuse of
+  `51131131931`). Deployed `/health` reports version `v0.1.1`, commit
+  `e6642e8`; public endpoint 200; Grafana target up; privacy page publishes
+  operator/contact/retention; MFA enforcement live.
+- 7-day production SLO measurement window started 2026-12-22T19:25:31Z.
+
+## [0.1.0] - 2026-12-22 (release candidate gates, superseded by 0.1.1 deploy)
+
+### Verified
+- Gates: release `51131132094`, Windows client `51131131989`, acceptance
+  `51131131931`: load 1015 sessions / 1014 passed (99.90%), 0 leaks, 3604s,
+  cold boot p95 27.75s; snapshots 50/50, boot p95 7.23s, restore p95 8.30s.
+- Not deployed: the release kit lacked Windows binaries (fixed in 0.1.1).
+
 ## [Unreleased]
 
 ### Added

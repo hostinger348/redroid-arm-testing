@@ -15,7 +15,7 @@ Restart procedure: stop the `zelodroid-api` process, run the launcher, verify
 | `ZELODROID_WORKER_MTLS_ADDR` | `127.0.0.1:8443` | set now |
 | `ZELODROID_LICENSE_OWNER_UID` | owner Firebase UID (launcher) | set now |
 | `ZELODROID_HTTP_ADDR` | `127.0.0.1:8080` (ngrok forwards here) | set now |
-| `ZELODROID_ADMIN_MFA_REQUIRED` | **unset until owner TOTP enrollment**, then `true` at cutover (D4, Step 11) | cutover |
+| `ZELODROID_ADMIN_MFA_REQUIRED` | **`true` since cutover 2026-12-22** (owner enrolled same day); launcher sets it | set now |
 | `ZELODROID_ACTIVATION_VERSIONS` | comma-separated exact release identifiers; pin at release time (Step 9) | release |
 | `ZELODROID_TENANT_RATE_LIMIT` / `ZELODROID_AUTH_RATE_LIMIT` / `ZELODROID_DEVICE_RATE_LIMIT` | defaults approved in Phase 9 (device 60/min); single-node limiter accepted | defaults |
 | `ZELODROID_LOG_LEVEL` | `info` | default |
@@ -28,6 +28,8 @@ Public endpoint: `https://perky-hatchling-smoked.ngrok-free.dev` → PC:8080
 Observability (Step 7): `infra/observability/prometheus.yml` scrapes
 `127.0.0.1:8080/v1/health/metrics`; same-host assumption holds while D1 keeps
 production on this PC. Grafana provisioning paths in `infra/observability/README.md`.
+External probe: scheduled task `ZeloDroidUptimeProbe` (hourly) curls the public
+`/health` into `logs/uptime-probe.log` (Step 10 tabletop gap closure).
 
 Backup (Step 8): WAL `archive_command` → `%LOCALAPPDATA%\ZeloDroid\pgarchive`;
 nightly dumps via `infra/backup/postgres/nightly-dump.sh <dump-dir>`; schedule
