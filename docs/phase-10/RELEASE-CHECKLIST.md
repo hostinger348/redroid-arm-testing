@@ -19,8 +19,10 @@ Applies to every production tag (`v*`). The release-candidate tag
 
 ## Artifact verification
 
-- Download `zelodroid-release-<tag>` and `zelodroid-windows-<tag>`; verify
-  every file against its `SHA256SUMS`.
+- Download `zelodroid-release-<tag>` (Linux ARM64 lab/worker hosts) and, for
+  the owner-PC Windows production (D1), `zelodroid-release-windows-<tag>`;
+  also `zelodroid-windows-<tag>` (desktop installer). Verify every file
+  against its `SHA256SUMS`.
 - Confirm `zelodroid-api` carries the tag in `buildinfo.Version` and the tag
   commit in `buildinfo.Commit` (`/health` after deploy).
 - Record artifact checksums in the changelog entry for the tag.

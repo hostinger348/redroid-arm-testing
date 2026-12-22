@@ -133,3 +133,43 @@ jobs:
           name: zelodroid-release-${{ steps.ver.outputs.version }}
           path: out/
           if-no-files-found: error
+  release-artifacts-windows:
+    needs: [regression, chaos-regression]
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.5'
+      - name: Resolve release version
+        id: ver
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            V="${GITHUB_REF#refs/tags/}"
+          else
+            V="0.0.0-${GITHUB_SHA::7}"
+          fi
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+      - name: Cross-compile Windows deploy kit (owner-PC production, D1)
+        run: |
+          set -euo pipefail
+          cd control-plane
+          mkdir -p ../out-windows
+          export CGO_ENABLED=0 GOOS=windows GOARCH=amd64
+          LDFLAGS="-X github.com/zelodroid/control-plane/internal/buildinfo.Version=${{ steps.ver.outputs.version }} -X github.com/zelodroid/control-plane/internal/buildinfo.Commit=${GITHUB_SHA} -X github.com/zelodroid/control-plane/internal/buildinfo.BuildTime=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          go build -ldflags "$LDFLAGS" -o ../out-windows/zelodroid-api.exe ./cmd/api
+          go build -ldflags "$LDFLAGS" -o ../out-windows/zelodroid-cli.exe ./cmd/fleet
+          go build -ldflags "$LDFLAGS" -o ../out-windows/zelodroid-migrate.exe ./cmd/migrate
+          go build -ldflags "$LDFLAGS" -o ../out-windows/zelodroid-keygen.exe ./cmd/keygen
+      - name: Checksums
+        run: |
+          set -euo pipefail
+          cd out-windows
+          sha256sum zelodroid-api.exe zelodroid-cli.exe zelodroid-migrate.exe zelodroid-keygen.exe > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zelodroid-release-windows-${{ steps.ver.outputs.version }}
+          path: out-windows/
+          if-no-files-found: error
