@@ -14,6 +14,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/zelodroid/control-plane/internal/audit"
 	"github.com/zelodroid/control-plane/internal/auth"
 	"github.com/zelodroid/control-plane/internal/db"
 	"github.com/zelodroid/control-plane/internal/httpx"
@@ -174,6 +175,15 @@ func (a *API) createPolicy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if _, err = tx.Exec(ctx, `INSERT INTO environment_policy_history(tenant_id,policy_id,actor_id,action) VALUES($1,$2,$3,'draft')`, principal.TenantID, id, principal.SubjectID); err != nil {
+		a.mapError(w, r, err)
+		return
+	}
+	if err = a.audit.Record(db.WithTransaction(ctx, tx), audit.Entry{
+		TenantID: uuidPtr(principal.TenantID), ActorType: "user", ActorID: principal.SubjectID.String(),
+		Action: "policy.created", TargetType: "policy", TargetID: id.String(),
+		RequestID: httpx.RequestIDFrom(ctx), IP: remoteIP(r), UserAgent: r.UserAgent(),
+		StatusCode: http.StatusCreated, Metadata: map[string]any{"version": version},
+	}); err != nil {
 		a.mapError(w, r, err)
 		return
 	}
@@ -360,6 +370,15 @@ func (a *API) transitionPolicy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if _, err = tx.Exec(ctx, `INSERT INTO environment_policy_history(tenant_id,policy_id,actor_id,action,details) VALUES($1,$2,$3,$4,jsonb_build_object('previous_state',$5::text,'state',$6::text,'profile_id',$7::uuid))`, principal.TenantID, id, principal.SubjectID, request.Action, state, next, request.ProfileID); err != nil {
+		a.mapError(w, r, err)
+		return
+	}
+	if err = a.audit.Record(db.WithTransaction(ctx, tx), audit.Entry{
+		TenantID: uuidPtr(principal.TenantID), ActorType: "user", ActorID: principal.SubjectID.String(),
+		Action: "policy." + request.Action, TargetType: "policy", TargetID: id.String(),
+		RequestID: httpx.RequestIDFrom(ctx), IP: remoteIP(r), UserAgent: r.UserAgent(),
+		StatusCode: http.StatusOK, Metadata: map[string]any{"previous_state": state, "state": next},
+	}); err != nil {
 		a.mapError(w, r, err)
 		return
 	}
