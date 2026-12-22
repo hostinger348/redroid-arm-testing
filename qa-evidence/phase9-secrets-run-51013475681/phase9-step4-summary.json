@@ -1,0 +1,22 @@
+{
+  "phase": 9,
+  "step": 4,
+  "step_name": "Pluggable secret management",
+  "run_id": "51013475681",
+  "commit": "5e6740f72e3f86c2c4f244a5dd5f529257ddf8e8",
+  "workflow": "phase9-hardening.yml",
+  "job": "control-plane-regression",
+  "runner": "ubuntu-24.04-arm",
+  "conclusion": "success",
+  "arm64_httpapi_suite_seconds": 26.898,
+  "local_full_suite": "pass (product and lab trees)",
+  "go_vet": "pass",
+  "implementation": "control-plane/secretstore Provider interface + AES-256-GCM local key-file default; purpose-bound ciphertext; ZELODROID_SECRETS_KEY_FILE durable key, ephemeral otherwise; TOTP secrets encrypted at rest bound to the user",
+  "tests": [
+    "9 secretstore regressions (round trip, nonce uniqueness, tamper, wrong key, wrong purpose, rotation, key length, file permissions, truncation)",
+    "TestTOTPSecretEncryptedAtRest",
+    "TestAdminTOTPMFAEnforcement (existing, still green with encryption)"
+  ],
+  "naming_note": "package directory named secretstore because the repository .gitignore secrets/ rule (security) would ignore a secrets/ directory; gitignore untouched",
+  "recorded_deferral": "Infisical/Vault/cloud KMS providers plug into the same interface later; service-account keys remain Argon2id-hashed (no plaintext at rest); worker gateway credential files remain operator-supplied private files"
+}

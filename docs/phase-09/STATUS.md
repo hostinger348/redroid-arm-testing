@@ -1,6 +1,6 @@
 # Phase 9 — Security hardening, subscription and production readiness
 
-**Current status (2026-12-22): Steps 1–3 complete; Step 4 verified locally, CI pending; Step 5 audit in progress.**
+**Current status (2026-12-22): Steps 1–4 complete; Step 5 verified locally, CI pending.**
 Baseline: Phase 8 Steps 1–10 software and lab acceptance complete, final ARM64
 run `50776365217` (commit `d054335`, 2026-12-21). Product/lab mirrors verified
 in sync at Phase 9 start (content-identical; line-ending differences only).
@@ -200,3 +200,36 @@ decision for multi-instance production; the single-node fixed-window limiter
 is the approved local deployment choice.
 
 Steps 1–3 complete. Next: Step 4, pluggable secret management.
+
+## Step 4 — Pluggable secret management (2026-12-22)
+
+New `control-plane/secretstore` package: a `Provider` interface
+(`Protect`/`Unprotect` with a purpose string) and a default AES-256-GCM
+local key-file provider. Ciphertext is versioned, nonce-randomized and
+bound to its purpose, so a value protected for one column cannot be
+replayed into another. Rotation is a re-protect under a new provider;
+regressions prove old keys cannot read reprotected values. The directory
+is named `secretstore` because the repository's `secrets/` ignore rule
+(security) would otherwise hide it; the ignore rule is untouched.
+
+Integration: TOTP secrets were stored in plaintext in `users.totp_secret`.
+They are now encrypted at rest, bound to the user ID, through the auth
+service's provider. `ZELODROID_SECRETS_KEY_FILE` installs a durable
+32-byte key (Unix mode-checked; Windows relies on the ACL-restricted
+secrets directory); without it an ephemeral provider is used, matching the
+existing ephemeral worker-CA pattern. Service-account keys remain
+Argon2id-hashed and refresh tokens bcrypt-hashed — no plaintext at rest.
+
+### Step 4 verification and completion (2026-12-22)
+
+**Step 4 verified complete** on [ARM64 run 51013475681](https://github.com/hostinger348/redroid-arm-testing/actions/runs/51013475681),
+tested commit `5e6740f`. Build + vet clean, full suite green on
+`ubuntu-24.04-arm` (httpapi 26.898s). Local full suites passed on both
+trees. Evidence: `qa-evidence/phase9-secrets-run-51013475681/`.
+
+Recorded deferrals: Infisical/Vault/cloud-KMS providers plug into the same
+interface later; worker gateway credential files remain operator-supplied
+private files (encrypted worker-side distribution is a later hardening
+option, not a Phase 9 blocker).
+
+Steps 1–4 complete. Next: Step 5, audit completeness and immutability.
