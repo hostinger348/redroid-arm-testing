@@ -16,10 +16,35 @@ import time
 from datetime import datetime, timezone
 
 
+_REDACT_PATTERNS = [
+    (re.compile(r"(?i)bearer\s+[A-Za-z0-9._\-]+"), "Bearer [REDACTED]"),
+    (re.compile(r"fleet_sa_[A-Za-z0-9]+"), "[REDACTED]"),
+    (re.compile(r"(?i)(password|passwd|secret|token|api_key|proxy_password)\s*[=:]\s*[^ \t\r\n,;]+"), r"\1=[REDACTED]"),
+]
+_SENSITIVE_KEYS = {"password", "passwd", "secret", "token", "api_key", "proxy_password", "username", "credential", "authorization"}
+
+
+def _redact(text):
+    for pattern, replacement in _REDACT_PATTERNS:
+        text = pattern.sub(replacement, text)
+    return text
+
+
+def _redact_value(value):
+    if isinstance(value, dict):
+        return {key: ("[REDACTED]" if str(key).lower() in _SENSITIVE_KEYS else _redact_value(item))
+                for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_redact_value(item) for item in value]
+    if isinstance(value, str):
+        return _redact(value)
+    return value
+
+
 def log_event(level, message, **context):
     print(json.dumps({"timestamp": datetime.now(timezone.utc).isoformat(), "level": level,
                       "component": "gateway", "device_id": os.environ.get("PROFILE_ID", ""),
-                      "message": message, "context": context}), file=sys.stderr, flush=True)
+                      "message": _redact(str(message)), "context": _redact_value(context)}), file=sys.stderr, flush=True)
 
 
 def read_exact(sock, size):

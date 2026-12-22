@@ -1,0 +1,14 @@
+# ZeloDroid file-based log rotation (Phase 9 Step 9).
+# The API and worker log to stdout/stderr; under systemd/journald or a
+# container logging driver, rotation is handled by that supervisor. This
+# template covers deployments that redirect logs into /var/log/zelodroid.
+/var/log/zelodroid/*.log {
+    daily
+    rotate 14
+    compress
+    delaycompress
+    missingok
+    notifempty
+    copytruncate
+    su root root
+}

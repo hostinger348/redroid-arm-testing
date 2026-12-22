@@ -16,6 +16,7 @@ import (
 
 	"github.com/zelodroid/control-plane/internal/auth"
 	"github.com/zelodroid/control-plane/internal/config"
+	"github.com/zelodroid/control-plane/logredact"
 	"github.com/zelodroid/control-plane/internal/db"
 	"github.com/zelodroid/control-plane/internal/httpapi"
 	"github.com/zelodroid/control-plane/internal/telemetry"
@@ -182,5 +183,5 @@ func newLogger(level string) *slog.Logger {
 	default:
 		parsed = slog.LevelInfo
 	}
-	return slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: parsed})).With("component", "control-plane")
+	return slog.New(logredact.Handler(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: parsed}))).With("component", "control-plane")
 }

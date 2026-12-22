@@ -80,3 +80,22 @@ query must reference a metric family defined by the control-plane metrics
 writer, and the live exposition must serve the seeded platform families.
 Deployed Grafana/Prometheus provisioning remains an operator deployment
 action; the lab verifies the configuration and queries, not a hosted stack.
+
+## Log redaction and rotation (Phase 9 Step 9)
+
+Redaction happens at collection time, before persistence or export:
+
+- Control plane and worker wrap their slog handlers with
+  `control-plane/logredact` (bearer tokens, `fleet_sa_` keys, password/token/
+  secret fields, PEM private keys, keybox XML; sensitive attribute keys are
+  redacted by name). Regression: `logredact` package tests and
+  `TestWorkerLoggerRedactsSecrets`.
+- The gateway redacts its JSON log emitter (`infra/gateway/fleet/gateway.py`,
+  `test_redact.py`), including proxy username/password context fields.
+- Idempotent replay already nulls one-time keys; AAB conversion redacts
+  keystore passwords.
+
+Rotation: `logrotate/zelodroid` covers file-based deployments
+(`/var/log/zelodroid/*.log`, daily, 14 compressed generations, copytruncate).
+Supervised stdout/stderr deployments rotate through journald or the container
+logging driver instead.

@@ -1,6 +1,6 @@
 # Phase 9 — Security hardening, subscription and production readiness
 
-**Current status (2026-12-22): Steps 1–7 complete; Step 8 verified locally, CI pending.**
+**Current status (2026-12-22): Steps 1–8 complete; Step 9 verified locally, CI pending.**
 Baseline: Phase 8 Steps 1–10 software and lab acceptance complete, final ARM64
 run `50776365217` (commit `d054335`, 2026-12-21). Product/lab mirrors verified
 in sync at Phase 9 start (content-identical; line-ending differences only).
@@ -335,10 +335,36 @@ rate). `infra/observability/README.md` documents the provisioning paths.
 must reference a family defined by the metrics writer (grouping clauses
 excluded), and the live exposition must serve the seeded platform families.
 
-### Step 8 verification (2026-12-22)
+### Step 8 verification and completion (2026-12-22)
 
-Local: dashboard test green, vet clean, full suite pending CI anchor.
-Deployed Grafana/Prometheus provisioning remains an operator deployment
-action; the lab verifies configuration and queries, not a hosted stack.
+**Step 8 verified complete** on [ARM64 run 51020832297](https://github.com/hostinger348/redroid-arm-testing/actions/runs/51020832297),
+tested commit `9b0dbb5`. Build + vet clean, full suite green (httpapi 34.810s).
+Local full suite passed (httpapi 66.975s). Evidence:
+`qa-evidence/phase9-grafana-run-51020832297/`.
 
-Steps 1–7 complete. Step 8 CI gate pending.
+## Step 9 — Log rotation and collection-time redaction (2026-12-22)
+
+New `control-plane/logredact` package wraps slog handlers so credentials are
+redacted before persistence/export: bearer tokens, `fleet_sa_` service keys,
+password/token/secret/api-key/proxy-password fields (by value pattern and by
+sensitive attribute key), PEM private key blocks and keybox XML. The control
+plane (`cmd/api`) and worker (`cmd/agent`) loggers are wrapped; the worker
+module gains a local `replace` dependency on the control-plane module for the
+shared package. The gateway's Python JSON log emitter redacts messages and
+context, including proxy username/password.
+
+Rotation: `infra/observability/logrotate/zelodroid` (daily, 14 compressed
+generations, copytruncate) for file-based deployments; supervised stdout/
+stderr deployments rotate via journald or the container logging driver.
+
+Regressions: `logredact` package tests (patterns, plain-text preservation,
+handler message/attr/WithAttrs redaction), `TestWorkerLoggerRedactsSecrets`,
+and `infra/gateway/fleet/test_redact.py` (executed in CI; no local Python).
+The Phase 9 workflow now also runs the worker suite and the gateway tests.
+
+### Step 9 verification (2026-12-22)
+
+Local: both module suites green (control-plane httpapi 59.508s + logredact;
+worker agent suite), vet clean on both. CI gate pending.
+
+Steps 1–8 complete. Step 9 CI gate pending.

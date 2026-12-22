@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/zelodroid/android-fleet-worker/internal/agent"
+	"github.com/zelodroid/control-plane/logredact"
 )
 
 func main() {
@@ -91,7 +92,7 @@ func run() error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stderr, nil)))
+	slog.SetDefault(slog.New(logredact.Handler(slog.NewJSONHandler(os.Stderr, nil))))
 	shutdownTrace, err := agent.ConfigureTracing(ctx)
 	if err != nil {
 		return err

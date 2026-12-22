@@ -41,3 +41,12 @@ jobs:
           set -euo pipefail
           cd control-plane
           go test ./... -count=1
+      - name: Worker suite including log redaction regression
+        run: |
+          set -euo pipefail
+          cd worker-agent
+          go test ./... -count=1
+      - name: Gateway log redaction tests
+        run: |
+          set -euo pipefail
+          python3 infra/gateway/fleet/test_redact.py
