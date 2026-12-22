@@ -87,7 +87,8 @@ jobs:
         run: |
           set -euo pipefail
           aws --endpoint-url http://127.0.0.1:9000 s3 mb s3://zelodroid-artifacts
-          aws --endpoint-url http://127.0.0.1:9001 s3 mb s3://zelodroid-artifacts-replica
+          AWS_ACCESS_KEY_ID=dstaccess AWS_SECRET_ACCESS_KEY=dstsecret123 \
+            aws --endpoint-url http://127.0.0.1:9001 s3 mb s3://zelodroid-artifacts-replica
           echo "tenant-a report payload" > report.json
           echo "tenant-a junit payload" > junit.xml
           aws --endpoint-url http://127.0.0.1:9000 s3 cp report.json s3://zelodroid-artifacts/tenant-a/report.json
