@@ -311,4 +311,28 @@ all five Addendum 14.4 chaos scenarios (gateway kill, phone kill,
 gateway/upstream partition, DB connection loss, worker kill) plus a 30-second
 load and two snapshot restores, asserting the Phase 8 fail-closed and
 zero-leak invariants. `release-artifacts` now needs both `regression` and
-`chaos-regression`. Evidence uploaded per run. CI gate result recorded below.
+`chaos-regression`. Evidence uploaded per run.
+
+Verification: run `51085792060` (commit `90aac13`) — **success**, all three jobs
+(`regression`, `chaos-regression`, `release-artifacts`). Chaos evidence: all
+five scenarios 5/5 sessions passed with **0 leaks** and `completed:true`
+(gateway, phone, partition, database, worker); smoke load 10/10 passed 0 leaks;
+smoke snapshots 2/2 passed, snapshot boot p95 5.94s, restore p95 6.55s.
+Evidence: `qa-evidence/phase10-step5-run-51085792060/` (workflow log, summary
+JSON, per-scenario chaos JSONs).
+
+**Step 5 complete.** Next: Step 6, load test in the pipeline.
+
+## Step 6 — load and snapshot acceptance in the pipeline (2026-12-22, in progress)
+
+New `phase10-acceptance.yml` (triggers: `v*` tags and manual dispatch — a
+one-hour load on every branch push would be wasteful):
+
+- `load-acceptance`: `ZELODROID_ACCEPTANCE_MODE=load` → five parallel devices
+  for 3600s (Addendum 14.3), SLO evaluation per 14.5.
+- `snapshot-acceptance`: mode `snapshots` → 50 sequential snapshot-boot
+  restores; snapshot boot p95 < 15s target.
+- Both upload evidence artifacts; the release checklist (Step 9) requires both
+  green on the release tag before deploy.
+
+CI gate: manual dispatch on `phase10-production`; result recorded below.
