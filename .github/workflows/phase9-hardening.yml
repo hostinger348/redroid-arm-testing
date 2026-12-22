@@ -80,6 +80,8 @@ jobs:
           AWS_ACCESS_KEY_ID: srcaccess
           AWS_SECRET_ACCESS_KEY: srcsecret123
           AWS_DEFAULT_REGION: us-east-1
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
           SRC_ACCESS_KEY: srcaccess
           SRC_SECRET_KEY: srcsecret123
           DST_ACCESS_KEY: dstaccess

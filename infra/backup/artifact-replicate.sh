@@ -6,6 +6,10 @@
 # substitute native cross-region replication or rclone server-side transfer.
 set -euo pipefail
 
+# SeaweedFS-class fixtures reject AWS CLI v2 default flexible checksums.
+export AWS_REQUEST_CHECKSUM_CALCULATION=when_required
+export AWS_RESPONSE_CHECKSUM_VALIDATION=when_required
+
 SRC_ENDPOINT="${1:?source endpoint required}"
 SRC_BUCKET="${2:?source bucket required}"
 DST_ENDPOINT="${3:?replica endpoint required}"
