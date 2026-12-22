@@ -1,0 +1,27 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "main",
+  "description": "Allow the desktop shell to activate, revalidate its session, manage its tenant's devices, and subscribe to the device event stream.",
+  "windows": ["main"],
+  "permissions": [
+    {
+      "identifier": "http:default",
+      "allow": [
+        { "url": "http://127.0.0.1:8080/v1/auth/me" },
+        { "url": "http://127.0.0.1:8080/v1/auth/logout" },
+        { "url": "http://127.0.0.1:8080/v1/auth/firebase/exchange" },
+        { "url": "http://127.0.0.1:8080/v1/auth/refresh" },
+        { "url": "https://identitytoolkit.googleapis.com/v1/accounts\\:signInWithPassword" },
+        { "url": "http://127.0.0.1:8080/v1/activation/challenge" },
+        { "url": "http://127.0.0.1:8080/v1/activation/submit" },
+        { "url": "http://127.0.0.1:8080/v1/activation/verify" },
+        { "url": "http://127.0.0.1:8080/v1/devices" },
+        { "url": "http://127.0.0.1:8080/v1/devices/*" },
+        { "url": "http://127.0.0.1:8080/v1/health/devices" }
+      ]
+    },
+    {
+      "identifier": "websocket:default"
+    }
+  ]
+}

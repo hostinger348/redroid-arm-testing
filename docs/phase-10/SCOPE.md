@@ -268,4 +268,27 @@ New lab workflow `.github/workflows/phase10-release.yml` (triggers:
   and rollback by previous approved artifact.
 
 Worker provenance uses the existing `-agent-version` flag; no new worker
-package was added. CI gate result recorded below on completion.
+package was added.
+
+Verification: run `51083211332` (commit `6c21840`) — **success**, both jobs
+(`regression`, `release-artifacts`). Downloaded artifact
+`zelodroid-release-0.0.0-6c21840`: all five binaries verify against
+`SHA256SUMS`; `zelodroid-api` contains the stamped version `0.0.0-6c21840` and
+the full commit SHA (ldflags provenance proven). Evidence:
+`qa-evidence/phase10-step3-run-51083211332/` (workflow log, summary JSON,
+artifact + checksum verification).
+
+**Step 3 complete.** Next: Step 4, Windows client build and sign workflow.
+
+## Step 4 — Windows client build and sign (2026-12-22, in progress)
+
+- Product: `src-tauri/tauri.conf.json` bundle enabled with NSIS target (was
+  `active:false`); first release unsigned per D5 (recorded exception with
+  SmartScreen guidance); signing step activates only when certificate secrets
+  are supplied later.
+- Lab: desktop source mirrored (excluding `node_modules`, `target`, `dist`,
+  generated dirs) so CI can build from a clean repository; new
+  `phase10-windows.yml` on `windows-latest`: npm ci → typecheck → vitest →
+  Rust toolchain → `tauri build` → NSIS installer artifact + checksums;
+  optional signtool step guarded by certificate secrets.
+- CI gate result recorded below on completion.
