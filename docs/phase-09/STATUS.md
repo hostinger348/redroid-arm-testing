@@ -1,6 +1,6 @@
 # Phase 9 — Security hardening, subscription and production readiness
 
-**Current status (2026-12-22): Step 1 scope lock complete; Step 2 in progress.**
+**Current status (2026-12-22): Steps 1–2 complete; Step 3 in progress.**
 Baseline: Phase 8 Steps 1–10 software and lab acceptance complete, final ARM64
 run `50776365217` (commit `d054335`, 2026-12-21). Product/lab mirrors verified
 in sync at Phase 9 start (content-identical; line-ending differences only).
@@ -122,3 +122,47 @@ run ID or local evidence file.
   permanent ngrok URL.
 
 Step 1 complete. Next: Step 2 RBAC hardening audit.
+
+## Step 2 — RBAC hardening (2026-12-22)
+
+Audit of the full route map (`internal/httpapi/api.go`) confirmed every
+authenticated route sits behind `authenticate` + `auditServiceAccount` +
+`limitTenant`; admin routes additionally require `requireHumanAdmin` +
+`requireAdminEntitlement` (+ per-feature gates); runtime routes require the
+client entitlement for humans and per-route scopes; metrics are token- or
+loopback-gated; worker routes use the separate mTLS listener. Tenant scoping
+is enforced in handlers against the principal, never request-supplied tenant
+data. No authorization gap was found; the step delivers a systematic
+regression matrix proving the contract.
+
+New `internal/httpapi/rbac_matrix_test.go`:
+
+- `TestRBACRouteMatrix` — 62 routes × 3 human roles = 186 checks. Admin-only
+  routes deny tester/viewer; write routes deny viewer; read routes allow all
+  three; an authorized request may fail validation/lookup but never 401/403.
+- `TestRBACUnauthenticatedDenied` — protected routes reject missing tokens.
+- `TestRBACTenantIsolation` — a device created in tenant A is invisible and
+  immutable from tenant B (404 for scoped roles; 403 scope-gate for viewer
+  writes), while tenant A's own viewer reads it.
+- `TestRBACServiceAccountScopes` — a `device:read` key cannot write, open
+  admin routes, issue licenses or read sessions; a `session:run` key cannot
+  read devices; API keys need no client activation.
+
+Test-infrastructure note: the first ARM64 attempt `51008180646` (commit
+`6236ce7`) failed `go vet` because five product-tree test helpers lagged the
+lab's Phase 8 activation-TTL signature. The lab helpers were backported to
+the product tree, the matrix test aligned, and parity re-verified.
+
+### Step 2 verification and completion (2026-12-22)
+
+**Step 2 verified complete** on [ARM64 run 51009176944](https://github.com/hostinger348/redroid-arm-testing/actions/runs/51009176944),
+tested commit `63a4eb0`. The `control-plane-regression` job passed on
+`ubuntu-24.04-arm`: build + vet clean, full suite green (httpapi 33.207s,
+profile 0.069s). Local `go vet ./...` and the full PostgreSQL-backed
+control-plane suite also passed (httpapi 49.795s).
+
+Evidence: `qa-evidence/phase9-rbac-run-51009176944/` (job log + summary JSON).
+Product/lab test-helper parity restored; `rbac_matrix_test.go` identical in
+both trees.
+
+Steps 1–2 complete. Next: Step 3, rate-limit hardening.

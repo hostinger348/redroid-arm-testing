@@ -1,0 +1,28 @@
+{
+  "phase": 9,
+  "step": 2,
+  "step_name": "RBAC hardening",
+  "run_id": "51009176944",
+  "commit": "63a4eb086f20cb13445cab7797f26b92fb7257ed",
+  "workflow": "phase9-hardening.yml",
+  "job": "control-plane-regression",
+  "runner": "ubuntu-24.04-arm",
+  "conclusion": "success",
+  "arm64_httpapi_suite_seconds": 33.207,
+  "arm64_profile_suite_seconds": 0.069,
+  "local_go_vet": "pass",
+  "local_full_control_plane_suite": "pass",
+  "rbac_tests": [
+    "TestRBACRouteMatrix (62 routes x 3 roles = 186 authorization checks)",
+    "TestRBACUnauthenticatedDenied",
+    "TestRBACTenantIsolation",
+    "TestRBACServiceAccountScopes"
+  ],
+  "prior_failed_run": {
+    "id": "51008180646",
+    "commit": "6236ce7",
+    "cause": "product-tree test helpers lagged the lab activation-TTL signature from Phase 8 long-acceptance work; vet failed on seedClientActivation arity",
+    "resolution": "backported 5 lab test helper files to product, aligned matrix test, re-verified locally and on ARM64"
+  },
+  "product_lab_parity": "test helper divergence resolved; rbac_matrix_test.go identical in both trees"
+}
