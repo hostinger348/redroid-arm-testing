@@ -1,0 +1,19 @@
+{
+  "phase": 9,
+  "step": 5,
+  "step_name": "Audit completeness and immutability",
+  "run_id": "51015135047",
+  "commit": "d81d0131028fee3a6a34e60f624408b49e31066b",
+  "workflow": "phase9-hardening.yml",
+  "job": "control-plane-regression",
+  "runner": "ubuntu-24.04-arm",
+  "conclusion": "success",
+  "local_full_suite": "pass (product and lab trees, httpapi 63.785s)",
+  "go_vet": "pass",
+  "gap_found": "policy creation/transitions wrote only environment_policy_history, which had no append-only triggers and no audit_entries rows",
+  "fix": "migration 00025 adds UPDATE/DELETE/TRUNCATE triggers to environment_policy_history; policies.go writes audit_entries rows (policy.created, policy.<action>) in the same transaction",
+  "tests": [
+    "TestAuditActionCoverage (12 action classes with tenant/actor attribution)",
+    "TestAuditAppendOnly (UPDATE/DELETE/TRUNCATE rejected on both audit trails)"
+  ]
+}

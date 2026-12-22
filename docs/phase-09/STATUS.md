@@ -1,6 +1,6 @@
 # Phase 9 — Security hardening, subscription and production readiness
 
-**Current status (2026-12-22): Steps 1–4 complete; Step 5 verified locally, CI pending.**
+**Current status (2026-12-22): Steps 1–6 complete; Step 7 (admin MFA enforcement) next.**
 Baseline: Phase 8 Steps 1–10 software and lab acceptance complete, final ARM64
 run `50776365217` (commit `d054335`, 2026-12-21). Product/lab mirrors verified
 in sync at Phase 9 start (content-identical; line-ending differences only).
@@ -233,3 +233,66 @@ private files (encrypted worker-side distribution is a later hardening
 option, not a Phase 9 blocker).
 
 Steps 1–4 complete. Next: Step 5, audit completeness and immutability.
+
+## Step 5 — Audit completeness and immutability (2026-12-22)
+
+Audit of the handler surface found one real gap: policy creation and
+transitions wrote only `environment_policy_history`, which had no append-only
+triggers and produced no `audit_entries` rows. Migration `00025` extends the
+`forbid_audit_mutation` UPDATE/DELETE/TRUNCATE triggers to that table, and
+`policies.go` now records `policy.created` and `policy.<action>` audit rows in
+the same transaction as the state change.
+
+New `internal/httpapi/audit_matrix_test.go`:
+`TestAuditActionCoverage` exercises 12 action classes (auth.login, device
+created/destroyed, license issued/suspended/revoked, service-account
+created/key_rotated/revoked, policy created/review/sign) and asserts an
+attributed `audit_entries` row for each; `TestAuditAppendOnly` proves the
+database rejects UPDATE/DELETE/TRUNCATE on both audit trails.
+
+### Step 5 verification and completion (2026-12-22)
+
+**Step 5 verified complete** on [ARM64 run 51015135047](https://github.com/hostinger348/redroid-arm-testing/actions/runs/51015135047),
+tested commit `d81d013`. Build + vet clean, full suite green (httpapi 30.483s).
+Local full suites passed on both trees (httpapi 63.785s). Evidence:
+`qa-evidence/phase9-audit-run-51015135047/`.
+
+## Step 6 — Subscription plans and web issuance (2026-12-22)
+
+Owner-agreed subscription model implemented without billing:
+
+- **Plans:** `7d` / `30d` / `90d` durations selectable on the license request
+  form (`request.ts`, `RequestLicense.tsx`). Firestore `validRequest` accepts
+  the optional `plan` field (backward compatible with legacy requests) and
+  rejects unknown values. No pricing, checkout or automatic charges.
+- **Web issuance client** (`controlPlaneApi.ts`): Firebase ID-token exchange
+  into a control-plane JWT; browser machine activation for the owner's
+  `zelodroid-admin` license using a non-extractable WebCrypto P-256 key held
+  in memory for the session only; raw r||s → ASN.1 DER signature conversion;
+  issue/suspend/revoke with `Idempotency-Key` and the admin activation header.
+  Issuance derives `expires_at` from the selected plan and requires the
+  customer's 65-byte machine public key (Phase 3 contract).
+- **Owner console:** new "Issuance" tab (`ControlPlaneIssuance.tsx`) — connect,
+  activate admin, issue (customer UID, product, duration, machine key, limits,
+  reason), one-time key display, and delivery to the customer dashboard;
+  suspend/revoke by license ID and revision.
+- **Customer delivery:** new `license_keys/{uid}` Firestore collection. Rules:
+  create/update only by a recent owner with exact bounded fields; read only by
+  the customer themself or an admin; no list, no customer writes, no deletes.
+  `CustomerLicenses` shows the activation key, expiry and activation guidance.
+- The local issuer remains the historical authority for its existing grants;
+  no live cutover was performed.
+
+Verification (web tree is product-only, matching Phase 1/7 practice; the lab
+mirrors control-plane/worker for ARM64 CI): TypeScript typecheck clean;
+vitest **89/89** including new client regressions (plan expiry, DER conversion,
+machine-key validation, auth/admin/idempotency headers, error mapping);
+Firestore rules tests **25/25** on the emulator including the new
+`license_keys` ownership test. Step 6 changes no Go code; the control-plane
+regression anchor is run `51015135047` (current Go HEAD).
+
+Deployment note: publishing the updated `firestore.rules` and web build to
+live Firebase is an owner-approved deployment action and has not been
+performed; the live portal keeps its current rules until then.
+
+Steps 1–6 complete. Next: Step 7, admin TOTP MFA enforcement.
