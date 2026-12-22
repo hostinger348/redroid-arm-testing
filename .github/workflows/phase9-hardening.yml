@@ -2,7 +2,7 @@ name: ZeloDroid Phase 9 - Security hardening
 on:
   workflow_dispatch:
   push:
-    branches: [phase9-hardening]
+    branches: [phase9-hardening, phase10-production]
 permissions:
   contents: read
 jobs:

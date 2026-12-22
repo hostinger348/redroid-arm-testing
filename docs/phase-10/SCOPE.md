@@ -1,0 +1,208 @@
+# Phase 10 — Production deployment: locked scope
+
+**Status (2026-12-22): SCOPE LOCKED — execution awaits owner green signal. No code written.**
+Sources: `ZeloDroid_Coding_Guide.md` Phase 10 (steps 1–8 + verification criteria);
+`ZeloDroid_Fleet_Engineering_Addendum.md` Parts 14–15; `ZeloDroid_Windows_First_Product_Plan.md`
+Section 17 Phase 9 exit condition; `docs/phase-09/STATUS.md` carry-over ledger.
+
+## Entry gate
+
+- Phase 9 COMPLETE: final ARM64 run `51025609200` (commit `ccf2425`), both jobs green.
+- Phase 8 lab acceptance: run `50776365217` (commit `d054335`).
+- Web portal redesign accepted by owner 2026-12-22; live build deployed to
+  `https://zelodroid-cloud.web.app`; Firestore rules live.
+
+## Objective (Coding Guide Phase 10)
+
+Put the full platform into production with a CI/CD pipeline, chaos and load test
+verification, a disaster-recovery drill, release management, and incident-response
+documentation. Product Plan exit condition: an approved production release can be
+deployed, monitored, rolled back and recovered with documented evidence.
+
+## Locked 12 steps
+
+Each executable step requires local verification, product/lab mirror hash parity,
+and an ARM64 lab acceptance gate before the next step begins (Phase 9 pattern).
+Steps marked **OWNER** cannot complete without the listed owner-supplied input.
+
+1. **Scope lock and production-readiness audit** — this document; read-only inventory
+   of production gaps: host topology, TLS/public endpoint, durable secrets custody,
+   worker-CA persistence, MFA enforcement state, observability hosting, backup targets,
+   Windows signing state, legal/support gaps. Owner decision list recorded. No CI gate.
+2. **Production configuration and key custody** — durable `ZELODROID_SECRETS_KEY_FILE`
+   and worker-CA file procedures; backup encryption-key procedure (Product Plan Phase 9);
+   restart-survival regression for encrypted enrollments/TOTP; production env checklist.
+   **OWNER:** key custody location and backup-key procedure approval.
+3. **CI/CD release pipeline (control plane, worker, CLI)** — GitHub Actions workflow that
+   builds, tests and produces deployable artifacts from a clean repository; extends the
+   existing phase workflows into a release pipeline with version tags.
+4. **Windows client build and sign workflow** — reproducible Windows build in CI;
+   signing with owner-supplied certificate, or a recorded unsigned-release exception
+   with SmartScreen guidance. **OWNER:** signing identity/certificate decision.
+5. **Chaos suite in the pipeline** — Addendum 14.4 five scenarios (gateway kill, phone
+   kill, gateway/upstream partition, DB connection loss, worker kill) as a regression
+   gate; fail-closed and zero-leak invariants from Phase 8 re-proven.
+6. **Load test in the pipeline** — five parallel devices for one hour plus fifty
+   sequential snapshot-boot sessions; SLO targets per Addendum 14.5 (99% success,
+   snapshot boot <15s p95, cold boot <90s p95, zero leaks).
+7. **Production observability hosting** — deploy Prometheus + Grafana with the Phase 9
+   provisioned dashboards/alerts to the production target; alert routing verified with
+   live metrics. **OWNER:** production host/target decision.
+8. **Production backup, replication and full DR drill** — WAL archiving + nightly dumps
+   to an offsite target; artifact replication to a second store/region; restore the
+   control-plane database within RTO and artifacts within RPO; document results.
+   **OWNER:** offsite targets and RPO/RTO windows.
+9. **Release management** — changelog, version tagging, release checklist, rollback
+   procedure (policy canary/rollback from Product Plan Phase 8), artifact provenance.
+10. **Incident-response runbook and tabletop drill** — failure classification (zero-leak
+    = P0), escalation paths, recovery procedures; documented tabletop exercise.
+11. **Production cutover and release** — deploy the approved release; enable
+    `ZELODROID_ADMIN_MFA_REQUIRED=true` after owner TOTP enrollment; verify public
+    endpoints and activation/issuance smoke; publish legal/contact/retention values and
+    the customer-support workflow. **OWNER:** MFA enrollment, legal values, support
+    workflow, cutover approval, production host.
+12. **Final acceptance and close-out** — full ARM64 regression + release pipeline green;
+    DR evidence archived; production SLO measurement windows started (7-day/monthly);
+    annual third-party penetration test scheduled or recorded as owner disposition
+    (PT-01 mitigation); STATUS close-out.
+
+## Dependencies
+
+Entry dependencies (verified): Phase 8 + Phase 9 completion; product/lab parity workflow.
+
+Owner-supplied inputs still open (carried from Phase 8/9 ledgers):
+
+| Input | Blocks steps |
+|---|---|
+| Production host/provider (control plane, PostgreSQL, artifact store, observability) | 2, 7, 8, 11 |
+| Custom domain + TLS decision (ngrok static URL live today; Cloudflare tunnel option needs a domain) | 11 (optional earlier) |
+| Durable secrets key custody + backup encryption-key procedure | 2, 8 |
+| Owner TOTP enrollment + MFA enforcement approval | 11 |
+| Windows code-signing certificate or recorded unsigned exception | 4, 11 |
+| Offsite backup/replication targets + RPO/RTO windows | 8 |
+| Legal/contact/retention published values + customer-support workflow | 11 |
+| Real keybox (Play Integrity) and 57 publisher APK binaries | production image/template publication (Phase 8 deferral; not a pipeline blocker) |
+| Annual third-party penetration test vendor/schedule | 12 |
+
+Recorded owner exceptions (do not re-litigate without owner):
+
+- No payment provider, checkout, invoices or automatic billing: manual duration-based
+  subscriptions (Phase 9 decision). Product Plan Phase 9 "payment/subscription provider
+  integration" and "usage invoices" are satisfied by the manual model plus owner-console
+  usage reporting, or explicitly deferred — owner to confirm which at Step 1.
+- Single-node fixed-window rate limiter approved; distributed limiter is a later
+  multi-instance deployment decision.
+- PC-based control plane with ngrok public endpoint accepted in Phase 9 (owner PC must
+  run for issuance); Step 1 re-confirms whether production keeps this topology.
+- PT-01 privileged Redroid containers: owner-accepted residual risk; dedicated-host
+  mitigation; third-party pen test remains a Phase 10 action.
+- Phase 8 deferrals remain deferred unless owner lifts them: physical multi-host, real
+  network/geo provider, production image/template publication, live provider rollout,
+  7-day/monthly production SLO windows (measurement starts at Step 12), bulk
+  snapshot-transfer latency exception.
+
+## Verification criteria (Coding Guide Phase 10, verbatim intent)
+
+- The CI/CD pipeline produces a deployable artifact from a clean repository.
+- A chaos test simulating a gateway crash results in the fail-closed behavior documented
+  in Phase 8.
+- A load test of five parallel devices for one hour meets the SLO targets.
+- The disaster-recovery drill restores the control-plane database within the RTO and the
+  artifact store within the RPO.
+- The incident-response runbook is complete and the tabletop drill is documented.
+- Addendum 14.5 invariants hold: zero network leaks (any leak = P0), snapshot boot <15s
+  p95, cold boot <90s p95, 99% session success on healthy infrastructure.
+
+## Verification workflow
+
+Product tree edits → local suites (PostgreSQL-backed control-plane, worker, gateway,
+Windows typecheck/vitest where touched) → mirror changed files into
+`hostinger348/redroid-arm-testing` (new branch `phase10-production`) → hash parity →
+push triggers the release/acceptance workflow on ARM64 → evidence under
+`qa-evidence/phase10-*-run-<runID>/` → this ledger updated with run IDs and observed
+results. No number claimed without a run ID or local evidence file.
+
+## First step after green signal
+
+**Step 1 — production-readiness audit (read-only).** Inventory the live stack against
+the dependency table: current env/config of the running control plane, secrets and
+worker-CA persistence state, MFA flag state, ngrok/TLS state, backup script targets,
+observability hosting state, Windows signing state, legal/support gaps; produce the
+owner decision list with recommended defaults. No code, no deployment, no CI run
+during Step 1; its output is the audit record appended to this document.
+
+## Step 1 — production-readiness audit (2026-12-22, owner green signal "okay start kro")
+
+Read-only inventory. No code, configuration, deployment or CI change was made.
+Secret file contents were never read or echoed; only file names were listed.
+
+### Verified live
+
+| Item | Observed evidence |
+|---|---|
+| Control plane | `zelodroid-api.exe` running; `GET /health` = `{"status":"ok","version":"dev","commit":"none",...,"database":{"status":"ok","schema_version":26}}`; uptime ~3.2h at audit |
+| Public endpoint | `https://perky-hatchling-smoked.ngrok-free.dev/health` = HTTP 200 (ngrok process running) |
+| PostgreSQL | 17.6 cluster running on 127.0.0.1:55432; schema 26; `archive_mode=on`; `archive_command` copies WAL to `%LOCALAPPDATA%\ZeloDroid\pgarchive` (1 segment present) |
+| Dumps | `%LOCALAPPDATA%\ZeloDroid\pgdumps` holds exactly one drill dump (140,220 bytes + SHA-256 sidecar, 2026-12-22); no scheduled nightly task (scheduled-task scan found none) |
+| Web portal | live build + Firestore rules deployed 2026-12-22 (redesign accepted) |
+| Observability config | `infra/observability/prometheus.yml` (scrape 127.0.0.1:8080 `/v1/health/metrics`), `alerts.yml`, Grafana provisioning + 14-panel dashboard present |
+| Worker deploy assets | `infra/deploy/worker-agent.service`; compose files for base/gateway/redroid |
+| Local issuer | issuer store present (historical grant authority; no cutover planned) |
+| Logs | file-based `control-plane-api.log` / `-err.log` under `%LOCALAPPDATA%\ZeloDroid\logs` |
+
+### Gaps found (production blockers or owner decisions)
+
+1. **Ephemeral secrets provider:** no `ZELODROID_SECRETS_KEY_FILE` key file exists in the
+   ACL secrets directory → running API uses the ephemeral AES provider; TOTP ciphertext
+   would not survive a restart under a new key.
+2. **Ephemeral worker CA:** no worker CA cert/key files in the secrets directory →
+   enrolled workers would not survive an API restart (README default is ephemeral CA).
+3. **MFA not enrolled:** `SELECT count(*) FROM users WHERE totp_secret IS NOT NULL` = 0.
+   The enforcement flag is process env and not readable from outside; enabling
+   `ZELODROID_ADMIN_MFA_REQUIRED` before owner enrollment would lock admin out.
+4. **CSP blocks web issuance:** live `firebase.json` CSP `connect-src` allows only
+   `'self'` + `https://*.googleapis.com`; the ngrok control-plane origin is absent, so
+   browser-to-control-plane issuance from the live portal is CSP-blocked.
+5. **No release identity:** API reports `version:"dev", commit:"none"`; no version tags,
+   changelog or release checklist in use.
+6. **No Windows installer/signing pipeline:** `src-tauri/tauri.conf.json` has
+   `bundle.active:false` and no signing configuration; desktop scripts build web assets
+   only (`tauri` passthrough).
+7. **No release CI/CD:** lab workflows are phase regressions only; nothing produces
+   deployable control-plane/worker/CLI artifacts from a clean repo, and no Windows
+   build/sign workflow exists.
+8. **Backup is local-only and manual:** WAL archive and the single dump live on the same
+   PC; no offsite target, no schedule, no agreed RPO/RTO; artifact replication exercised
+   only against CI fixtures.
+9. **Observability not hosted:** nothing listening on 9090/3000; configs ready but no
+   production Prometheus/Grafana deployment; scrape target assumes same-host API.
+10. **Single-host topology:** PostgreSQL, API, ngrok, issuer all on the owner PC — single
+    point of failure; Phase 8 physical multi-host deferral still open.
+11. **Legal/support unpublished:** privacy notice states independent privacy contact,
+    retention period and operator legal details are not published; no customer-support
+    workflow or incident runbook exists yet.
+12. **Domain/TLS:** ngrok free static URL provides TLS today; custom domain optional;
+    Cloudflare named-tunnel path remains blocked on a domain (dormant).
+13. **Third-party pen test unscheduled** (PT-01 mitigation, annual).
+14. **Keybox + 57 publisher APKs** still owner-supplied (production image publication
+    deferral; not a pipeline blocker).
+15. **Windows log rotation:** logrotate template is Linux-oriented; the Windows file logs
+    have no rotation applied.
+
+### Owner decision list (recommended defaults for first production release)
+
+| # | Decision | Recommended default |
+|---|---|---|
+| D1 | Production hosting topology | Keep owner-PC production for the first release (Phase 9 accepted tradeoff) with PT-01 dedicated-host mitigation; plan a dedicated ARM64 host later |
+| D2 | Domain/TLS | Keep ngrok static URL for first release; custom domain later (also unblocks Cloudflare option) |
+| D3 | Secrets + worker-CA custody | Create durable key file and worker CA files in the ACL secrets directory; owner-held offline encrypted backup of key material |
+| D4 | MFA | Owner enrolls TOTP first; enable `ZELODROID_ADMIN_MFA_REQUIRED=true` only at cutover after enrollment |
+| D5 | Windows signing | Recorded unsigned-release exception with SmartScreen guidance for first release; certificate procurement later (cost decision) |
+| D6 | Backup targets + RPO/RTO | Second local disk + owner-held encrypted external copy initially; propose RPO 24h / RTO 1h for approval; cloud cross-region later |
+| D7 | Legal + support | Owner supplies contact email, retention period, operator identity; support = documented manual email workflow |
+| D8 | Third-party pen test | Schedule annual test (vendor/budget owner) or record a dated deferral |
+| D9 | Usage reports (Product Plan Phase 9) | Confirm manual-model exception: owner-console counts + audit as usage reporting; no invoices |
+| D10 | SLO measurement | Start 7-day production window at cutover; monthly window after |
+
+**Step 1 complete.** Next: Step 2 (production configuration and key custody) after owner
+answers D1–D10 (or accepts the recommended defaults) and gives the green signal.

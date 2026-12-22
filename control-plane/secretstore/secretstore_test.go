@@ -138,6 +138,50 @@ func TestKeyFilePermissions(t *testing.T) {
 	}
 }
 
+func TestKeyFileSurvivesRestart(t *testing.T) {
+	dir := t.TempDir()
+	keyFile := filepath.Join(dir, "key")
+	if err := os.WriteFile(keyFile, testKey(t), 0600); err != nil {
+		t.Fatal(err)
+	}
+	before, err := secretstore.NewLocalFileProvider(keyFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ct, err := before.Protect([]byte("totp-secret"), "totp:user-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A new process reads the same key file: the ciphertext must still open.
+	after, err := secretstore.NewLocalFileProvider(keyFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pt, err := after.Unprotect(ct, "totp:user-1")
+	if err != nil {
+		t.Fatalf("ciphertext did not survive restart: %v", err)
+	}
+	if string(pt) != "totp-secret" {
+		t.Fatalf("unexpected plaintext %q", pt)
+	}
+	// A different key file (simulated lost custody) must fail closed.
+	otherKey := testKey(t)
+	for i := range otherKey {
+		otherKey[i] += 1
+	}
+	otherFile := filepath.Join(dir, "other")
+	if err := os.WriteFile(otherFile, otherKey, 0600); err != nil {
+		t.Fatal(err)
+	}
+	other, err := secretstore.NewLocalFileProvider(otherFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := other.Unprotect(ct, "totp:user-1"); err == nil {
+		t.Fatal("ciphertext opened under a different key file")
+	}
+}
+
 func TestTruncatedCiphertextRejected(t *testing.T) {
 	p, _ := secretstore.NewLocalProvider(testKey(t))
 	if _, err := p.Unprotect([]byte{1, 2, 3}, "p"); err == nil {

@@ -1,6 +1,7 @@
 // Command keygen creates the RSA key used to sign control-plane access tokens.
 // The private key must never be committed; the public key is published through
-// /.well-known/jwks.json by the API.
+// /.well-known/jwks.json by the API. With -secrets-out it also creates the raw
+// 32-byte key file used by the secretstore local provider.
 package main
 
 import (
@@ -16,16 +17,44 @@ import (
 )
 
 func main() {
-	output := flag.String("out", defaultPrivatePath(), "private key output path")
+	output := flag.String("out", defaultPrivatePath(), "private key output path (empty skips JWT key generation)")
 	publicOutput := flag.String("public-out", "", "optional public key output path")
+	secretsOutput := flag.String("secrets-out", "", "optional raw 32-byte secretstore key file output path")
 	bits := flag.Int("bits", 3072, "RSA key size (minimum 3072)")
 	force := flag.Bool("force", false, "overwrite an existing private key")
 	flag.Parse()
 
+	if *secretsOutput != "" {
+		if err := writeSecretsKey(*secretsOutput, *force); err != nil {
+			fmt.Fprintln(os.Stderr, "fatal:", err)
+			os.Exit(1)
+		}
+	}
+	if *output == "" {
+		return
+	}
 	if err := run(*output, *publicOutput, *bits, *force); err != nil {
 		fmt.Fprintln(os.Stderr, "fatal:", err)
 		os.Exit(1)
 	}
+}
+
+func writeSecretsKey(output string, force bool) error {
+	if _, err := os.Stat(output); err == nil && !force {
+		return fmt.Errorf("%s already exists; refusing to overwrite without -force", output)
+	}
+	key := make([]byte, 32)
+	if _, err := rand.Read(key); err != nil {
+		return fmt.Errorf("generate secrets key: %w", err)
+	}
+	if err := os.MkdirAll(filepath.Dir(output), 0o700); err != nil {
+		return fmt.Errorf("create key directory: %w", err)
+	}
+	if err := os.WriteFile(output, key, 0o600); err != nil {
+		return fmt.Errorf("write secrets key: %w", err)
+	}
+	fmt.Printf("secrets key written to %s\n", output)
+	return nil
 }
 
 func run(output, publicOutput string, bits int, force bool) error {
