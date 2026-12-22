@@ -1,0 +1,48 @@
+{
+  "phase": 9,
+  "step": 13,
+  "step_name": "Final acceptance and close-out audit",
+  "final_run_id": "51025609200",
+  "final_commit": "ccf2425167638be8e0fc70d41a2cdb62017041af",
+  "date": "2026-12-22",
+  "jobs": {
+    "control-plane-regression": "success (full suite incl. RBAC matrix, rate limits, audit, MFA, secretstore, logredact, Grafana drift guard, pentest auth)",
+    "artifact-replication": "success (2 objects replicated, byte-for-byte verified)"
+  },
+  "step_acceptance_runs": {
+    "step2_rbac": "51009176944",
+    "step3_rate_limits": "51012747895",
+    "step4_secretstore": "51013475681",
+    "step5_audit": "51015135047",
+    "step7_mfa": "51019470139",
+    "step8_grafana": "51020832297",
+    "step9_redaction": "51022256169",
+    "steps10_11_final": "51025609200"
+  },
+  "local_evidence": {
+    "restore_drill": "5 seconds, schema 24, 43 tables, 140220-byte dump, WAL segment archived",
+    "web_unit_tests": "89/89",
+    "firestore_rules_tests": "25/25 (emulator)",
+    "gateway_redaction": "CI (no local Python)"
+  },
+  "parity_audit": "40 Phase 9 implementation/test/infra/doc files identical between product and lab",
+  "findings": "PT-01 (privileged Redroid phones) and PT-02 (ephemeral wiring helpers) owner-accepted; all other defects fixed with tracked commits",
+  "owner_deferrals_unchanged": [
+    "physical multi-host deployment",
+    "real approved network/geo provider",
+    "production image/template publication",
+    "live provider rollout",
+    "7-day/month-long production SLO windows",
+    "bulk snapshot-transfer latency exception",
+    "real keybox attestation",
+    "57 publisher APK binaries",
+    "legal/contact/retention values"
+  ],
+  "pending_owner_deployment_actions": [
+    "publish updated firestore.rules and web build to Firebase",
+    "enable ZELODROID_ADMIN_MFA_REQUIRED in production and enroll owner TOTP",
+    "host Grafana/Prometheus from infra/observability",
+    "configure production WAL archive/dump targets and cross-region replication",
+    "annual third-party penetration test (Phase 10)"
+  ]
+}

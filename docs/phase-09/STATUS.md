@@ -1,6 +1,8 @@
 # Phase 9 — Security hardening, subscription and production readiness
 
-**Current status (2026-12-22): Steps 1–9 complete; Steps 10–11 verified locally, CI rerun pending.**
+**Current status (2026-12-22): PHASE 9 COMPLETE — Steps 1–13 verified, final acceptance green.**
+Final ARM64 acceptance run `51025609200` (commit `ccf2425`): control-plane
+regression and artifact-replication jobs both succeeded.
 Baseline: Phase 8 Steps 1–10 software and lab acceptance complete, final ARM64
 run `50776365217` (commit `d054335`, 2026-12-21). Product/lab mirrors verified
 in sync at Phase 9 start (content-identical; line-ending differences only).
@@ -415,3 +417,58 @@ forged-signature JWT 401, revoked access token 401, refresh-token replay 401,
 service-account scope escalation 403, unauthenticated 401. Local test green.
 
 Steps 1–9 complete. Steps 10–11 CI rerun pending.
+
+## Step 12 — Remediation (2026-12-22)
+
+Every defect found during Phase 9 was root-caused and fixed, or explicitly
+owner-accepted with a tracked disposition:
+
+| Finding | Disposition | Fix commit / evidence |
+|---|---|---|
+| Product test helpers lagged lab activation-TTL signature (Step 2 CI fail 51008180646) | Fixed | backport + alignment, run 51009176944 |
+| 18 lab-only Phase 7/8 test files missing from product | Fixed | backported; full parity restored |
+| Test harness configs lacked DeviceRateLimit (Step 3 CI fail 51010683295) | Fixed | explicit limits, run 51012747895 |
+| Policy history lacked append-only triggers and audit rows | Fixed | migration 00025 + policies.go, run 51015135047 |
+| TOTP secrets stored plaintext | Fixed | secretstore encryption at rest, run 51013475681 |
+| `secrets/` gitignore would hide the provider package | Fixed | package named `secretstore`; ignore rule untouched |
+| `minio/minio:latest` no longer published (Step 10 CI fail 51022939905) | Fixed | digest-pinned SeaweedFS fixture (Phase 8 pattern) |
+| S3 fixture readiness window too short (run 51023763289) | Fixed | 120s wait + container diagnostics |
+| PT-01 privileged Redroid phone containers | Owner-accepted residual risk | dedicated-host mitigation; third-party test in Phase 10 |
+| PT-02 ephemeral privileged wiring helpers | Accepted | `--rm`, no tenant code path |
+
+No unremediated, unaccepted finding remains. Production deployment inputs
+(real provider, keybox, publisher APKs, legal values, physical hosts) remain
+owner-supplied and are not Phase 9 defects.
+
+## Step 13 — Final acceptance and close-out audit (2026-12-22)
+
+**Final green workflow: [run 51025609200](https://github.com/hostinger348/redroid-arm-testing/actions/runs/51025609200),
+commit `ccf2425`.** Both jobs succeeded on `ubuntu-24.04-arm`:
+
+| Job | Result |
+|---|---|
+| control-plane-regression | Full suite green: RBAC matrix (186 checks), rate limits, audit coverage/immutability, MFA recovery + mutation gate, secretstore, logredact, Grafana drift guard, pentest auth-bypass |
+| artifact-replication | 2 objects replicated between pinned SeaweedFS fixtures, counts verified, content byte-for-byte identical |
+
+Close-out audit:
+- Contract re-read: Coding Guide Phase 9, Fleet Addendum Part 9, Product Plan
+  Section 14 — every deliverable mapped to an implementation and a regression
+  or recorded owner deferral (subscription/web issuance added per owner).
+- Product/lab parity: **40 Phase 9 files identical** (implementation, tests,
+  migrations, infra, docs). Web portal and firestore.rules remain product-only
+  by established practice; verified locally (89/89 unit, 25/25 rules).
+- Step acceptance runs: 51009176944 (RBAC), 51012747895 (rate limits),
+  51013475681 (secretstore), 51015135047 (audit), 51019470139 (MFA),
+  51020832297 (Grafana), 51022256169 (redaction), 51025609200 (final).
+- Local drill: 5-second restore, WAL archiving verified.
+- Findings PT-01/PT-02 owner-accepted; remediation ledger complete.
+
+Evidence: `qa-evidence/phase9-final-run-51025609200/` (both job logs + final
+summary) plus per-step evidence directories.
+
+**Phase 9 is complete for the owner-agreed scope.** Owner-deferred production
+items from Phase 8 remain deferred. Pending owner deployment actions: publish
+Firestore rules + web build, enable production MFA and enroll the owner,
+host Grafana/Prometheus, configure production backup/replication targets,
+annual third-party pen test (Phase 10). Next phase: Phase 10 production
+deployment.

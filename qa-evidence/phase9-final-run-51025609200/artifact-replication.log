@@ -1,0 +1,218 @@
+﻿2026-12-22T09:45:05.7067642Z Current runner version: '2.338.2'
+2026-12-22T09:45:05.7100925Z ##[group]Runner Image Provisioner
+2026-12-22T09:45:05.7101921Z Hosted Compute Agent
+2026-12-22T09:45:05.7102724Z Version: 20261207.648
+2026-12-22T09:45:05.7103417Z Commit: 28fb6ac5947595b6550f32bd231881ac121b6eb5
+2026-12-22T09:45:05.7104193Z Build Date: 2026-12-07T12:11:09Z
+2026-12-22T09:45:05.7105016Z Worker ID: {06d75bb2-60af-4595-ac57-26744afa7403}
+2026-12-22T09:45:05.7105790Z Region: eastus2
+2026-12-22T09:45:05.7106436Z Cloud: Azure
+2026-12-22T09:45:05.7106986Z ##[endgroup]
+2026-12-22T09:45:05.7109642Z ##[group]Operating System
+2026-12-22T09:45:05.7110512Z Ubuntu
+2026-12-22T09:45:05.7111053Z 24.04.5
+2026-12-22T09:45:05.7111650Z LTS
+2026-12-22T09:45:05.7112208Z ##[endgroup]
+2026-12-22T09:45:05.7112841Z ##[group]Runner Image
+2026-12-22T09:45:05.7113751Z Image: ubuntu-24.04-arm
+2026-12-22T09:45:05.7114390Z Version: 20261213.212.1
+2026-12-22T09:45:05.7116096Z Included Software: https://github.com/actions/runner-images/blob/ubuntu24-arm64/20261213.212/images/ubuntu/Ubuntu2404-Arm64-Readme.md
+2026-12-22T09:45:05.7117729Z Image Release: https://github.com/actions/runner-images/releases/tag/ubuntu24-arm64%2F20261213.212
+2026-12-22T09:45:05.7118820Z ##[endgroup]
+2026-12-22T09:45:05.7120250Z ##[group]GITHUB_TOKEN Permissions
+2026-12-22T09:45:05.7124059Z Contents: read
+2026-12-22T09:45:05.7124778Z Metadata: read
+2026-12-22T09:45:05.7125469Z ##[endgroup]
+2026-12-22T09:45:05.7128424Z Secret source: Actions
+2026-12-22T09:45:05.7129920Z Cache mode: write
+2026-12-22T09:45:05.7131086Z Prepare workflow directory
+2026-12-22T09:45:05.7560159Z Prepare all required actions
+2026-12-22T09:45:05.7613135Z Getting action download info
+2026-12-22T09:45:06.0568574Z Download action repository 'actions/checkout@v4' (SHA:11d5960a326750d5838078e36cf38b85af677262)
+2026-12-22T09:45:06.2644075Z Complete job name: artifact-replication
+2026-12-22T09:45:06.3638121Z ##[group]Run actions/checkout@v4
+2026-12-22T09:45:06.3639882Z with:
+2026-12-22T09:45:06.3640843Z   repository: hostinger348/redroid-arm-testing
+2026-12-22T09:45:06.3644839Z   token: ***
+2026-12-22T09:45:06.3645477Z   ssh-strict: true
+2026-12-22T09:45:06.3646067Z   ssh-user: git
+2026-12-22T09:45:06.3646662Z   persist-credentials: true
+2026-12-22T09:45:06.3647465Z   clean: true
+2026-12-22T09:45:06.3648128Z   sparse-checkout-cone-mode: true
+2026-12-22T09:45:06.3648907Z   fetch-depth: 1
+2026-12-22T09:45:06.3649804Z   fetch-tags: false
+2026-12-22T09:45:06.3650428Z   show-progress: true
+2026-12-22T09:45:06.3651138Z   lfs: false
+2026-12-22T09:45:06.3651745Z   submodules: false
+2026-12-22T09:45:06.3652395Z   set-safe-directory: true
+2026-12-22T09:45:06.3653047Z   allow-unsafe-pr-checkout: false
+2026-12-22T09:45:06.3654263Z ##[endgroup]
+2026-12-22T09:45:06.4579321Z Syncing repository: hostinger348/redroid-arm-testing
+2026-12-22T09:45:06.4581998Z ##[group]Getting Git version info
+2026-12-22T09:45:06.4583316Z Working directory is '/home/runner/work/redroid-arm-testing/redroid-arm-testing'
+2026-12-22T09:45:06.4584793Z [command]/usr/bin/git version
+2026-12-22T09:45:06.4663333Z git version 2.56.1
+2026-12-22T09:45:06.4683002Z ##[endgroup]
+2026-12-22T09:45:06.4700945Z Temporarily overriding HOME='/home/runner/work/_temp/5f6d5db0-01d3-44da-9ced-574bd64f83ed' before making global git config changes
+2026-12-22T09:45:06.4702728Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-22T09:45:06.4704487Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/redroid-arm-testing/redroid-arm-testing
+2026-12-22T09:45:06.4743465Z Deleting the contents of '/home/runner/work/redroid-arm-testing/redroid-arm-testing'
+2026-12-22T09:45:06.4754236Z ##[group]Initializing the repository
+2026-12-22T09:45:06.4755655Z [command]/usr/bin/git init /home/runner/work/redroid-arm-testing/redroid-arm-testing
+2026-12-22T09:45:06.4905362Z hint: Using 'master' as the name for the initial branch. This default branch name
+2026-12-22T09:45:06.4907215Z hint: will change to "main" in Git 3.0. To configure the initial branch name
+2026-12-22T09:45:06.4909214Z hint: to use in all of your new repositories, which will suppress this warning,
+2026-12-22T09:45:06.4910496Z hint: call:
+2026-12-22T09:45:06.4911225Z hint:
+2026-12-22T09:45:06.4912180Z hint: 	git config --global init.defaultBranch <name>
+2026-12-22T09:45:06.4913047Z hint:
+2026-12-22T09:45:06.4913902Z hint: Names commonly chosen instead of 'master' are 'main', 'trunk' and
+2026-12-22T09:45:06.4915177Z hint: 'development'. The just-created branch can be renamed via this command:
+2026-12-22T09:45:06.4916186Z hint:
+2026-12-22T09:45:06.4916963Z hint: 	git branch -m <name>
+2026-12-22T09:45:06.4917771Z hint:
+2026-12-22T09:45:06.4919494Z hint: Disable this message with "git config set advice.defaultBranchName false"
+2026-12-22T09:45:06.4921978Z Initialized empty Git repository in /home/runner/work/redroid-arm-testing/redroid-arm-testing/.git/
+2026-12-22T09:45:06.4925054Z [command]/usr/bin/git remote add origin https://github.com/hostinger348/redroid-arm-testing
+2026-12-22T09:45:06.4997248Z ##[endgroup]
+2026-12-22T09:45:06.4998866Z ##[group]Disabling automatic garbage collection
+2026-12-22T09:45:06.5000664Z [command]/usr/bin/git config --local gc.auto 0
+2026-12-22T09:45:06.5029808Z ##[endgroup]
+2026-12-22T09:45:06.5030848Z ##[group]Setting up auth
+2026-12-22T09:45:06.5038204Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-22T09:45:06.5073432Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-22T09:45:06.5472775Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-22T09:45:06.5509441Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-22T09:45:06.5747036Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-22T09:45:06.5784315Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-22T09:45:06.6044639Z [command]/usr/bin/git config --local http.https://github.com/.extraheader AUTHORIZATION: basic ***
+2026-12-22T09:45:06.6095998Z ##[endgroup]
+2026-12-22T09:45:06.6097358Z ##[group]Fetching the repository
+2026-12-22T09:45:06.6104987Z [command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +ccf2425167638be8e0fc70d41a2cdb62017041af:refs/remotes/origin/phase9-hardening
+2026-12-22T09:45:07.3830537Z From https://github.com/hostinger348/redroid-arm-testing
+2026-12-22T09:45:07.3832105Z  * [new ref]         ccf2425167638be8e0fc70d41a2cdb62017041af -> origin/phase9-hardening
+2026-12-22T09:45:07.3843262Z ##[endgroup]
+2026-12-22T09:45:07.3844653Z ##[group]Determining the checkout info
+2026-12-22T09:45:07.3845984Z ##[endgroup]
+2026-12-22T09:45:07.3846921Z [command]/usr/bin/git sparse-checkout disable
+2026-12-22T09:45:07.3905582Z [command]/usr/bin/git config --local --unset-all extensions.worktreeConfig
+2026-12-22T09:45:07.3944673Z ##[group]Checking out the ref
+2026-12-22T09:45:07.3948288Z [command]/usr/bin/git checkout --progress --force -B phase9-hardening refs/remotes/origin/phase9-hardening
+2026-12-22T09:45:07.4498325Z Switched to a new branch 'phase9-hardening'
+2026-12-22T09:45:07.4500414Z branch 'phase9-hardening' set up to track 'origin/phase9-hardening'.
+2026-12-22T09:45:07.4511504Z ##[endgroup]
+2026-12-22T09:45:07.4560003Z [command]/usr/bin/git log -1 --format=%H
+2026-12-22T09:45:07.4585979Z ccf2425167638be8e0fc70d41a2cdb62017041af
+2026-12-22T09:45:07.4867189Z ##[group]Run set -euo pipefail
+2026-12-22T09:45:07.4868865Z [36;1mset -euo pipefail[0m
+2026-12-22T09:45:07.4871769Z [36;1mprintf '{"identities":[{"name":"src","credentials":[{"accessKey":"srcaccess","secretKey":"srcsecret123"}],"actions":["Admin","Read","Write","List","Tagging"]}]}' > "$RUNNER_TEMP/s3-src.json"[0m
+2026-12-22T09:45:07.4876042Z [36;1mprintf '{"identities":[{"name":"dst","credentials":[{"accessKey":"dstaccess","secretKey":"dstsecret123"}],"actions":["Admin","Read","Write","List","Tagging"]}]}' > "$RUNNER_TEMP/s3-dst.json"[0m
+2026-12-22T09:45:07.4881273Z [36;1mdocker run -d --name phase9-s3-src -p 127.0.0.1:9000:9000 -v "$RUNNER_TEMP/s3-src.json:/etc/seaweedfs/s3.json:ro" chrislusf/seaweedfs@sha256:e4e570cd727558979068815dab8ab2a21c125d7f84aa5c90500f279735ee0674 server -s3 -filer -s3.port=9000 -ip.bind=0.0.0.0 -dir=/data -s3.config=/etc/seaweedfs/s3.json[0m
+2026-12-22T09:45:07.4887169Z [36;1mdocker run -d --name phase9-s3-dst -p 127.0.0.1:9001:9000 -v "$RUNNER_TEMP/s3-dst.json:/etc/seaweedfs/s3.json:ro" chrislusf/seaweedfs@sha256:e4e570cd727558979068815dab8ab2a21c125d7f84aa5c90500f279735ee0674 server -s3 -filer -s3.port=9000 -ip.bind=0.0.0.0 -dir=/data -s3.config=/etc/seaweedfs/s3.json[0m
+2026-12-22T09:45:07.4890849Z [36;1mfor port in 9000 9001; do[0m
+2026-12-22T09:45:07.4891863Z [36;1m  ready=0[0m
+2026-12-22T09:45:07.4892811Z [36;1m  for _ in $(seq 1 60); do[0m
+2026-12-22T09:45:07.4894286Z [36;1m    if curl -sS "http://127.0.0.1:$port/" >/dev/null 2>&1; then ready=1; break; fi[0m
+2026-12-22T09:45:07.4895627Z [36;1m    sleep 2[0m
+2026-12-22T09:45:07.4896522Z [36;1m  done[0m
+2026-12-22T09:45:07.4897337Z [36;1m  if [ "$ready" != 1 ]; then[0m
+2026-12-22T09:45:07.4898915Z [36;1m    docker ps -a[0m
+2026-12-22T09:45:07.4900239Z [36;1m    docker logs phase9-s3-src 2>&1 | tail -20[0m
+2026-12-22T09:45:07.4901561Z [36;1m    docker logs phase9-s3-dst 2>&1 | tail -20[0m
+2026-12-22T09:45:07.4902788Z [36;1m    exit 1[0m
+2026-12-22T09:45:07.4903663Z [36;1m  fi[0m
+2026-12-22T09:45:07.4904526Z [36;1mdone[0m
+2026-12-22T09:45:07.4946813Z shell: /usr/bin/bash -e {0}
+2026-12-22T09:45:07.4948322Z ##[endgroup]
+2026-12-22T09:45:07.5997170Z Unable to find image 'chrislusf/seaweedfs@sha256:e4e570cd727558979068815dab8ab2a21c125d7f84aa5c90500f279735ee0674' locally
+2026-12-22T09:45:07.8246632Z docker.io/chrislusf/seaweedfs@sha256:e4e570cd727558979068815dab8ab2a21c125d7f84aa5c90500f279735ee0674: Pulling from chrislusf/seaweedfs
+2026-12-22T09:45:07.8263519Z 6e771e15690e: Pulling fs layer
+2026-12-22T09:45:07.8265134Z bc15e1f63882: Pulling fs layer
+2026-12-22T09:45:07.8265830Z 1fe3bf2da1e9: Pulling fs layer
+2026-12-22T09:45:07.8266266Z ae1b8905dea3: Pulling fs layer
+2026-12-22T09:45:07.8266694Z 95a22640d85e: Pulling fs layer
+2026-12-22T09:45:07.8267144Z 9532eb30592d: Pulling fs layer
+2026-12-22T09:45:07.8267561Z 99b87bf4c4c5: Pulling fs layer
+2026-12-22T09:45:07.8267979Z 4f4fb700ef54: Pulling fs layer
+2026-12-22T09:45:07.8268349Z ae1b8905dea3: Waiting
+2026-12-22T09:45:07.8268800Z 95a22640d85e: Waiting
+2026-12-22T09:45:07.8269627Z 9532eb30592d: Waiting
+2026-12-22T09:45:07.8269984Z 99b87bf4c4c5: Waiting
+2026-12-22T09:45:07.8270303Z 4f4fb700ef54: Waiting
+2026-12-22T09:45:07.8796511Z 1fe3bf2da1e9: Verifying Checksum
+2026-12-22T09:45:07.8799202Z 1fe3bf2da1e9: Download complete
+2026-12-22T09:45:07.9163936Z 6e771e15690e: Download complete
+2026-12-22T09:45:07.9368566Z ae1b8905dea3: Verifying Checksum
+2026-12-22T09:45:07.9370040Z ae1b8905dea3: Download complete
+2026-12-22T09:45:07.9722750Z 95a22640d85e: Verifying Checksum
+2026-12-22T09:45:07.9726498Z 95a22640d85e: Download complete
+2026-12-22T09:45:08.0288614Z 99b87bf4c4c5: Verifying Checksum
+2026-12-22T09:45:08.0290813Z 99b87bf4c4c5: Download complete
+2026-12-22T09:45:08.0329525Z 9532eb30592d: Verifying Checksum
+2026-12-22T09:45:08.0331409Z 9532eb30592d: Download complete
+2026-12-22T09:45:08.0490467Z bc15e1f63882: Verifying Checksum
+2026-12-22T09:45:08.0491190Z bc15e1f63882: Download complete
+2026-12-22T09:45:08.0658070Z 6e771e15690e: Pull complete
+2026-12-22T09:45:08.0780854Z 4f4fb700ef54: Verifying Checksum
+2026-12-22T09:45:08.0781470Z 4f4fb700ef54: Download complete
+2026-12-22T09:45:10.8717636Z bc15e1f63882: Pull complete
+2026-12-22T09:45:10.8833814Z 1fe3bf2da1e9: Pull complete
+2026-12-22T09:45:10.8949471Z ae1b8905dea3: Pull complete
+2026-12-22T09:45:10.9075555Z 95a22640d85e: Pull complete
+2026-12-22T09:45:10.9408680Z 9532eb30592d: Pull complete
+2026-12-22T09:45:10.9526131Z 99b87bf4c4c5: Pull complete
+2026-12-22T09:45:10.9625798Z 4f4fb700ef54: Pull complete
+2026-12-22T09:45:10.9807311Z Digest: sha256:e4e570cd727558979068815dab8ab2a21c125d7f84aa5c90500f279735ee0674
+2026-12-22T09:45:10.9815926Z Status: Downloaded newer image for chrislusf/seaweedfs@sha256:e4e570cd727558979068815dab8ab2a21c125d7f84aa5c90500f279735ee0674
+2026-12-22T09:45:10.9974172Z 0204a60ad537e638b6306f2536c7c16a6a27c68425076abcbe3e2f05ff4081b9
+2026-12-22T09:45:11.2151783Z fd963a2b1a72813b73a3bb33addb19d88c378aaa7175fc5c9aa49d7a2e4bd6fd
+2026-12-22T09:45:35.4302725Z ##[group]Run set -euo pipefail
+2026-12-22T09:45:35.4303210Z [36;1mset -euo pipefail[0m
+2026-12-22T09:45:35.4303824Z [36;1maws --endpoint-url http://127.0.0.1:9000 s3 mb s3://zelodroid-artifacts[0m
+2026-12-22T09:45:35.4304446Z [36;1mAWS_ACCESS_KEY_ID=dstaccess AWS_SECRET_ACCESS_KEY=dstsecret123 \[0m
+2026-12-22T09:45:35.4305063Z [36;1m  aws --endpoint-url http://127.0.0.1:9001 s3 mb s3://zelodroid-artifacts-replica[0m
+2026-12-22T09:45:35.4305668Z [36;1mecho "tenant-a report payload" > report.json[0m
+2026-12-22T09:45:35.4306038Z [36;1mecho "tenant-a junit payload" > junit.xml[0m
+2026-12-22T09:45:35.4306623Z [36;1maws --endpoint-url http://127.0.0.1:9000 s3 cp report.json s3://zelodroid-artifacts/tenant-a/report.json[0m
+2026-12-22T09:45:35.4307387Z [36;1maws --endpoint-url http://127.0.0.1:9000 s3 cp junit.xml s3://zelodroid-artifacts/tenant-a/junit.xml[0m
+2026-12-22T09:45:35.4308351Z [36;1mbash infra/backup/artifact-replicate.sh http://127.0.0.1:9000 zelodroid-artifacts http://127.0.0.1:9001 zelodroid-artifacts-replica[0m
+2026-12-22T09:45:35.4309585Z [36;1mAWS_ACCESS_KEY_ID=dstaccess AWS_SECRET_ACCESS_KEY=dstsecret123 \[0m
+2026-12-22T09:45:35.4310309Z [36;1m  aws --endpoint-url http://127.0.0.1:9001 s3 cp s3://zelodroid-artifacts-replica/tenant-a/report.json replica-report.json[0m
+2026-12-22T09:45:35.4311096Z [36;1mcmp report.json replica-report.json[0m
+2026-12-22T09:45:35.4347183Z shell: /usr/bin/bash -e {0}
+2026-12-22T09:45:35.4347588Z env:
+2026-12-22T09:45:35.4347890Z   AWS_ACCESS_KEY_ID: srcaccess
+2026-12-22T09:45:35.4348238Z   AWS_SECRET_ACCESS_KEY: srcsecret123
+2026-12-22T09:45:35.4348547Z   AWS_DEFAULT_REGION: us-east-1
+2026-12-22T09:45:35.4348932Z   AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+2026-12-22T09:45:35.4349700Z   AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+2026-12-22T09:45:35.4350036Z   SRC_ACCESS_KEY: srcaccess
+2026-12-22T09:45:35.4350378Z   SRC_SECRET_KEY: srcsecret123
+2026-12-22T09:45:35.4350651Z   DST_ACCESS_KEY: dstaccess
+2026-12-22T09:45:35.4351011Z   DST_SECRET_KEY: dstsecret123
+2026-12-22T09:45:35.4351331Z ##[endgroup]
+2026-12-22T09:45:36.4471798Z make_bucket: zelodroid-artifacts
+2026-12-22T09:45:37.0512632Z make_bucket: zelodroid-artifacts-replica
+2026-12-22T09:45:37.8998827Z Completed 24 Bytes/24 Bytes (112 Bytes/s) with 1 file(s) remaining
+2026-12-22T09:45:37.8999622Z upload: ./report.json to s3://zelodroid-artifacts/tenant-a/report.json
+2026-12-22T09:45:38.5430347Z Completed 23 Bytes/23 Bytes (2.7 KiB/s) with 1 file(s) remaining
+2026-12-22T09:45:38.5431887Z upload: ./junit.xml to s3://zelodroid-artifacts/tenant-a/junit.xml
+2026-12-22T09:45:41.2968270Z {"replicated":true,"objects":2}
+2026-12-22T09:45:41.8334020Z Completed 24 Bytes/24 Bytes (5.1 KiB/s) with 1 file(s) remaining
+2026-12-22T09:45:41.8343493Z download: s3://zelodroid-artifacts-replica/tenant-a/report.json to ./replica-report.json
+2026-12-22T09:45:41.9695395Z Post job cleanup.
+2026-12-22T09:45:42.0487078Z [command]/usr/bin/git version
+2026-12-22T09:45:42.0528250Z git version 2.56.1
+2026-12-22T09:45:42.0566098Z Temporarily overriding HOME='/home/runner/work/_temp/ebdacc5f-5654-463a-91b7-047d4cf88812' before making global git config changes
+2026-12-22T09:45:42.0568026Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-22T09:45:42.0571776Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/redroid-arm-testing/redroid-arm-testing
+2026-12-22T09:45:42.0615486Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-22T09:45:42.0655645Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-22T09:45:42.0932069Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-22T09:45:42.0960724Z http.https://github.com/.extraheader
+2026-12-22T09:45:42.0970648Z [command]/usr/bin/git config --local --unset-all http.https://github.com/.extraheader
+2026-12-22T09:45:42.1020115Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-22T09:45:42.1268482Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-22T09:45:42.1302706Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-22T09:45:42.1713017Z Cleaning up orphan processes
+2026-12-22T09:45:42.2248423Z ##[warning]Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/checkout@v4. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/

@@ -1,0 +1,507 @@
+﻿2026-12-22T09:45:04.8936433Z Current runner version: '2.338.2'
+2026-12-22T09:45:04.8953450Z ##[group]Runner Image Provisioner
+2026-12-22T09:45:04.8954091Z Hosted Compute Agent
+2026-12-22T09:45:04.8954526Z Version: 20261207.648
+2026-12-22T09:45:04.8954996Z Commit: 28fb6ac5947595b6550f32bd231881ac121b6eb5
+2026-12-22T09:45:04.8955497Z Build Date: 2026-12-07T12:11:09Z
+2026-12-22T09:45:04.8955962Z Worker ID: {6950c8fa-e389-444f-965c-68bce2e06785}
+2026-12-22T09:45:04.8956482Z Region: eastus
+2026-12-22T09:45:04.8956887Z Cloud: Azure
+2026-12-22T09:45:04.8957314Z ##[endgroup]
+2026-12-22T09:45:04.8958163Z ##[group]Operating System
+2026-12-22T09:45:04.8958574Z Ubuntu
+2026-12-22T09:45:04.8959029Z 24.04.5
+2026-12-22T09:45:04.8959413Z LTS
+2026-12-22T09:45:04.8959794Z ##[endgroup]
+2026-12-22T09:45:04.8960180Z ##[group]Runner Image
+2026-12-22T09:45:04.8960606Z Image: ubuntu-24.04-arm
+2026-12-22T09:45:04.8961248Z Version: 20261213.212.1
+2026-12-22T09:45:04.8962191Z Included Software: https://github.com/actions/runner-images/blob/ubuntu24-arm64/20261213.212/images/ubuntu/Ubuntu2404-Arm64-Readme.md
+2026-12-22T09:45:04.8963368Z Image Release: https://github.com/actions/runner-images/releases/tag/ubuntu24-arm64%2F20261213.212
+2026-12-22T09:45:04.8964044Z ##[endgroup]
+2026-12-22T09:45:04.8964865Z ##[group]GITHUB_TOKEN Permissions
+2026-12-22T09:45:04.8966353Z Contents: read
+2026-12-22T09:45:04.8966788Z Metadata: read
+2026-12-22T09:45:04.8967173Z ##[endgroup]
+2026-12-22T09:45:04.8968625Z Secret source: Actions
+2026-12-22T09:45:04.8969252Z Cache mode: write
+2026-12-22T09:45:04.8969737Z Prepare workflow directory
+2026-12-22T09:45:04.9254695Z Prepare all required actions
+2026-12-22T09:45:04.9287841Z Getting action download info
+2026-12-22T09:45:05.1652749Z Download action repository 'actions/checkout@v4' (SHA:11d5960a326750d5838078e36cf38b85af677262)
+2026-12-22T09:45:05.2735131Z Download action repository 'actions/setup-go@v5' (SHA:40f1582b2485089dde7abd97c1529aa768e1baff)
+2026-12-22T09:45:05.5212262Z Complete job name: control-plane-regression
+2026-12-22T09:45:05.5560468Z ##[group]Checking docker version
+2026-12-22T09:45:05.5568516Z ##[command]/usr/bin/docker version --format '{{.Server.APIVersion}}'
+2026-12-22T09:45:05.6074538Z '1.48'
+2026-12-22T09:45:05.6080409Z Docker daemon API version: '1.48'
+2026-12-22T09:45:05.6081024Z ##[command]/usr/bin/docker version --format '{{.Client.APIVersion}}'
+2026-12-22T09:45:05.6193854Z '1.48'
+2026-12-22T09:45:05.6202534Z Docker client API version: '1.48'
+2026-12-22T09:45:05.6207561Z ##[endgroup]
+2026-12-22T09:45:05.6209257Z ##[group]Clean up resources from previous jobs
+2026-12-22T09:45:05.6212671Z ##[command]/usr/bin/docker ps --all --quiet --no-trunc --filter "label=f5257e"
+2026-12-22T09:45:05.6310722Z ##[command]/usr/bin/docker network prune --force --filter "label=f5257e"
+2026-12-22T09:45:05.6407547Z ##[endgroup]
+2026-12-22T09:45:05.6408065Z ##[group]Create local container network
+2026-12-22T09:45:05.6414626Z ##[command]/usr/bin/docker network create --label f5257e github_network_b465f1701e9a4d33988bcbefe4c30270
+2026-12-22T09:45:05.6715286Z 44fec4f81d693765389e0d4b48739e9572e9cea60a44b9ccf3f8999a0edfb18c
+2026-12-22T09:45:05.6730031Z ##[endgroup]
+2026-12-22T09:45:05.6750285Z ##[group]Starting postgres service container
+2026-12-22T09:45:05.6764088Z ##[command]/usr/bin/docker pull postgres:16
+2026-12-22T09:45:05.9430045Z 16: Pulling from library/postgres
+2026-12-22T09:45:06.0087021Z 9ecb652be573: Pulling fs layer
+2026-12-22T09:45:06.0087729Z f065985907d8: Pulling fs layer
+2026-12-22T09:45:06.0088422Z a599c921e0fb: Pulling fs layer
+2026-12-22T09:45:06.0088891Z fb3deb895c01: Pulling fs layer
+2026-12-22T09:45:06.0089400Z 9e32a1170822: Pulling fs layer
+2026-12-22T09:45:06.0089904Z be8c2f2ee40b: Pulling fs layer
+2026-12-22T09:45:06.0090423Z 937903ebedee: Pulling fs layer
+2026-12-22T09:45:06.0090925Z 4c5f9aa6a75a: Pulling fs layer
+2026-12-22T09:45:06.0091383Z 3cbe81d18a75: Pulling fs layer
+2026-12-22T09:45:06.0091858Z df17e8c1b552: Pulling fs layer
+2026-12-22T09:45:06.0092370Z f9f5dd79b444: Pulling fs layer
+2026-12-22T09:45:06.0092877Z 27d709d941ee: Pulling fs layer
+2026-12-22T09:45:06.0093777Z a1d1769a002c: Pulling fs layer
+2026-12-22T09:45:06.0094281Z 4c5f9aa6a75a: Waiting
+2026-12-22T09:45:06.0094709Z 3cbe81d18a75: Waiting
+2026-12-22T09:45:06.0095150Z df17e8c1b552: Waiting
+2026-12-22T09:45:06.0095578Z f9f5dd79b444: Waiting
+2026-12-22T09:45:06.0096404Z 27d709d941ee: Waiting
+2026-12-22T09:45:06.0096859Z a1d1769a002c: Waiting
+2026-12-22T09:45:06.0097266Z 9e32a1170822: Waiting
+2026-12-22T09:45:06.0097707Z be8c2f2ee40b: Waiting
+2026-12-22T09:45:06.0098116Z 937903ebedee: Waiting
+2026-12-22T09:45:06.0098519Z fb3deb895c01: Waiting
+2026-12-22T09:45:06.1129025Z f065985907d8: Download complete
+2026-12-22T09:45:06.1306275Z a599c921e0fb: Download complete
+2026-12-22T09:45:06.1520202Z fb3deb895c01: Verifying Checksum
+2026-12-22T09:45:06.1521123Z fb3deb895c01: Download complete
+2026-12-22T09:45:06.1862559Z 9ecb652be573: Download complete
+2026-12-22T09:45:06.1888404Z 9e32a1170822: Verifying Checksum
+2026-12-22T09:45:06.1889397Z 9e32a1170822: Download complete
+2026-12-22T09:45:06.1959157Z be8c2f2ee40b: Verifying Checksum
+2026-12-22T09:45:06.1960905Z be8c2f2ee40b: Download complete
+2026-12-22T09:45:06.2121407Z 937903ebedee: Download complete
+2026-12-22T09:45:06.2359272Z 4c5f9aa6a75a: Verifying Checksum
+2026-12-22T09:45:06.2360174Z 4c5f9aa6a75a: Download complete
+2026-12-22T09:45:06.2406835Z df17e8c1b552: Verifying Checksum
+2026-12-22T09:45:06.2407828Z df17e8c1b552: Download complete
+2026-12-22T09:45:06.2663741Z f9f5dd79b444: Verifying Checksum
+2026-12-22T09:45:06.2665585Z f9f5dd79b444: Download complete
+2026-12-22T09:45:06.2731011Z 27d709d941ee: Verifying Checksum
+2026-12-22T09:45:06.2731859Z 27d709d941ee: Download complete
+2026-12-22T09:45:06.3024659Z a1d1769a002c: Verifying Checksum
+2026-12-22T09:45:06.3026606Z a1d1769a002c: Download complete
+2026-12-22T09:45:06.5214851Z 3cbe81d18a75: Verifying Checksum
+2026-12-22T09:45:06.5243583Z 3cbe81d18a75: Download complete
+2026-12-22T09:45:06.8181708Z 9ecb652be573: Pull complete
+2026-12-22T09:45:09.7832755Z f065985907d8: Pull complete
+2026-12-22T09:45:09.9574797Z a599c921e0fb: Pull complete
+2026-12-22T09:45:09.9904768Z fb3deb895c01: Pull complete
+2026-12-22T09:45:10.2496140Z 9e32a1170822: Pull complete
+2026-12-22T09:45:10.2892517Z be8c2f2ee40b: Pull complete
+2026-12-22T09:45:10.2976900Z 937903ebedee: Pull complete
+2026-12-22T09:45:10.3038451Z 4c5f9aa6a75a: Pull complete
+2026-12-22T09:45:13.1280000Z 3cbe81d18a75: Pull complete
+2026-12-22T09:45:13.1388128Z df17e8c1b552: Pull complete
+2026-12-22T09:45:13.1448462Z f9f5dd79b444: Pull complete
+2026-12-22T09:45:13.1506285Z 27d709d941ee: Pull complete
+2026-12-22T09:45:13.1572378Z a1d1769a002c: Pull complete
+2026-12-22T09:45:13.1598575Z Digest: sha256:ecbbbb0453093dc78b6b392958709fe7a7c631c1e860f0123ef4938c2c5246ea
+2026-12-22T09:45:13.1608623Z Status: Downloaded newer image for postgres:16
+2026-12-22T09:45:13.1615020Z docker.io/library/postgres:16
+2026-12-22T09:45:13.1675970Z ##[command]/usr/bin/docker create --name e04b7ba0177e4a2bba195ec8c7eb5fc6_postgres16_dfbfae --label f5257e --network github_network_b465f1701e9a4d33988bcbefe4c30270 --network-alias postgres -p 5432:5432 --health-cmd "pg_isready -U zelo -d zelodroid_control_plane_test" --health-interval 5s --health-timeout 5s --health-retries 10 -e "POSTGRES_USER=zelo" -e "POSTGRES_PASSWORD=zelo" -e "POSTGRES_DB=zelodroid_control_plane_test" -e GITHUB_ACTIONS=true -e CI=true postgres:16
+2026-12-22T09:45:13.1840906Z e0a7f75028242fc58896c43352d4a25e368bf39b81df7826ccbde07009414ccf
+2026-12-22T09:45:13.1855977Z ##[command]/usr/bin/docker start e0a7f75028242fc58896c43352d4a25e368bf39b81df7826ccbde07009414ccf
+2026-12-22T09:45:13.3019223Z e0a7f75028242fc58896c43352d4a25e368bf39b81df7826ccbde07009414ccf
+2026-12-22T09:45:13.3032856Z ##[command]/usr/bin/docker ps --all --filter id=e0a7f75028242fc58896c43352d4a25e368bf39b81df7826ccbde07009414ccf --filter status=running --no-trunc --format "{{.ID}} {{.Status}}"
+2026-12-22T09:45:13.3142663Z e0a7f75028242fc58896c43352d4a25e368bf39b81df7826ccbde07009414ccf Up Less than a second (health: starting)
+2026-12-22T09:45:13.3154954Z ##[command]/usr/bin/docker port e0a7f75028242fc58896c43352d4a25e368bf39b81df7826ccbde07009414ccf
+2026-12-22T09:45:13.3243829Z 5432/tcp -> 0.0.0.0:5432
+2026-12-22T09:45:13.3244835Z 5432/tcp -> [::]:5432
+2026-12-22T09:45:13.3274892Z ##[endgroup]
+2026-12-22T09:45:13.3280948Z ##[group]Waiting for all services to be ready
+2026-12-22T09:45:13.3289854Z ##[command]/usr/bin/docker inspect --format="{{if .Config.Healthcheck}}{{print .State.Health.Status}}{{end}}" e0a7f75028242fc58896c43352d4a25e368bf39b81df7826ccbde07009414ccf
+2026-12-22T09:45:13.3376297Z starting
+2026-12-22T09:45:13.3389540Z postgres service is starting, waiting 2 seconds before checking again.
+2026-12-22T09:45:15.3389898Z ##[command]/usr/bin/docker inspect --format="{{if .Config.Healthcheck}}{{print .State.Health.Status}}{{end}}" e0a7f75028242fc58896c43352d4a25e368bf39b81df7826ccbde07009414ccf
+2026-12-22T09:45:15.3483192Z starting
+2026-12-22T09:45:15.3492573Z postgres service is starting, waiting 4 seconds before checking again.
+2026-12-22T09:45:19.7025534Z ##[command]/usr/bin/docker inspect --format="{{if .Config.Healthcheck}}{{print .State.Health.Status}}{{end}}" e0a7f75028242fc58896c43352d4a25e368bf39b81df7826ccbde07009414ccf
+2026-12-22T09:45:19.7120651Z healthy
+2026-12-22T09:45:19.7132494Z postgres service is healthy.
+2026-12-22T09:45:19.7132856Z ##[endgroup]
+2026-12-22T09:45:19.7335516Z ##[group]Run actions/checkout@v4
+2026-12-22T09:45:19.7335866Z with:
+2026-12-22T09:45:19.7336104Z   repository: hostinger348/redroid-arm-testing
+2026-12-22T09:45:19.7338352Z   token: ***
+2026-12-22T09:45:19.7338518Z   ssh-strict: true
+2026-12-22T09:45:19.7338737Z   ssh-user: git
+2026-12-22T09:45:19.7338917Z   persist-credentials: true
+2026-12-22T09:45:19.7339124Z   clean: true
+2026-12-22T09:45:19.7339334Z   sparse-checkout-cone-mode: true
+2026-12-22T09:45:19.7339553Z   fetch-depth: 1
+2026-12-22T09:45:19.7339754Z   fetch-tags: false
+2026-12-22T09:45:19.7339932Z   show-progress: true
+2026-12-22T09:45:19.7340107Z   lfs: false
+2026-12-22T09:45:19.7340357Z   submodules: false
+2026-12-22T09:45:19.7340536Z   set-safe-directory: true
+2026-12-22T09:45:19.7340771Z   allow-unsafe-pr-checkout: false
+2026-12-22T09:45:19.7341062Z env:
+2026-12-22T09:45:19.7341540Z   ZELODROID_TEST_DATABASE_URL: ***127.0.0.1:5432/zelodroid_control_plane_test?sslmode=disable
+2026-12-22T09:45:19.7341935Z ##[endgroup]
+2026-12-22T09:45:19.7991071Z Syncing repository: hostinger348/redroid-arm-testing
+2026-12-22T09:45:19.7992211Z ##[group]Getting Git version info
+2026-12-22T09:45:19.7992633Z Working directory is '/home/runner/work/redroid-arm-testing/redroid-arm-testing'
+2026-12-22T09:45:19.7993304Z [command]/usr/bin/git version
+2026-12-22T09:45:19.8039384Z git version 2.56.1
+2026-12-22T09:45:19.8049440Z ##[endgroup]
+2026-12-22T09:45:19.8059400Z Temporarily overriding HOME='/home/runner/work/_temp/e2c6addd-1495-4bb6-8614-75dbf6ce3286' before making global git config changes
+2026-12-22T09:45:19.8060078Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-22T09:45:19.8062639Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/redroid-arm-testing/redroid-arm-testing
+2026-12-22T09:45:19.8090736Z Deleting the contents of '/home/runner/work/redroid-arm-testing/redroid-arm-testing'
+2026-12-22T09:45:19.8092790Z ##[group]Initializing the repository
+2026-12-22T09:45:19.8095780Z [command]/usr/bin/git init /home/runner/work/redroid-arm-testing/redroid-arm-testing
+2026-12-22T09:45:19.8168232Z hint: Using 'master' as the name for the initial branch. This default branch name
+2026-12-22T09:45:19.8168780Z hint: will change to "main" in Git 3.0. To configure the initial branch name
+2026-12-22T09:45:19.8169374Z hint: to use in all of your new repositories, which will suppress this warning,
+2026-12-22T09:45:19.8169737Z hint: call:
+2026-12-22T09:45:19.8170078Z hint:
+2026-12-22T09:45:19.8170559Z hint: 	git config --global init.defaultBranch <name>
+2026-12-22T09:45:19.8170918Z hint:
+2026-12-22T09:45:19.8171288Z hint: Names commonly chosen instead of 'master' are 'main', 'trunk' and
+2026-12-22T09:45:19.8171985Z hint: 'development'. The just-created branch can be renamed via this command:
+2026-12-22T09:45:19.8172393Z hint:
+2026-12-22T09:45:19.8172695Z hint: 	git branch -m <name>
+2026-12-22T09:45:19.8172980Z hint:
+2026-12-22T09:45:19.8173424Z hint: Disable this message with "git config set advice.defaultBranchName false"
+2026-12-22T09:45:19.8174059Z Initialized empty Git repository in /home/runner/work/redroid-arm-testing/redroid-arm-testing/.git/
+2026-12-22T09:45:19.8176693Z [command]/usr/bin/git remote add origin https://github.com/hostinger348/redroid-arm-testing
+2026-12-22T09:45:19.8208444Z ##[endgroup]
+2026-12-22T09:45:19.8208888Z ##[group]Disabling automatic garbage collection
+2026-12-22T09:45:19.8210884Z [command]/usr/bin/git config --local gc.auto 0
+2026-12-22T09:45:19.8235559Z ##[endgroup]
+2026-12-22T09:45:19.8236065Z ##[group]Setting up auth
+2026-12-22T09:45:19.8242323Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-22T09:45:19.8265763Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-22T09:45:19.8512503Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-22T09:45:19.8538798Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-22T09:45:19.8690388Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-22T09:45:19.8715320Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-22T09:45:19.8864515Z [command]/usr/bin/git config --local http.https://github.com/.extraheader AUTHORIZATION: basic ***
+2026-12-22T09:45:19.8893215Z ##[endgroup]
+2026-12-22T09:45:19.8893532Z ##[group]Fetching the repository
+2026-12-22T09:45:19.8898611Z [command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +ccf2425167638be8e0fc70d41a2cdb62017041af:refs/remotes/origin/phase9-hardening
+2026-12-22T09:45:20.5804206Z From https://github.com/hostinger348/redroid-arm-testing
+2026-12-22T09:45:20.5805401Z  * [new ref]         ccf2425167638be8e0fc70d41a2cdb62017041af -> origin/phase9-hardening
+2026-12-22T09:45:20.5811910Z ##[endgroup]
+2026-12-22T09:45:20.5812469Z ##[group]Determining the checkout info
+2026-12-22T09:45:20.5812860Z ##[endgroup]
+2026-12-22T09:45:20.5813137Z [command]/usr/bin/git sparse-checkout disable
+2026-12-22T09:45:20.5845806Z [command]/usr/bin/git config --local --unset-all extensions.worktreeConfig
+2026-12-22T09:45:20.5869828Z ##[group]Checking out the ref
+2026-12-22T09:45:20.5872017Z [command]/usr/bin/git checkout --progress --force -B phase9-hardening refs/remotes/origin/phase9-hardening
+2026-12-22T09:45:20.6305302Z Switched to a new branch 'phase9-hardening'
+2026-12-22T09:45:20.6307235Z branch 'phase9-hardening' set up to track 'origin/phase9-hardening'.
+2026-12-22T09:45:20.6314258Z ##[endgroup]
+2026-12-22T09:45:20.6346724Z [command]/usr/bin/git log -1 --format=%H
+2026-12-22T09:45:20.6366624Z ccf2425167638be8e0fc70d41a2cdb62017041af
+2026-12-22T09:45:20.6546341Z ##[group]Run actions/setup-go@v5
+2026-12-22T09:45:20.6546563Z with:
+2026-12-22T09:45:20.6546745Z   go-version: 1.27.5
+2026-12-22T09:45:20.6546932Z   check-latest: false
+2026-12-22T09:45:20.6548940Z   token: ***
+2026-12-22T09:45:20.6549155Z   cache: true
+2026-12-22T09:45:20.6549314Z env:
+2026-12-22T09:45:20.6549735Z   ZELODROID_TEST_DATABASE_URL: ***127.0.0.1:5432/zelodroid_control_plane_test?sslmode=disable
+2026-12-22T09:45:20.6550077Z ##[endgroup]
+2026-12-22T09:45:20.7412201Z Setup go version spec 1.27.5
+2026-12-22T09:45:20.7426796Z Found in cache @ /opt/hostedtoolcache/go/1.27.5/arm64
+2026-12-22T09:45:20.7428200Z (node:2434) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+2026-12-22T09:45:20.7429250Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-12-22T09:45:20.7429670Z Added go to the path
+2026-12-22T09:45:20.7431888Z Successfully set up Go version 1.27.5
+2026-12-22T09:45:20.7824241Z [command]/opt/hostedtoolcache/go/1.27.5/arm64/bin/go env GOMODCACHE
+2026-12-22T09:45:20.7856276Z [command]/opt/hostedtoolcache/go/1.27.5/arm64/bin/go env GOCACHE
+2026-12-22T09:45:20.7877925Z /home/runner/go/pkg/mod
+2026-12-22T09:45:20.7893560Z /home/runner/.cache/go-build
+2026-12-22T09:45:20.7932686Z ##[warning]Restore cache failed: Dependencies file is not found in /home/runner/work/redroid-arm-testing/redroid-arm-testing. Supported file pattern: go.sum
+2026-12-22T09:45:20.7951968Z go version go1.27.5 linux/arm64
+2026-12-22T09:45:20.7952129Z 
+2026-12-22T09:45:20.7952463Z ##[group]go env
+2026-12-22T09:45:20.8903932Z AR='ar'
+2026-12-22T09:45:20.8904195Z CC='gcc'
+2026-12-22T09:45:20.8904473Z CGO_CFLAGS='-O2 -g'
+2026-12-22T09:45:20.8904744Z CGO_CPPFLAGS=''
+2026-12-22T09:45:20.8904929Z CGO_CXXFLAGS='-O2 -g'
+2026-12-22T09:45:20.8905118Z CGO_ENABLED='1'
+2026-12-22T09:45:20.8905330Z CGO_FFLAGS='-O2 -g'
+2026-12-22T09:45:20.8905512Z CGO_LDFLAGS='-O2 -g'
+2026-12-22T09:45:20.8905755Z CXX='g++'
+2026-12-22T09:45:20.8905961Z GCCGO='gccgo'
+2026-12-22T09:45:20.8906123Z GO111MODULE=''
+2026-12-22T09:45:20.8906315Z GOARCH='arm64'
+2026-12-22T09:45:20.8906489Z GOARM64='v8.0'
+2026-12-22T09:45:20.8906685Z GOAUTH='netrc'
+2026-12-22T09:45:20.8906873Z GOBIN='/home/runner/go/bin'
+2026-12-22T09:45:20.8907100Z GOCACHE='/home/runner/.cache/go-build'
+2026-12-22T09:45:20.8907347Z GOCACHEPROG=''
+2026-12-22T09:45:20.8907505Z GODEBUG=''
+2026-12-22T09:45:20.8907736Z GOENV='/home/runner/.config/go/env'
+2026-12-22T09:45:20.8907987Z GOEXE=''
+2026-12-22T09:45:20.8908147Z GOEXPERIMENT=''
+2026-12-22T09:45:20.8908338Z GOFIPS140='off'
+2026-12-22T09:45:20.8908502Z GOFLAGS=''
+2026-12-22T09:45:20.8909059Z GOGCCFLAGS='-fPIC -pthread -Wl,--no-gc-sections -fmessage-length=0 -ffile-prefix-map=/tmp/go-build2090557381=/tmp/go-build -gno-record-gcc-switches'
+2026-12-22T09:45:20.8909597Z GOHOSTARCH='arm64'
+2026-12-22T09:45:20.8909778Z GOHOSTOS='linux'
+2026-12-22T09:45:20.8909960Z GOINSECURE=''
+2026-12-22T09:45:20.8910136Z GOMOD='/dev/null'
+2026-12-22T09:45:20.8910362Z GOMODCACHE='/home/runner/go/pkg/mod'
+2026-12-22T09:45:20.8910615Z GONOPROXY=''
+2026-12-22T09:45:20.8910777Z GONOSUMDB=''
+2026-12-22T09:45:20.8910947Z GOOS='linux'
+2026-12-22T09:45:20.8911121Z GOPACKAGESDRIVER=''
+2026-12-22T09:45:20.8911333Z GOPATH='/home/runner/go'
+2026-12-22T09:45:20.8911537Z GOPRIVATE=''
+2026-12-22T09:45:20.8911762Z GOPROXY='https://proxy.golang.org,direct'
+2026-12-22T09:45:20.8912033Z GOROOT='/opt/hostedtoolcache/go/1.27.5/arm64'
+2026-12-22T09:45:20.8912300Z GOSUMDB='sum.golang.org'
+2026-12-22T09:45:20.8912525Z GOTELEMETRY='local'
+2026-12-22T09:45:20.8912766Z GOTELEMETRYDIR='/home/runner/.config/go/telemetry'
+2026-12-22T09:45:20.8913150Z GOTMPDIR=''
+2026-12-22T09:45:20.8913318Z GOTOOLCHAIN='auto'
+2026-12-22T09:45:20.8913616Z GOTOOLDIR='/opt/hostedtoolcache/go/1.27.5/arm64/pkg/tool/linux_arm64'
+2026-12-22T09:45:20.8913950Z GOVCS=''
+2026-12-22T09:45:20.8914137Z GOVERSION='go1.27.5'
+2026-12-22T09:45:20.8914336Z GOWORK=''
+2026-12-22T09:45:20.8914503Z PKG_CONFIG='pkg-config'
+2026-12-22T09:45:20.8914889Z 
+2026-12-22T09:45:20.8915341Z ##[endgroup]
+2026-12-22T09:45:20.9010967Z ##[group]Run set -euo pipefail
+2026-12-22T09:45:20.9011253Z [36;1mset -euo pipefail[0m
+2026-12-22T09:45:20.9011508Z [36;1mcd control-plane[0m
+2026-12-22T09:45:20.9011719Z [36;1mgo build ./...[0m
+2026-12-22T09:45:20.9011911Z [36;1mgo vet ./...[0m
+2026-12-22T09:45:20.9034223Z shell: /usr/bin/bash -e {0}
+2026-12-22T09:45:20.9034502Z env:
+2026-12-22T09:45:20.9035061Z   ZELODROID_TEST_DATABASE_URL: ***127.0.0.1:5432/zelodroid_control_plane_test?sslmode=disable
+2026-12-22T09:45:20.9035398Z ##[endgroup]
+2026-12-22T09:45:20.9296783Z go: downloading github.com/google/uuid v1.6.0
+2026-12-22T09:45:20.9308042Z go: downloading github.com/jackc/pgx/v5 v5.13.0
+2026-12-22T09:45:20.9575530Z go: downloading github.com/spf13/cobra v1.8.1
+2026-12-22T09:45:20.9586321Z go: downloading github.com/zalando/go-keyring v0.2.6
+2026-12-22T09:45:20.9759788Z go: downloading go.yaml.in/yaml/v3 v3.0.6
+2026-12-22T09:45:21.0298553Z go: downloading github.com/golang-jwt/jwt/v5 v5.4.0
+2026-12-22T09:45:21.0305720Z go: downloading go.opentelemetry.io/otel/trace v1.47.0
+2026-12-22T09:45:21.0358217Z go: downloading github.com/pressly/goose/v3 v3.30.2
+2026-12-22T09:45:21.0408977Z go: downloading go.opentelemetry.io/otel v1.47.0
+2026-12-22T09:45:21.0468513Z go: downloading github.com/pquerna/otp v1.5.0
+2026-12-22T09:45:21.0820760Z go: downloading golang.org/x/crypto v0.61.0
+2026-12-22T09:45:21.1506591Z go: downloading github.com/santhosh-tekuri/jsonschema/v6 v6.0.3
+2026-12-22T09:45:21.1934444Z go: downloading go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp v1.47.0
+2026-12-22T09:45:21.2022396Z go: downloading go.opentelemetry.io/otel/exporters/otlp/otlptrace v1.47.0
+2026-12-22T09:45:21.2612747Z go: downloading go.opentelemetry.io/otel/sdk v1.47.0
+2026-12-22T09:45:21.2821042Z go: downloading github.com/go-chi/chi/v5 v5.5.0
+2026-12-22T09:45:21.2835687Z go: downloading github.com/gorilla/websocket v1.5.3
+2026-12-22T09:45:21.2968298Z go: downloading github.com/minio/minio-go/v7 v7.0.83
+2026-12-22T09:45:21.3728594Z go: downloading github.com/godbus/dbus/v5 v5.1.0
+2026-12-22T09:45:21.3908776Z go: downloading github.com/spf13/pflag v1.0.5
+2026-12-22T09:45:21.4365790Z go: downloading github.com/jackc/puddle/v2 v2.2.3
+2026-12-22T09:45:21.4399497Z go: downloading github.com/jackc/pgpassfile v1.0.0
+2026-12-22T09:45:21.4404083Z go: downloading github.com/jackc/pgservicefile v0.0.0-20240606120523-5a60cdf6a761
+2026-12-22T09:45:21.4454916Z go: downloading golang.org/x/text v0.45.0
+2026-12-22T09:45:21.4533390Z go: downloading go.uber.org/multierr v1.11.0
+2026-12-22T09:45:21.4997702Z go: downloading github.com/go-logr/logr v1.4.4
+2026-12-22T09:45:21.5123985Z go: downloading go.opentelemetry.io/otel/log v1.47.0
+2026-12-22T09:45:21.5207718Z go: downloading go.opentelemetry.io/otel/metric v1.47.0
+2026-12-22T09:45:21.5345403Z go: downloading go.opentelemetry.io/proto/otlp v1.11.0
+2026-12-22T09:45:21.5451143Z go: downloading google.golang.org/protobuf v1.36.12
+2026-12-22T09:45:21.6780665Z go: downloading golang.org/x/sys v0.51.0
+2026-12-22T09:45:21.7483991Z go: downloading github.com/goccy/go-json v0.10.4
+2026-12-22T09:45:21.7489556Z go: downloading github.com/klauspost/compress v1.20.4
+2026-12-22T09:45:21.7856811Z go: downloading github.com/minio/md5-simd v1.1.2
+2026-12-22T09:45:21.7905994Z go: downloading golang.org/x/net v0.64.0
+2026-12-22T09:45:21.8154378Z go: downloading github.com/go-ini/ini v1.67.0
+2026-12-22T09:45:21.8743732Z go: downloading golang.org/x/sync v0.25.0
+2026-12-22T09:45:21.8921240Z go: downloading github.com/boombuler/barcode v1.0.1-0.20190219062509-6c824513bacc
+2026-12-22T09:45:21.9394047Z go: downloading github.com/mfridman/interpolate v0.2.0
+2026-12-22T09:45:21.9433834Z go: downloading github.com/go-logr/stdr v1.2.2
+2026-12-22T09:45:21.9445682Z go: downloading go.opentelemetry.io/auto/sdk v1.2.1
+2026-12-22T09:45:21.9492871Z go: downloading github.com/cespare/xxhash/v2 v2.3.0
+2026-12-22T09:45:21.9536034Z go: downloading google.golang.org/grpc v1.85.0
+2026-12-22T09:45:22.1442901Z go: downloading github.com/cenkalti/backoff/v5 v5.0.3
+2026-12-22T09:45:22.1443661Z go: downloading github.com/grpc-ecosystem/grpc-gateway/v2 v2.30.0
+2026-12-22T09:45:22.1584778Z go: downloading github.com/dustin/go-humanize v1.1.0
+2026-12-22T09:45:22.1734407Z go: downloading github.com/rs/xid v1.6.0
+2026-12-22T09:45:22.1898315Z go: downloading google.golang.org/genproto/googleapis/rpc v0.0.0-20261110000943-09e21b237f2c
+2026-12-22T09:45:22.2489100Z go: downloading google.golang.org/genproto/googleapis/api v0.0.0-20261110000943-09e21b237f2c
+2026-12-22T09:45:45.2905377Z ##[group]Run set -euo pipefail
+2026-12-22T09:45:45.2905641Z [36;1mset -euo pipefail[0m
+2026-12-22T09:45:45.2906041Z [36;1mcd control-plane[0m
+2026-12-22T09:45:45.2906271Z [36;1mgo test ./... -count=1[0m
+2026-12-22T09:45:45.2925250Z shell: /usr/bin/bash -e {0}
+2026-12-22T09:45:45.2925563Z env:
+2026-12-22T09:45:45.2926160Z   ZELODROID_TEST_DATABASE_URL: ***127.0.0.1:5432/zelodroid_control_plane_test?sslmode=disable
+2026-12-22T09:45:45.2926506Z ##[endgroup]
+2026-12-22T09:45:48.9824547Z ?   	github.com/zelodroid/control-plane/cmd/api	[no test files]
+2026-12-22T09:45:48.9853727Z ?   	github.com/zelodroid/control-plane/cmd/bootstrap	[no test files]
+2026-12-22T09:45:48.9883550Z ?   	github.com/zelodroid/control-plane/cmd/fleet	[no test files]
+2026-12-22T09:45:48.9913453Z ?   	github.com/zelodroid/control-plane/cmd/keygen	[no test files]
+2026-12-22T09:45:48.9943393Z ?   	github.com/zelodroid/control-plane/cmd/license-import	[no test files]
+2026-12-22T09:45:49.0013915Z ?   	github.com/zelodroid/control-plane/cmd/migrate	[no test files]
+2026-12-22T09:45:49.4219016Z ok  	github.com/zelodroid/control-plane/cmd/profile-template	0.015s
+2026-12-22T09:45:49.4225008Z ?   	github.com/zelodroid/control-plane/cmd/profile-validate	[no test files]
+2026-12-22T09:45:49.4225802Z ?   	github.com/zelodroid/control-plane/internal/audit	[no test files]
+2026-12-22T09:45:49.4226404Z ?   	github.com/zelodroid/control-plane/internal/auth	[no test files]
+2026-12-22T09:45:49.4227419Z ?   	github.com/zelodroid/control-plane/internal/backup	[no test files]
+2026-12-22T09:45:49.4228047Z ?   	github.com/zelodroid/control-plane/internal/buildinfo	[no test files]
+2026-12-22T09:45:49.4228585Z ?   	github.com/zelodroid/control-plane/internal/config	[no test files]
+2026-12-22T09:45:49.4230067Z ?   	github.com/zelodroid/control-plane/internal/db	[no test files]
+2026-12-22T09:45:49.4230627Z ?   	github.com/zelodroid/control-plane/internal/events	[no test files]
+2026-12-22T09:46:20.4351086Z ok  	github.com/zelodroid/control-plane/internal/httpapi	30.945s
+2026-12-22T09:46:20.4351671Z ?   	github.com/zelodroid/control-plane/internal/httpx	[no test files]
+2026-12-22T09:46:20.4352312Z ?   	github.com/zelodroid/control-plane/internal/lease	[no test files]
+2026-12-22T09:46:20.4352767Z ?   	github.com/zelodroid/control-plane/internal/license	[no test files]
+2026-12-22T09:46:20.4353453Z ok  	github.com/zelodroid/control-plane/internal/profile	0.056s
+2026-12-22T09:46:20.4353840Z ok  	github.com/zelodroid/control-plane/internal/provider	0.004s
+2026-12-22T09:46:20.4354229Z ?   	github.com/zelodroid/control-plane/internal/telemetry	[no test files]
+2026-12-22T09:46:20.4354660Z ?   	github.com/zelodroid/control-plane/internal/worker	[no test files]
+2026-12-22T09:46:20.4355010Z ok  	github.com/zelodroid/control-plane/logredact	0.007s
+2026-12-22T09:46:20.4355398Z ?   	github.com/zelodroid/control-plane/migrations	[no test files]
+2026-12-22T09:46:20.4355763Z ok  	github.com/zelodroid/control-plane/secretstore	0.003s
+2026-12-22T09:46:20.5373838Z ##[group]Run set -euo pipefail
+2026-12-22T09:46:20.5374135Z [36;1mset -euo pipefail[0m
+2026-12-22T09:46:20.5374359Z [36;1mcd worker-agent[0m
+2026-12-22T09:46:20.5374603Z [36;1mgo test ./... -count=1[0m
+2026-12-22T09:46:20.5391304Z shell: /usr/bin/bash -e {0}
+2026-12-22T09:46:20.5391563Z env:
+2026-12-22T09:46:20.5392095Z   ZELODROID_TEST_DATABASE_URL: ***127.0.0.1:5432/zelodroid_control_plane_test?sslmode=disable
+2026-12-22T09:46:20.5392461Z ##[endgroup]
+2026-12-22T09:46:20.9847609Z ?   	github.com/zelodroid/android-fleet-worker/cmd/agent	[no test files]
+2026-12-22T09:46:22.9130060Z ok  	github.com/zelodroid/android-fleet-worker/internal/agent	1.361s
+2026-12-22T09:46:22.9404884Z ##[group]Run set -euo pipefail
+2026-12-22T09:46:22.9405102Z [36;1mset -euo pipefail[0m
+2026-12-22T09:46:22.9405298Z [36;1mpython3 infra/gateway/fleet/test_redact.py[0m
+2026-12-22T09:46:22.9422827Z shell: /usr/bin/bash -e {0}
+2026-12-22T09:46:22.9423022Z env:
+2026-12-22T09:46:22.9423575Z   ZELODROID_TEST_DATABASE_URL: ***127.0.0.1:5432/zelodroid_control_plane_test?sslmode=disable
+2026-12-22T09:46:22.9423871Z ##[endgroup]
+2026-12-22T09:46:23.0245770Z ....
+2026-12-22T09:46:23.0246063Z ----------------------------------------------------------------------
+2026-12-22T09:46:23.0246335Z Ran 4 tests in 0.000s
+2026-12-22T09:46:23.0246432Z 
+2026-12-22T09:46:23.0246483Z OK
+2026-12-22T09:46:23.0372920Z Post job cleanup.
+2026-12-22T09:46:23.1191739Z (node:12307) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+2026-12-22T09:46:23.1192287Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-12-22T09:46:23.1237969Z [command]/opt/hostedtoolcache/go/1.27.5/arm64/bin/go env GOCACHE
+2026-12-22T09:46:23.1269068Z [command]/opt/hostedtoolcache/go/1.27.5/arm64/bin/go env GOMODCACHE
+2026-12-22T09:46:23.1286897Z /home/runner/.cache/go-build
+2026-12-22T09:46:23.1300777Z /home/runner/go/pkg/mod
+2026-12-22T09:46:23.1303220Z Primary key was not generated. Please check the log messages above for more errors or information
+2026-12-22T09:46:23.1378511Z Post job cleanup.
+2026-12-22T09:46:23.1958985Z [command]/usr/bin/git version
+2026-12-22T09:46:23.1987251Z git version 2.56.1
+2026-12-22T09:46:23.2006981Z Temporarily overriding HOME='/home/runner/work/_temp/f33b449f-96cd-4399-8f7e-647dce2060bc' before making global git config changes
+2026-12-22T09:46:23.2007651Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-22T09:46:23.2009925Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/redroid-arm-testing/redroid-arm-testing
+2026-12-22T09:46:23.2039824Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-22T09:46:23.2063492Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-22T09:46:23.2237509Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-22T09:46:23.2268262Z http.https://github.com/.extraheader
+2026-12-22T09:46:23.2274797Z [command]/usr/bin/git config --local --unset-all http.https://github.com/.extraheader
+2026-12-22T09:46:23.2308842Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-22T09:46:23.2467557Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-22T09:46:23.2497381Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-22T09:46:23.2735930Z Print service container logs: e04b7ba0177e4a2bba195ec8c7eb5fc6_postgres16_dfbfae
+2026-12-22T09:46:23.2738941Z ##[command]/usr/bin/docker logs --details e0a7f75028242fc58896c43352d4a25e368bf39b81df7826ccbde07009414ccf
+2026-12-22T09:46:23.2833580Z  The files belonging to this database system will be owned by user "postgres".
+2026-12-22T09:46:23.2835610Z  initdb: warning: enabling "trust" authentication for local connections
+2026-12-22T09:46:23.2836133Z  initdb: hint: You can change this by editing pg_hba.conf or using the option -A, or --auth-local and --auth-host, the next time you run initdb.
+2026-12-22T09:46:23.2836827Z  2026-12-22 09:45:14.098 UTC [1] LOG:  starting PostgreSQL 16.16 (Debian 16.16-1.pgdg13+1) on aarch64-unknown-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit
+2026-12-22T09:46:23.2837363Z  2026-12-22 09:45:14.098 UTC [1] LOG:  listening on IPv4 address "0.0.0.0", port 5432
+2026-12-22T09:46:23.2837761Z  2026-12-22 09:45:14.098 UTC [1] LOG:  listening on IPv6 address "::", port 5432
+2026-12-22T09:46:23.2838120Z  2026-12-22 09:45:14.099 UTC [1] LOG:  listening on Unix socket "/var/run/postgresql/.s.PGSQL.5432"
+2026-12-22T09:46:23.2838509Z  2026-12-22 09:45:14.100 UTC [64] LOG:  database system was shut down at 2026-12-22 09:45:14 UTC
+2026-12-22T09:46:23.2838974Z  2026-12-22 09:45:14.103 UTC [1] LOG:  database system is ready to accept connections
+2026-12-22T09:46:23.2839747Z  2026-12-22 09:45:49.819 UTC [125] ERROR:  relation "goose_db_version" does not exist at character 36
+2026-12-22T09:46:23.2840188Z  2026-12-22 09:45:49.819 UTC [125] STATEMENT:  SELECT version_id, is_applied from goose_db_version ORDER BY id DESC
+2026-12-22T09:46:23.2840585Z  2026-12-22 09:45:52.217 UTC [128] ERROR:  canceling statement due to lock timeout
+2026-12-22T09:46:23.2841058Z  2026-12-22 09:45:52.217 UTC [128] CONTEXT:  SQL statement "SELECT pg_advisory_xact_lock(hashtextextended('events:' || NEW.tenant_id::text, 0))"
+2026-12-22T09:46:23.2841548Z  	PL/pgSQL function order_tenant_event() line 3 at PERFORM
+2026-12-22T09:46:23.2841943Z  2026-12-22 09:45:52.217 UTC [128] STATEMENT:  INSERT INTO events (tenant_id, type, payload) VALUES ($1, $2, $3) RETURNING seq
+2026-12-22T09:46:23.2842424Z  2026-12-22 09:45:53.608 UTC [127] ERROR:  audit_entries is append-only (attempted UPDATE)
+2026-12-22T09:46:23.2842810Z  2026-12-22 09:45:53.608 UTC [127] CONTEXT:  PL/pgSQL function forbid_audit_mutation() line 3 at RAISE
+2026-12-22T09:46:23.2843881Z  2026-12-22 09:45:53.608 UTC [127] STATEMENT:  UPDATE audit_entries SET action = 'tampered'
+2026-12-22T09:46:23.2844333Z  2026-12-22 09:45:53.608 UTC [127] ERROR:  audit_entries is append-only (attempted DELETE)
+2026-12-22T09:46:23.2844719Z  2026-12-22 09:45:53.608 UTC [127] CONTEXT:  PL/pgSQL function forbid_audit_mutation() line 3 at RAISE
+2026-12-22T09:46:23.2845074Z  2026-12-22 09:45:53.608 UTC [127] STATEMENT:  DELETE FROM audit_entries
+2026-12-22T09:46:23.2845400Z  2026-12-22 09:45:53.608 UTC [127] ERROR:  audit_entries is append-only (attempted TRUNCATE)
+2026-12-22T09:46:23.2845782Z  2026-12-22 09:45:53.608 UTC [127] CONTEXT:  PL/pgSQL function forbid_audit_mutation() line 3 at RAISE
+2026-12-22T09:46:23.2846132Z  2026-12-22 09:45:53.608 UTC [127] STATEMENT:  TRUNCATE audit_entries
+2026-12-22T09:46:23.2846437Z  2026-12-22 09:45:53.608 UTC [127] ERROR:  audit_entries is append-only (attempted UPDATE)
+2026-12-22T09:46:23.2846815Z  2026-12-22 09:45:53.608 UTC [127] CONTEXT:  PL/pgSQL function forbid_audit_mutation() line 3 at RAISE
+2026-12-22T09:46:23.2847219Z  2026-12-22 09:45:53.608 UTC [127] STATEMENT:  UPDATE environment_policy_history SET action = 'tampered'
+2026-12-22T09:46:23.2847598Z  2026-12-22 09:45:53.609 UTC [127] ERROR:  audit_entries is append-only (attempted DELETE)
+2026-12-22T09:46:23.2847972Z  2026-12-22 09:45:53.609 UTC [127] CONTEXT:  PL/pgSQL function forbid_audit_mutation() line 3 at RAISE
+2026-12-22T09:46:23.2848332Z  2026-12-22 09:45:53.609 UTC [127] STATEMENT:  DELETE FROM environment_policy_history
+2026-12-22T09:46:23.2848885Z  2026-12-22 09:45:53.609 UTC [127] ERROR:  audit_entries is append-only (attempted TRUNCATE)
+2026-12-22T09:46:23.2849277Z  2026-12-22 09:45:53.609 UTC [127] CONTEXT:  PL/pgSQL function forbid_audit_mutation() line 3 at RAISE
+2026-12-22T09:46:23.2849645Z  2026-12-22 09:45:53.609 UTC [127] STATEMENT:  TRUNCATE environment_policy_history
+2026-12-22T09:46:23.2849927Z  This user must also own the server process.
+2026-12-22T09:46:23.2850118Z  
+2026-12-22T09:46:23.2850302Z  The database cluster will be initialized with locale "en_US.utf8".
+2026-12-22T09:46:23.2850599Z  The default database encoding has accordingly been set to "UTF8".
+2026-12-22T09:46:23.2850890Z  The default text search configuration will be set to "english".
+2026-12-22T09:46:23.2851109Z  
+2026-12-22T09:46:23.2851230Z  Data page checksums are disabled.
+2026-12-22T09:46:23.2851394Z  
+2026-12-22T09:46:23.2851589Z  fixing permissions on existing directory /var/lib/postgresql/data ... ok
+2026-12-22T09:46:23.2851859Z  creating subdirectories ... ok
+2026-12-22T09:46:23.2852073Z  selecting dynamic shared memory implementation ... posix
+2026-12-22T09:46:23.2852326Z  selecting default max_connections ... 100
+2026-12-22T09:46:23.2852526Z  selecting default shared_buffers ... 128MB
+2026-12-22T09:46:23.2852726Z  selecting default time zone ... Etc/UTC
+2026-12-22T09:46:23.2852914Z  creating configuration files ... ok
+2026-12-22T09:46:23.2853210Z  running bootstrap script ... ok
+2026-12-22T09:46:23.2853415Z  performing post-bootstrap initialization ... ok
+2026-12-22T09:46:23.2853620Z  syncing data to disk ... ok
+2026-12-22T09:46:23.2853778Z  
+2026-12-22T09:46:23.2853885Z  
+2026-12-22T09:46:23.2854038Z  Success. You can now start the database server using:
+2026-12-22T09:46:23.2854236Z  
+2026-12-22T09:46:23.2854388Z      pg_ctl -D /var/lib/postgresql/data -l logfile start
+2026-12-22T09:46:23.2854586Z  
+2026-12-22T09:46:23.2855049Z  waiting for server to start....2026-12-22 09:45:13.844 UTC [48] LOG:  starting PostgreSQL 16.16 (Debian 16.16-1.pgdg13+1) on aarch64-unknown-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit
+2026-12-22T09:46:23.2855685Z  2026-12-22 09:45:13.845 UTC [48] LOG:  listening on Unix socket "/var/run/postgresql/.s.PGSQL.5432"
+2026-12-22T09:46:23.2856069Z  2026-12-22 09:45:13.847 UTC [51] LOG:  database system was shut down at 2026-12-22 09:45:13 UTC
+2026-12-22T09:46:23.2856418Z  2026-12-22 09:45:13.850 UTC [48] LOG:  database system is ready to accept connections
+2026-12-22T09:46:23.2856670Z   done
+2026-12-22T09:46:23.2856786Z  server started
+2026-12-22T09:46:23.2856915Z  CREATE DATABASE
+2026-12-22T09:46:23.2857043Z  
+2026-12-22T09:46:23.2857148Z  
+2026-12-22T09:46:23.2857364Z  /usr/local/bin/docker-entrypoint.sh: ignoring /docker-entrypoint-initdb.d/*
+2026-12-22T09:46:23.2857638Z  
+2026-12-22T09:46:23.2857878Z  waiting for server to shut down....2026-12-22 09:45:13.986 UTC [48] LOG:  received fast shutdown request
+2026-12-22T09:46:23.2858234Z  2026-12-22 09:45:13.987 UTC [48] LOG:  aborting any active transactions
+2026-12-22T09:46:23.2858631Z  2026-12-22 09:45:13.988 UTC [48] LOG:  background worker "logical replication launcher" (PID 54) exited with exit code 1
+2026-12-22T09:46:23.2858997Z  2026-12-22 09:45:13.989 UTC [49] LOG:  shutting down
+2026-12-22T09:46:23.2859257Z  2026-12-22 09:45:13.990 UTC [49] LOG:  checkpoint starting: shutdown immediate
+2026-12-22T09:46:23.2860021Z  2026-12-22 09:45:14.048 UTC [49] LOG:  checkpoint complete: wrote 935 buffers (5.7%); 0 WAL file(s) added, 0 removed, 0 recycled; write=0.056 s, sync=0.002 s, total=0.059 s; sync files=301, longest=0.001 s, average=0.001 s; distance=4346 kB, estimate=4346 kB; lsn=0/1943008, redo lsn=0/1943008
+2026-12-22T09:46:23.2860796Z  2026-12-22 09:45:14.052 UTC [48] LOG:  database system is shut down
+2026-12-22T09:46:23.2861016Z   done
+2026-12-22T09:46:23.2861131Z  server stopped
+2026-12-22T09:46:23.2861257Z  
+2026-12-22T09:46:23.2861411Z  PostgreSQL init process complete; ready for start up.
+2026-12-22T09:46:23.2861609Z  
+2026-12-22T09:46:23.2866052Z Stop and remove container: e04b7ba0177e4a2bba195ec8c7eb5fc6_postgres16_dfbfae
+2026-12-22T09:46:23.2869624Z ##[command]/usr/bin/docker rm --force e0a7f75028242fc58896c43352d4a25e368bf39b81df7826ccbde07009414ccf
+2026-12-22T09:46:23.4381435Z e0a7f75028242fc58896c43352d4a25e368bf39b81df7826ccbde07009414ccf
+2026-12-22T09:46:23.4413500Z Remove container network: github_network_b465f1701e9a4d33988bcbefe4c30270
+2026-12-22T09:46:23.4416158Z ##[command]/usr/bin/docker network rm github_network_b465f1701e9a4d33988bcbefe4c30270
+2026-12-22T09:46:23.5453221Z github_network_b465f1701e9a4d33988bcbefe4c30270
+2026-12-22T09:46:23.5511175Z Cleaning up orphan processes
+2026-12-22T09:46:23.5702215Z ##[warning]Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/checkout@v4, actions/setup-go@v5. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/
