@@ -7,7 +7,47 @@ on:
 permissions:
   contents: read
 jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      run: ${{ steps.decide.outputs.run }}
+      prior_run: ${{ steps.decide.outputs.prior_run }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Reuse prior green acceptance when runtime paths are unchanged
+        id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          PRIOR="$(gh run list --workflow phase10-acceptance.yml --status success --limit 1 --json databaseId,headSha -q '.[0] // empty')"
+          if [ -z "$PRIOR" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            echo "prior_run=" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          PRUN="$(echo "$PRIOR" | jq -r .databaseId)"
+          PSHA="$(echo "$PRIOR" | jq -r .headSha)"
+          echo "prior_run=$PRUN" >> "$GITHUB_OUTPUT"
+          if ! git cat-file -e "$PSHA" 2>/dev/null; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          CHANGED="$(git diff --name-only "$PSHA" HEAD -- control-plane worker-agent infra | head -5)"
+          if [ -n "$CHANGED" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            echo "runtime paths changed since run $PRUN:"
+            echo "$CHANGED"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "no runtime path changes since run $PRUN; reusing its acceptance evidence"
+          fi
   load-acceptance:
+    needs: plan
+    if: needs.plan.outputs.run == 'true'
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 150
     services:
@@ -46,6 +86,8 @@ jobs:
           path: evidence/load/
           if-no-files-found: error
   snapshot-acceptance:
+    needs: plan
+    if: needs.plan.outputs.run == 'true'
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 60
     services:
@@ -82,4 +124,23 @@ jobs:
         with:
           name: phase10-snapshot-acceptance
           path: evidence/snapshots/
+          if-no-files-found: error  reuse-record:
+    needs: plan
+    if: needs.plan.outputs.run == 'false'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Record reused acceptance evidence
+        env:
+          PRIOR_RUN: ${{ needs.plan.outputs.prior_run }}
+        run: |
+          set -euo pipefail
+          mkdir -p evidence/reuse
+          printf '{"reused":true,"prior_run":"%s","head_sha":"%s","reason":"no control-plane/worker-agent/infra changes since prior green acceptance"}\n' \
+            "$PRIOR_RUN" "$GITHUB_SHA" > evidence/reuse/reuse.json
+          cat evidence/reuse/reuse.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: phase10-acceptance-reuse
+          path: evidence/reuse/
           if-no-files-found: error

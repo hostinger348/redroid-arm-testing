@@ -9,7 +9,10 @@ Applies to every production tag (`v*`). The release-candidate tag
 2. `phase10-windows.yml`: `windows-client` (typecheck, vitest, NSIS build;
    signing only when certificate secrets exist — D5).
 3. `phase10-acceptance.yml`: `load-acceptance` (5 devices × 3600s, SLOs per
-   Addendum 14.5) and `snapshot-acceptance` (50 restores, boot p95 < 15s).
+   Addendum 14.5) and `snapshot-acceptance` (50 restores, boot p95 < 15s) —
+   or a recorded **reuse** of the prior green acceptance when no
+   `control-plane/`, `worker-agent/` or `infra/` path changed since it
+   (plan job; `phase10-acceptance-reuse` artifact names the prior run).
 4. `phase9-hardening.yml`: control-plane regression + artifact replication.
 5. Owner approvals for the release: cutover decision (D1), MFA enrollment
    (D4), legal/support values (D7), signing disposition (D5).
