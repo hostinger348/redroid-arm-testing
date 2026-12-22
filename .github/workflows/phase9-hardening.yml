@@ -53,35 +53,22 @@ jobs:
   artifact-replication:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 15
-    services:
-      minio-source:
-        image: minio/minio:latest
-        env:
-          MINIO_ROOT_USER: srcaccess
-          MINIO_ROOT_PASSWORD: srcsecret123
-        ports:
-          - 9000:9000
-        options: >-
-          --health-cmd "mc ready local || curl -sf http://localhost:9000/minio/health/live"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 12
-        command: server /data
-      minio-replica:
-        image: minio/minio:latest
-        env:
-          MINIO_ROOT_USER: dstaccess
-          MINIO_ROOT_PASSWORD: dstsecret123
-        ports:
-          - 9001:9000
-        options: >-
-          --health-cmd "mc ready local || curl -sf http://localhost:9000/minio/health/live"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 12
-        command: server /data
     steps:
       - uses: actions/checkout@v4
+      - name: Start source and replica S3 fixtures (pinned SeaweedFS)
+        run: |
+          set -euo pipefail
+          printf '{"identities":[{"name":"src","credentials":[{"accessKey":"srcaccess","secretKey":"srcsecret123"}],"actions":["Admin","Read","Write","List","Tagging"]}]}' > "$RUNNER_TEMP/s3-src.json"
+          printf '{"identities":[{"name":"dst","credentials":[{"accessKey":"dstaccess","secretKey":"dstsecret123"}],"actions":["Admin","Read","Write","List","Tagging"]}]}' > "$RUNNER_TEMP/s3-dst.json"
+          docker run -d --name phase9-s3-src -p 127.0.0.1:9000:9000 -v "$RUNNER_TEMP/s3-src.json:/etc/seaweedfs/s3.json:ro" chrislusf/seaweedfs@sha256:e4e570cd727558979068815dab8ab2a21c125d7f84aa5c90500f279735ee0674 server -s3 -filer -s3.port=9000 -ip.bind=0.0.0.0 -dir=/data -s3.config=/etc/seaweedfs/s3.json
+          docker run -d --name phase9-s3-dst -p 127.0.0.1:9001:9000 -v "$RUNNER_TEMP/s3-dst.json:/etc/seaweedfs/s3.json:ro" chrislusf/seaweedfs@sha256:e4e570cd727558979068815dab8ab2a21c125d7f84aa5c90500f279735ee0674 server -s3 -filer -s3.port=9000 -ip.bind=0.0.0.0 -dir=/data -s3.config=/etc/seaweedfs/s3.json
+          for port in 9000 9001; do
+            for _ in $(seq 1 30); do
+              if curl -sS "http://127.0.0.1:$port/" >/dev/null; then break; fi
+              sleep 2
+            done
+            curl -sS "http://127.0.0.1:$port/" >/dev/null
+          done
       - name: Seed source artifacts and replicate
         env:
           AWS_ACCESS_KEY_ID: srcaccess

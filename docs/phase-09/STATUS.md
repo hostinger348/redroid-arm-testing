@@ -1,6 +1,6 @@
 # Phase 9 — Security hardening, subscription and production readiness
 
-**Current status (2026-12-22): Steps 1–9 complete; Step 10 verified locally, CI pending.**
+**Current status (2026-12-22): Steps 1–9 complete; Steps 10–11 verified locally, CI rerun pending.**
 Baseline: Phase 8 Steps 1–10 software and lab acceptance complete, final ARM64
 run `50776365217` (commit `d054335`, 2026-12-21). Product/lab mirrors verified
 in sync at Phase 9 start (content-identical; line-ending differences only).
@@ -392,4 +392,26 @@ subsequently migrated to schema 26. CI replication gate pending.
 Production cross-region targets and RTO/RPO windows remain operator-supplied;
 the 5-second lab sample is not a production claim.
 
-Steps 1–9 complete. Step 10 CI gate pending.
+CI note: the first Step 10 run `51022939905` failed at container init because
+`minio/minio:latest` is no longer published. The replication job now uses the
+same digest-pinned SeaweedFS S3 fixture as Phase 8 (two instances, ports
+9000/9001), keeping the project's pinned-image discipline.
+
+## Step 11 — Penetration-testing checklist (2026-12-22)
+
+`docs/phase-09/PENTEST-CHECKLIST.md` executes the Part 9.6 six areas against
+lab evidence: container escape, credential leakage, network isolation bypass,
+tenant isolation, auth bypass, supply chain. Findings ledger:
+
+- **PT-01:** phone containers run `--privileged` (Redroid binder requirement).
+  Owner-accepted residual risk for the private-server model; dedicated-host
+  mitigation; no Docker socket inside phones; annual third-party pen test
+  remains a production-phase action.
+- **PT-02:** ephemeral `--rm` wiring helpers use host PID/net for veth setup;
+  accepted, no tenant code path.
+
+New `TestPentestAuthBypass` consolidates the auth-bypass checklist:
+forged-signature JWT 401, revoked access token 401, refresh-token replay 401,
+service-account scope escalation 403, unauthenticated 401. Local test green.
+
+Steps 1–9 complete. Steps 10–11 CI rerun pending.
