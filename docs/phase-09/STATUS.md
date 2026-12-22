@@ -1,6 +1,6 @@
 # Phase 9 — Security hardening, subscription and production readiness
 
-**Current status (2026-12-22): Steps 1–6 complete; Step 7 (admin MFA enforcement) next.**
+**Current status (2026-12-22): Steps 1–7 complete; Step 8 verified locally, CI pending.**
 Baseline: Phase 8 Steps 1–10 software and lab acceptance complete, final ARM64
 run `50776365217` (commit `d054335`, 2026-12-21). Product/lab mirrors verified
 in sync at Phase 9 start (content-identical; line-ending differences only).
@@ -296,3 +296,49 @@ live Firebase is an owner-approved deployment action and has not been
 performed; the live portal keeps its current rules until then.
 
 Steps 1–6 complete. Next: Step 7, admin TOTP MFA enforcement.
+
+## Step 7 — Admin TOTP MFA enforcement (2026-12-22)
+
+TOTP confirmation now issues eight one-time recovery codes exactly once;
+only SHA-256 hashes are stored (migration `00026`) and a matched code is
+consumed atomically with an optimistic-concurrency guard. Sign-in accepts a
+current TOTP code or a recovery code. When `ZELODROID_ADMIN_MFA_REQUIRED` is
+set, eleven sensitive admin mutations (license issue/suspend/revoke/transfer,
+service-account create/rotate/revoke, worker enrollment, policy
+create/transition, provider save, incident triage) fail closed with
+`mfa_required` unless the acting admin has an active factor — closing tokens
+issued before enrollment or before enforcement was enabled.
+
+`TestMFARecoveryCodesAndMutationGate` proves single-use recovery, TOTP
+continuity, the unenrolled-admin 403 and the enrolled-admin pass.
+
+### Step 7 verification and completion (2026-12-22)
+
+**Step 7 verified complete** on [ARM64 run 51019470139](https://github.com/hostinger348/redroid-arm-testing/actions/runs/51019470139),
+tested commit `705b023`. Build + vet clean, full suite green (httpapi 37.113s).
+Local full suite passed (httpapi 66.901s). Evidence:
+`qa-evidence/phase9-mfa-run-51019470139/`.
+
+Deployment note: production enables `ZELODROID_ADMIN_MFA_REQUIRED=true`; the
+owner must enroll TOTP before admin sign-in once enabled.
+
+## Step 8 — Grafana dashboards and Prometheus deployment config (2026-12-22)
+
+Added `infra/observability/grafana/`: provisioned Prometheus datasource,
+dashboard provider, and `zelodroid-platform.json` with 14 panels (open P0
+incidents, SLO breaches, error budgets by indicator, cold boot p95, control
+API p99, session failure rate, device/gateway availability, gateway upstream
+latency, per-device CPU/memory/network, queue depth, orchestrator request
+rate). `infra/observability/README.md` documents the provisioning paths.
+
+`TestGrafanaDashboardMatchesMetrics` guards metric drift: every panel query
+must reference a family defined by the metrics writer (grouping clauses
+excluded), and the live exposition must serve the seeded platform families.
+
+### Step 8 verification (2026-12-22)
+
+Local: dashboard test green, vet clean, full suite pending CI anchor.
+Deployed Grafana/Prometheus provisioning remains an operator deployment
+action; the lab verifies configuration and queries, not a hosted stack.
+
+Steps 1–7 complete. Step 8 CI gate pending.

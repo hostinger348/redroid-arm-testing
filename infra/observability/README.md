@@ -58,3 +58,25 @@ triage records the decision, postmortem, prevention and actual customer
 disclosure; overdue disclosure queues another operator alert. For rollback-required incidents, record the completed rollback through `POST /v1/operations/deployments` with `action: rollback`, the restored revision and `incident_id`. The completion timestamp must follow detection. Closing the incident requires trusted regression evidence for at least 1000 sessions with
 zero leaks. Actual rollback/deploy execution, live provider credentials and
 the final 1000-session acceptance belong to the later deployment/test steps.
+
+## Grafana dashboards (Phase 9 Step 8)
+
+Provisioned Grafana configuration lives in `grafana/provisioning/` and the
+platform dashboard in `grafana/dashboards/zelodroid-platform.json`. Mount or
+copy them into a Grafana instance:
+
+- `grafana/provisioning/datasources/datasource.yml` → `/etc/grafana/provisioning/datasources/`
+- `grafana/provisioning/dashboards/dashboards.yml` → `/etc/grafana/provisioning/dashboards/`
+- `grafana/dashboards/zelodroid-platform.json` → `/var/lib/grafana/dashboards/zelodroid/`
+
+The datasource points at a local Prometheus (`http://127.0.0.1:9090`) scraped
+with `prometheus.yml` above. Panels cover open P0 incidents, SLO breaches and
+error budgets, cold boot p95, control API p99, session failure rate, device
+and gateway availability, gateway upstream latency, per-device CPU/memory/
+network, queue depth and orchestrator request rate.
+
+`TestGrafanaDashboardMatchesMetrics` guards against metric drift: every panel
+query must reference a metric family defined by the control-plane metrics
+writer, and the live exposition must serve the seeded platform families.
+Deployed Grafana/Prometheus provisioning remains an operator deployment
+action; the lab verifies the configuration and queries, not a hosted stack.

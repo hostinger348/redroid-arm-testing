@@ -1,0 +1,21 @@
+{
+  "phase": 9,
+  "step": 7,
+  "step_name": "Admin TOTP MFA enforcement",
+  "run_id": "51019470139",
+  "commit": "705b02345809c15d263c5dc41c218ef7e504aa39",
+  "workflow": "phase9-hardening.yml",
+  "job": "control-plane-regression",
+  "runner": "ubuntu-24.04-arm",
+  "conclusion": "success",
+  "arm64_httpapi_suite_seconds": 37.113,
+  "local_full_suite": "pass (httpapi 66.901s)",
+  "go_vet": "pass",
+  "implementation": "TOTP confirmation issues 8 single-use recovery codes (SHA-256 hashes at rest, consumed atomically); sign-in accepts TOTP or recovery code; AdminMFARequired gates 11 sensitive admin mutations on an active factor (fail-closed for pre-enrollment tokens); migration 00026",
+  "tests": [
+    "TestMFARecoveryCodesAndMutationGate (single-use recovery, TOTP continuity, unenrolled 403 mfa_required, enrolled allowed)",
+    "TestAdminTOTPMFAEnforcement (existing, green)",
+    "TestTOTPSecretEncryptedAtRest (existing, green)"
+  ],
+  "deployment_note": "production sets ZELODROID_ADMIN_MFA_REQUIRED=true; owner must enroll TOTP before admin sign-in once enabled"
+}
