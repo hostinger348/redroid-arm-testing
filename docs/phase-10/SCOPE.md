@@ -592,3 +592,38 @@ gate previously proven live (connect without code → mfa_required).
 **Phase 10 COMPLETE for the owner-agreed scope.** Production runs v0.1.1 on
 the owner PC with durable custody, MFA enforcement, observability, scheduled
 backups and probes; releases are tag-gated with recorded acceptance reuse.
+
+## Post-close-out — customer software distribution (owner green signal 2026-12-23)
+
+Owner: "customers ka liya ha start krein... green signal ha" — publish the
+Windows software for customers through the portal.
+
+- Gap found: desktop client hardcoded the loopback control-plane origin in 15
+  files, so customers could not point it at an approved hosted control plane.
+  Added `src/endpoint.ts` (validated bare http(s) origin, local-storage
+  override, ws mapping) and replaced every hardcoded origin; sign-in screen
+  exposes the override; Activation notice updated. Desktop tests 149/149.
+- Version alignment: desktop manifests bumped 0.1.0 → 0.1.2 (installer
+  filename previously disagreed with release tags); tag **v0.1.2**
+  (`1299342`) gates running; acceptance reuses v0.1.0 evidence (no runtime
+  server changes).
+- Remaining: publish the v0.1.2 installer + SHA-256 under
+  `zelodroid-web/public/downloads/`, rewrite `/download` (version, checksum,
+  unsigned/SmartScreen warning per D5, install + activation steps incl.
+  endpoint override), deploy, verify live download, record evidence.
+  Download is public; activation remains license-gated (machine-bound key).
+
+**Distribution COMPLETE (2026-12-23):** v0.1.2 gates green — release
+`51153477374` (regression, chaos, both kits), Windows `51153477279`,
+acceptance `51153477057` (reuse). **Spark-plan constraint found:** Firebase
+Hosting rejects executable files ("Executable files are forbidden on the
+Spark billing plan"), so the installer ships as a **zip** containing the
+NSIS exe; both SHA-256 values published (zip
+`1e90ad840f71fa74932143f9d9b5075f08f090a628fad5a0d8d899e6736c874f`, inner exe
+`9830441a8732cb338aa6ea5ce2fc51555f0481cdae23e7db92497d5d8af2b7a0`).
+`/download` rewritten (version, dual checksums, unsigned/SmartScreen warning,
+extract+verify+install+activation steps incl. endpoint override) and deployed;
+web tests 98/98. End-to-end verified: live zip downloaded, hash matched,
+extracted exe hash matched; page renders with both download links in the
+signed-in browser. Evidence:
+`qa-evidence/phase10-customer-download-v0.1.2/`.
