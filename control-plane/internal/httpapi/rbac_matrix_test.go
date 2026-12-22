@@ -75,7 +75,7 @@ func (e *testEnvironment) seedTenantMember(t *testing.T, tenantID uuid.UUID, uid
 		t.Fatalf("issue token: %v", err)
 	}
 	identity := seededIdentity{TenantID: tenantID, UserID: userID, Role: role, Token: token}
-	identity.Certificate, identity.LicenseID = e.seedClientActivation(t, identity, uid)
+	identity.Certificate, identity.LicenseID = e.seedClientActivation(t, identity, uid, time.Hour)
 	e.activations[token] = identity.Certificate
 	return identity
 }
