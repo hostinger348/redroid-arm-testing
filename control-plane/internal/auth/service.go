@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/zelodroid/control-plane/internal/db"
+	"github.com/zelodroid/control-plane/secretstore"
 	"golang.org/x/crypto/bcrypt"
 )
 
@@ -63,20 +64,32 @@ type Service struct {
 	issuer           *Issuer
 	refreshTTL       time.Duration
 	adminMFARequired bool
+	secrets          secretstore.Provider
 	now              func() time.Time
 }
 
 // NewService wires the auth service to the shared connection pool. When
 // adminMFARequired is true, administrator logins must present a valid TOTP code.
+// TOTP secrets are encrypted at rest with an ephemeral provider unless a
+// durable one is installed via SetSecretsProvider.
 func NewService(pool *pgxpool.Pool, issuer *Issuer, refreshTTL time.Duration, adminMFARequired bool) *Service {
+	provider, err := secretstore.NewEphemeralProvider()
+	if err != nil {
+		panic(fmt.Sprintf("auth: ephemeral secrets provider: %v", err))
+	}
 	return &Service{
 		pool:             pool,
 		issuer:           issuer,
 		refreshTTL:       refreshTTL,
 		adminMFARequired: adminMFARequired,
+		secrets:          provider,
 		now:              func() time.Time { return time.Now().UTC() },
 	}
 }
+
+// SetSecretsProvider installs the deployment's durable secret-management
+// provider, replacing the ephemeral default.
+func (s *Service) SetSecretsProvider(provider secretstore.Provider) { s.secrets = provider }
 
 // ExchangeFirebase maps a verified Firebase identity onto a tenant membership
 // and returns a short-lived control-plane access token plus a refresh token.

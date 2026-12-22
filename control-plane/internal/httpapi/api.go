@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
@@ -26,6 +27,7 @@ import (
 	"github.com/zelodroid/control-plane/internal/profile"
 	"github.com/zelodroid/control-plane/internal/provider"
 	"github.com/zelodroid/control-plane/internal/worker"
+	"github.com/zelodroid/control-plane/secretstore"
 )
 
 // API holds every dependency shared by the handlers.
@@ -73,6 +75,13 @@ func New(cfg config.Config, pool *pgxpool.Pool, logger *slog.Logger, issuer *aut
 	}
 	api.backups = backup.NewService(pool, api.workers, cfg.LeaseTTL)
 	api.backups.SetPolicyResolver(api.profiles.AttachEnvironmentPolicy)
+	if cfg.SecretsKeyFile != "" {
+		provider, err := secretstore.NewLocalFileProvider(cfg.SecretsKeyFile)
+		if err != nil {
+			panic(fmt.Sprintf("httpapi: secrets provider: %v", err))
+		}
+		api.auth.SetSecretsProvider(provider)
+	}
 	if issuer != nil {
 		api.profiles.SetPolicyVerifier(issuer.VerifyPolicy)
 	}

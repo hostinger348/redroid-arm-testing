@@ -60,6 +60,7 @@ type Config struct {
 	AccessLogDisabled  bool
 	AllowQueryToken    bool
 	AdminMFARequired   bool
+	SecretsKeyFile     string
 
 	// Worker-agent mTLS listener and the certificate authority that signs both
 	// worker client identities and the listener's server certificate.
@@ -82,6 +83,7 @@ func Load() (Config, error) {
 		JWTAudience:       envOr("ZELODROID_JWT_AUDIENCE", defaultJWTAudience),
 		LogLevel:          strings.ToLower(envOr("ZELODROID_LOG_LEVEL", "info")),
 		WorkerMTLSAddr:    strings.TrimSpace(os.Getenv("ZELODROID_WORKER_MTLS_ADDR")),
+		SecretsKeyFile:    strings.TrimSpace(os.Getenv("ZELODROID_SECRETS_KEY_FILE")),
 		WorkerCACertFile:  strings.TrimSpace(os.Getenv("ZELODROID_WORKER_CA_CERT_FILE")),
 		WorkerCAKeyFile:   strings.TrimSpace(os.Getenv("ZELODROID_WORKER_CA_KEY_FILE")),
 	}

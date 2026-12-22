@@ -2,6 +2,7 @@ package auth
 
 import (
 	"context"
+	"encoding/base64"
 	"strings"
 
 	"github.com/google/uuid"
@@ -25,25 +26,47 @@ func (s *Service) TOTPSetup(ctx context.Context, userID uuid.UUID, accountName s
 		return "", "", err
 	}
 	secret = key.Secret()
+	protected, err := s.secrets.Protect([]byte(secret), "totp:"+userID.String())
+	if err != nil {
+		return "", "", err
+	}
 	if _, err := s.pool.Exec(ctx, `
 		UPDATE users
 		SET totp_secret = $2, totp_enabled = false, totp_confirmed_at = NULL, updated_at = now()
-		WHERE id = $1`, userID, secret); err != nil {
+		WHERE id = $1`, userID, base64.StdEncoding.EncodeToString(protected)); err != nil {
 		return "", "", err
 	}
 	return secret, key.URL(), nil
 }
 
+// readTOTP decodes and decrypts a stored TOTP secret. Values are bound to the
+// user so a ciphertext copied between rows fails authentication.
+func (s *Service) readTOTP(userID uuid.UUID, stored *string) (string, error) {
+	if stored == nil {
+		return "", nil
+	}
+	ciphertext, err := base64.StdEncoding.DecodeString(*stored)
+	if err != nil {
+		return "", ErrMFAInvalid
+	}
+	plaintext, err := s.secrets.Unprotect(ciphertext, "totp:"+userID.String())
+	if err != nil {
+		return "", ErrMFAInvalid
+	}
+	return string(plaintext), nil
+}
+
 // TOTPConfirm validates one code against the pending secret and activates it.
 func (s *Service) TOTPConfirm(ctx context.Context, userID uuid.UUID, code string) error {
-	var secret *string
-	if err := s.pool.QueryRow(ctx, `SELECT totp_secret FROM users WHERE id = $1`, userID).Scan(&secret); err != nil {
+	var stored *string
+	if err := s.pool.QueryRow(ctx, `SELECT totp_secret FROM users WHERE id = $1`, userID).Scan(&stored); err != nil {
 		return err
 	}
-	if secret == nil || !totp.Validate(strings.TrimSpace(code), *secret) {
+	secret, err := s.readTOTP(userID, stored)
+	if err != nil || secret == "" || !totp.Validate(strings.TrimSpace(code), secret) {
 		return ErrMFAInvalid
 	}
-	_, err := s.pool.Exec(ctx, `
+	_, err = s.pool.Exec(ctx, `
 		UPDATE users SET totp_enabled = true, totp_confirmed_at = now(), updated_at = now()
 		WHERE id = $1`, userID)
 	return err
@@ -51,15 +74,16 @@ func (s *Service) TOTPConfirm(ctx context.Context, userID uuid.UUID, code string
 
 // TOTPDisable verifies the current code and then removes the factor.
 func (s *Service) TOTPDisable(ctx context.Context, userID uuid.UUID, code string) error {
-	var secret *string
+	var stored *string
 	var enabled bool
-	if err := s.pool.QueryRow(ctx, `SELECT totp_secret, totp_enabled FROM users WHERE id = $1`, userID).Scan(&secret, &enabled); err != nil {
+	if err := s.pool.QueryRow(ctx, `SELECT totp_secret, totp_enabled FROM users WHERE id = $1`, userID).Scan(&stored, &enabled); err != nil {
 		return err
 	}
-	if !enabled || secret == nil || !totp.Validate(strings.TrimSpace(code), *secret) {
+	secret, err := s.readTOTP(userID, stored)
+	if !enabled || err != nil || secret == "" || !totp.Validate(strings.TrimSpace(code), secret) {
 		return ErrMFAInvalid
 	}
-	_, err := s.pool.Exec(ctx, `
+	_, err = s.pool.Exec(ctx, `
 		UPDATE users SET totp_secret = NULL, totp_enabled = false, totp_confirmed_at = NULL, updated_at = now()
 		WHERE id = $1`, userID)
 	return err
@@ -77,18 +101,22 @@ func (s *Service) TOTPStatus(ctx context.Context, userID uuid.UUID) (MFAStatus, 
 // enforceAdminMFA fails closed: a missing factor or missing/incorrect code
 // denies the login rather than silently continuing.
 func (s *Service) enforceAdminMFA(ctx context.Context, userID uuid.UUID, code string) error {
-	var secret *string
+	var stored *string
 	var enabled bool
-	if err := s.pool.QueryRow(ctx, `SELECT totp_secret, totp_enabled FROM users WHERE id = $1`, userID).Scan(&secret, &enabled); err != nil {
+	if err := s.pool.QueryRow(ctx, `SELECT totp_secret, totp_enabled FROM users WHERE id = $1`, userID).Scan(&stored, &enabled); err != nil {
 		return err
 	}
-	if !enabled || secret == nil {
+	if !enabled || stored == nil {
 		return ErrMFARequired
 	}
 	if strings.TrimSpace(code) == "" {
 		return ErrMFARequired
 	}
-	if !totp.Validate(strings.TrimSpace(code), *secret) {
+	secret, err := s.readTOTP(userID, stored)
+	if err != nil || secret == "" {
+		return ErrMFAInvalid
+	}
+	if !totp.Validate(strings.TrimSpace(code), secret) {
 		return ErrMFAInvalid
 	}
 	return nil
