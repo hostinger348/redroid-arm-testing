@@ -2,7 +2,11 @@ package auth
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
 	"strings"
 
 	"github.com/google/uuid"
@@ -56,20 +60,103 @@ func (s *Service) readTOTP(userID uuid.UUID, stored *string) (string, error) {
 	return string(plaintext), nil
 }
 
-// TOTPConfirm validates one code against the pending secret and activates it.
-func (s *Service) TOTPConfirm(ctx context.Context, userID uuid.UUID, code string) error {
+// TOTPConfirm validates one code against the pending secret, activates it and
+// returns eight one-time recovery codes exactly once. Only their SHA-256
+// hashes are stored.
+func (s *Service) TOTPConfirm(ctx context.Context, userID uuid.UUID, code string) ([]string, error) {
 	var stored *string
 	if err := s.pool.QueryRow(ctx, `SELECT totp_secret FROM users WHERE id = $1`, userID).Scan(&stored); err != nil {
-		return err
+		return nil, err
 	}
 	secret, err := s.readTOTP(userID, stored)
 	if err != nil || secret == "" || !totp.Validate(strings.TrimSpace(code), secret) {
+		return nil, ErrMFAInvalid
+	}
+	codes := make([]string, 8)
+	hashes := make([]string, 8)
+	const alphabet = "ABCDEFGHJKMNPQRSTVWXYZ23456789"
+	for i := range codes {
+		raw := make([]byte, 12)
+		if _, err := rand.Read(raw); err != nil {
+			return nil, err
+		}
+		for j := range raw {
+			raw[j] = alphabet[int(raw[j])%len(alphabet)]
+		}
+		codes[i] = string(raw)
+		digest := sha256.Sum256([]byte(codes[i]))
+		hashes[i] = hex.EncodeToString(digest[:])
+	}
+	hashesJSON, err := json.Marshal(hashes)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := s.pool.Exec(ctx, `
+		UPDATE users SET totp_enabled = true, totp_confirmed_at = now(), totp_recovery_hashes = $2, updated_at = now()
+		WHERE id = $1`, userID, hashesJSON); err != nil {
+		return nil, err
+	}
+	return codes, nil
+}
+
+// AdminFactorEnrolled reports whether the user has an active TOTP factor.
+func (s *Service) AdminFactorEnrolled(ctx context.Context, userID uuid.UUID) (bool, error) {
+	var enabled bool
+	err := s.pool.QueryRow(ctx, `SELECT totp_enabled FROM users WHERE id = $1`, userID).Scan(&enabled)
+	return enabled, err
+}
+
+// verifyFactor accepts a current TOTP code or a single-use recovery code.
+// A matched recovery code is consumed atomically before the result is returned.
+func (s *Service) verifyFactor(ctx context.Context, userID uuid.UUID, code string) error {
+	var stored *string
+	var enabled bool
+	var hashesRaw []byte
+	if err := s.pool.QueryRow(ctx, `SELECT totp_secret, totp_enabled, totp_recovery_hashes FROM users WHERE id = $1`, userID).
+		Scan(&stored, &enabled, &hashesRaw); err != nil {
+		return err
+	}
+	if !enabled || stored == nil {
+		return ErrMFARequired
+	}
+	trimmed := strings.TrimSpace(code)
+	if trimmed == "" {
+		return ErrMFARequired
+	}
+	secret, err := s.readTOTP(userID, stored)
+	if err != nil {
 		return ErrMFAInvalid
 	}
-	_, err = s.pool.Exec(ctx, `
-		UPDATE users SET totp_enabled = true, totp_confirmed_at = now(), updated_at = now()
-		WHERE id = $1`, userID)
-	return err
+	if totp.Validate(trimmed, secret) {
+		return nil
+	}
+	normalized := strings.ToUpper(strings.ReplaceAll(trimmed, " ", ""))
+	digest := sha256.Sum256([]byte(normalized))
+	candidate := hex.EncodeToString(digest[:])
+	var hashes []string
+	if json.Unmarshal(hashesRaw, &hashes) != nil {
+		return ErrMFAInvalid
+	}
+	for i, hash := range hashes {
+		if hash == candidate {
+			remaining := append(hashes[:i:i], hashes[i+1:]...)
+			remainingJSON, err := json.Marshal(remaining)
+			if err != nil {
+				return err
+			}
+			tag, err := s.pool.Exec(ctx, `
+				UPDATE users SET totp_recovery_hashes = $2, updated_at = now()
+				WHERE id = $1 AND totp_recovery_hashes = $3`, userID, remainingJSON, hashesRaw)
+			if err != nil {
+				return err
+			}
+			if tag.RowsAffected() == 0 {
+				return ErrMFAInvalid
+			}
+			return nil
+		}
+	}
+	return ErrMFAInvalid
 }
 
 // TOTPDisable verifies the current code and then removes the factor.
@@ -101,23 +188,5 @@ func (s *Service) TOTPStatus(ctx context.Context, userID uuid.UUID) (MFAStatus, 
 // enforceAdminMFA fails closed: a missing factor or missing/incorrect code
 // denies the login rather than silently continuing.
 func (s *Service) enforceAdminMFA(ctx context.Context, userID uuid.UUID, code string) error {
-	var stored *string
-	var enabled bool
-	if err := s.pool.QueryRow(ctx, `SELECT totp_secret, totp_enabled FROM users WHERE id = $1`, userID).Scan(&stored, &enabled); err != nil {
-		return err
-	}
-	if !enabled || stored == nil {
-		return ErrMFARequired
-	}
-	if strings.TrimSpace(code) == "" {
-		return ErrMFARequired
-	}
-	secret, err := s.readTOTP(userID, stored)
-	if err != nil || secret == "" {
-		return ErrMFAInvalid
-	}
-	if !totp.Validate(strings.TrimSpace(code), secret) {
-		return ErrMFAInvalid
-	}
-	return nil
+	return s.verifyFactor(ctx, userID, code)
 }

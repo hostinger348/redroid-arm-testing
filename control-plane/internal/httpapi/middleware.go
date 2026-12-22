@@ -178,6 +178,35 @@ func (a *API) requireHumanAdmin(next http.Handler) http.Handler {
 	})
 }
 
+// requireAdminFactor fails closed on sensitive admin mutations when MFA is
+// required: even a valid admin JWT is refused until the account has an active
+// TOTP factor. This closes tokens issued before enrollment or before the
+// deployment enabled enforcement.
+func (a *API) requireAdminFactor(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !a.cfg.AdminMFARequired {
+			next.ServeHTTP(w, r)
+			return
+		}
+		principal, ok := auth.PrincipalFrom(r.Context())
+		if !ok || !principal.IsHuman() || principal.Role != "admin" {
+			next.ServeHTTP(w, r)
+			return
+		}
+		enrolled, err := a.auth.AdminFactorEnrolled(r.Context(), principal.SubjectID)
+		if err != nil {
+			a.logger.Error("mfa enrollment lookup failed", slog.String("request_id", httpx.RequestIDFrom(r.Context())), slog.Any("error", err))
+			httpx.Fail(w, r, http.StatusServiceUnavailable, "service_unavailable", "MFA verification is temporarily unavailable.")
+			return
+		}
+		if !enrolled {
+			httpx.Fail(w, r, http.StatusForbidden, "mfa_required", "Administrator MFA enrollment is required for this operation.")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
 // rateWindow is a fixed one-minute counter. Fixed windows are sufficient for
 // the single-node Phase 2 deployment; Redis-backed sliding limits are a Phase 3
 // concern once the API runs in more than one process.

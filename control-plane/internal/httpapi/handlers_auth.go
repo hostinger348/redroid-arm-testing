@@ -186,11 +186,12 @@ func (a *API) totpConfirm(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, r, http.StatusBadRequest, "invalid_request", err.Error())
 		return
 	}
-	if err := a.auth.TOTPConfirm(r.Context(), principal.SubjectID, request.Code); err != nil {
+	codes, err := a.auth.TOTPConfirm(r.Context(), principal.SubjectID, request.Code)
+	if err != nil {
 		a.mapError(w, r, err)
 		return
 	}
-	httpx.WriteJSON(w, http.StatusOK, map[string]any{"totp_enabled": true})
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"totp_enabled": true, "recovery_codes": codes})
 }
 
 func (a *API) totpDisable(w http.ResponseWriter, r *http.Request) {
