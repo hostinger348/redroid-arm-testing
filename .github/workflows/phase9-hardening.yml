@@ -63,11 +63,17 @@ jobs:
           docker run -d --name phase9-s3-src -p 127.0.0.1:9000:9000 -v "$RUNNER_TEMP/s3-src.json:/etc/seaweedfs/s3.json:ro" chrislusf/seaweedfs@sha256:e4e570cd727558979068815dab8ab2a21c125d7f84aa5c90500f279735ee0674 server -s3 -filer -s3.port=9000 -ip.bind=0.0.0.0 -dir=/data -s3.config=/etc/seaweedfs/s3.json
           docker run -d --name phase9-s3-dst -p 127.0.0.1:9001:9000 -v "$RUNNER_TEMP/s3-dst.json:/etc/seaweedfs/s3.json:ro" chrislusf/seaweedfs@sha256:e4e570cd727558979068815dab8ab2a21c125d7f84aa5c90500f279735ee0674 server -s3 -filer -s3.port=9000 -ip.bind=0.0.0.0 -dir=/data -s3.config=/etc/seaweedfs/s3.json
           for port in 9000 9001; do
-            for _ in $(seq 1 30); do
-              if curl -sS "http://127.0.0.1:$port/" >/dev/null; then break; fi
+            ready=0
+            for _ in $(seq 1 60); do
+              if curl -sS "http://127.0.0.1:$port/" >/dev/null 2>&1; then ready=1; break; fi
               sleep 2
             done
-            curl -sS "http://127.0.0.1:$port/" >/dev/null
+            if [ "$ready" != 1 ]; then
+              docker ps -a
+              docker logs phase9-s3-src 2>&1 | tail -20
+              docker logs phase9-s3-dst 2>&1 | tail -20
+              exit 1
+            fi
           done
       - name: Seed source artifacts and replicate
         env:
