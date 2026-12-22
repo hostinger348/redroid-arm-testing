@@ -1,6 +1,6 @@
 # Phase 9 — Security hardening, subscription and production readiness
 
-**Current status (2026-12-22): Steps 1–2 complete; Step 3 in progress.**
+**Current status (2026-12-22): Steps 1–3 complete; Step 4 verified locally, CI pending; Step 5 audit in progress.**
 Baseline: Phase 8 Steps 1–10 software and lab acceptance complete, final ARM64
 run `50776365217` (commit `d054335`, 2026-12-21). Product/lab mirrors verified
 in sync at Phase 9 start (content-identical; line-ending differences only).
@@ -166,3 +166,37 @@ Product/lab test-helper parity restored; `rbac_matrix_test.go` identical in
 both trees.
 
 Steps 1–2 complete. Next: Step 3, rate-limit hardening.
+
+## Step 3 — Rate-limit hardening (2026-12-22)
+
+Added the per-device scope required by the Coding Guide Phase 9 contract:
+`ZELODROID_DEVICE_RATE_LIMIT` (default 60/min, validated 1–100000) enforced
+per tenant + device on every device-scoped route via `limitDevice`, keyed off
+the chi route pattern. On device routes the `X-RateLimit-*` headers describe
+the device window; the tenant window remains independently enforced.
+Over-limit requests return 429 `rate_limited` with `Retry-After: 60`.
+Tenant, service-account-key and auth-IP windows are unchanged.
+
+New `internal/httpapi/rate_limit_test.go`: device window (3-request limit,
+decreasing Remaining, 429 + headers, second device unaffected, non-device
+routes keep tenant headers), tenant window, per-key limit, auth-IP limit.
+
+The first ARM64 attempt `51010683295` (`dad64fa`) failed
+`TestPhase8ProviderContracts`: struct-built test harness configs had no
+`DeviceRateLimit`, so the zero limit rejected device requests. Fixed with
+explicit limits in the three harness configs. During the fix, 18 lab-only
+Phase 7/8 test files were found missing from the product tree and backported,
+restoring full test parity; both local full suites passed.
+
+### Step 3 verification and completion (2026-12-22)
+
+**Step 3 verified complete** on [ARM64 run 51012747895](https://github.com/hostinger348/redroid-arm-testing/actions/runs/51012747895),
+tested commit `9652923`. Build + vet clean, full suite green on
+`ubuntu-24.04-arm` (httpapi 32.934s). Evidence:
+`qa-evidence/phase9-ratelimit-run-51012747895/`.
+
+Recorded deferral: distributed (Redis-backed) rate limiting is a deployment
+decision for multi-instance production; the single-node fixed-window limiter
+is the approved local deployment choice.
+
+Steps 1–3 complete. Next: Step 4, pluggable secret management.

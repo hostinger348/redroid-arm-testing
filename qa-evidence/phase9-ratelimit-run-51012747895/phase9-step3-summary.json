@@ -1,0 +1,28 @@
+{
+  "phase": 9,
+  "step": 3,
+  "step_name": "Rate-limit hardening",
+  "run_id": "51012747895",
+  "commit": "96529235e4c7952ac50f8a3163f2a88b8c0fe2c3",
+  "workflow": "phase9-hardening.yml",
+  "job": "control-plane-regression",
+  "runner": "ubuntu-24.04-arm",
+  "conclusion": "success",
+  "arm64_httpapi_suite_seconds": 32.934,
+  "local_full_suite": "pass (product and lab trees)",
+  "go_vet": "pass",
+  "rate_limit_tests": [
+    "TestDeviceRateLimitWindow (per-device isolation, headers, 429 + Retry-After)",
+    "TestTenantRateLimitWindow",
+    "TestServiceAccountKeyRateLimit",
+    "TestAuthIPRateLimit"
+  ],
+  "implementation": "ZELODROID_DEVICE_RATE_LIMIT (default 60/min) per tenant+device on device-scoped routes; tenant, key and auth-IP windows unchanged; X-RateLimit-Limit/Remaining/Reset and Retry-After on rejection",
+  "prior_failed_run": {
+    "id": "51010683295",
+    "commit": "dad64fa",
+    "cause": "struct-built test harness configs lacked DeviceRateLimit (zero limit rejected device requests with 429 in TestPhase8ProviderContracts)",
+    "resolution": "explicit 10000 limits in worker_enrollment/event_latency/mfa test configs; 18 lab-only Phase 7/8 test files backported to product for full test parity"
+  },
+  "recorded_deferral": "distributed (Redis-backed) rate limiting remains a deployment decision for multi-instance production"
+}
