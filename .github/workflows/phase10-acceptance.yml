@@ -2,6 +2,7 @@ name: ZeloDroid Phase 10 - Load and snapshot acceptance
 on:
   workflow_dispatch:
   push:
+    branches: [phase10-acceptance]
     tags: ['v*']
 permissions:
   contents: read
