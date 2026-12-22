@@ -668,7 +668,7 @@ func (a *API) cors(next http.Handler) http.Handler {
 			header.Set("Access-Control-Allow-Origin", origin)
 			header.Add("Vary", "Origin")
 			header.Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
-			header.Set("Access-Control-Allow-Headers", "Authorization, Content-Type, Idempotency-Key, X-ZeloDroid-Admin-Activation")
+			header.Set("Access-Control-Allow-Headers", "Authorization, Content-Type, Idempotency-Key, X-ZeloDroid-Admin-Activation, ngrok-skip-browser-warning")
 			header.Set("Access-Control-Max-Age", "600")
 			if r.Method == http.MethodOptions {
 				w.WriteHeader(http.StatusNoContent)

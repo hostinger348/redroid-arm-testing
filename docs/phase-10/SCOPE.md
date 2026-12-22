@@ -424,3 +424,33 @@ evidence.
 - Verification: release-candidate tag `v0.1.0-rc.1` exercises the tag triggers;
   results recorded below. The production tag itself is cut at cutover (Step 11)
   after owner approvals.
+
+## Cutover prerequisites executed early (owner-approved 2026-12-22)
+
+Owner decisions received: contact email `zelodroid.cloud@gmail.com`; retention
+12 months after closure; operator identity "ZeloDroid, Pakistan"; CSP fix +
+redeploy approved; TOTP enrollment "abhi".
+
+- **CSP:** live `connect-src` now includes the ngrok control-plane origin
+  (firebase.json, deployed; header verified live).
+- **CORS gap found and fixed:** the control plane had NO CORS middleware, so
+  every browser call was blocked (Phase 9 mocked tests never exercised this).
+  Added config-driven allow-list `ZELODROID_CORS_ORIGINS` (defaults: portal
+  web.app + firebaseapp.com + local dev), preflight answered before auth,
+  regressions `cors_test.go` (allowed / unlisted / pre-auth preflight).
+- **ngrok free edge interstitial:** browser GETs received an HTML warning page
+  without CORS headers; client now sends `ngrok-skip-browser-warning` and the
+  server allow-list includes it. Verified: preflight 204 + headers via ngrok.
+- **Owner role gap found and fixed:** the owner Firebase UID held only a
+  `tester` membership in the control plane, so `requireHumanAdmin` denied MFA
+  and issuance (403). Operator SQL elevated the owner's own membership to
+  `admin` in their own tenant (UPDATE 1, recorded here; no other identity
+  touched). Web issuance/MFA now reachable for the owner.
+- **Owner self-service MFA enrollment UI:** new `/owner/security` page
+  (OwnerSecurity.tsx) using the signed-in session: connect → setup → QR +
+  manual secret → confirm → one-time recovery codes. Client functions
+  `mfaStatusWeb/mfaSetupWeb/mfaConfirmWeb` + 2 regressions (96/96 web tests).
+  Deployed live. QR + confirm form rendered in the owner's browser panel;
+  enrollment completes when the owner scans and confirms (pending).
+- Legal/retention/operator values locked above; privacy-page publication and
+  MFA enforcement remain Step 11 cutover actions.
