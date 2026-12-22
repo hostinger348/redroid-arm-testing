@@ -1,0 +1,15 @@
+{
+  "phase": 9,
+  "step": 10,
+  "step_name": "Backup and recovery",
+  "evidence_type": "local drill (portable PostgreSQL 17.6, Windows host)",
+  "date": "2026-12-22",
+  "wal_archiving": { "enabled": true, "segments_archived": 1 },
+  "nightly_dump": { "file": "zelodroid-20261222T092901Z.dump", "bytes": 140220, "sha256_verified": true },
+  "restore_drill": {
+    "restored": true, "schema_version": 24, "tables": 43, "elapsed_seconds": 5,
+    "drill_database": "zelodroid_drill (disposable, dropped after verification)"
+  },
+  "artifact_replication": "CI job artifact-replication: two MinIO fixtures, count verification plus byte-for-byte content comparison",
+  "production_note": "production cross-region replication targets and RTO/RPO windows remain operator-supplied; lab sample recorded, not a production claim"
+}

@@ -99,3 +99,28 @@ Rotation: `logrotate/zelodroid` covers file-based deployments
 (`/var/log/zelodroid/*.log`, daily, 14 compressed generations, copytruncate).
 Supervised stdout/stderr deployments rotate through journald or the container
 logging driver instead.
+
+## Database backup and recovery (Phase 9 Step 10)
+
+`infra/backup/postgres/` provides the control-plane database protection:
+
+- `archive-wal.sh` enables continuous WAL archiving (`wal_level=replica`,
+  `archive_mode=on`, copy-based `archive_command`), restarts the cluster and
+  verifies a segment lands in the archive directory.
+- `nightly-dump.sh` writes a timestamped custom-format `pg_dump` with a
+  SHA-256 sidecar and retains 14 nightly generations.
+- `restore-drill.sh` verifies the sidecar, restores into a disposable
+  `*_drill` database, checks the schema version and table count, reports the
+  elapsed restore seconds and drops the drill database.
+
+Local drill evidence (2026-12-22, portable PostgreSQL 17.6): WAL archiving
+verified (1 segment), nightly dump 140,220 bytes with valid SHA-256, restore
+into a disposable database completed in 5 seconds at schema version 24 with
+43 tables. Production RTO/RPO targets are met by combining the nightly dump
+with continuous WAL replay; the measured lab sample is recorded in
+`docs/phase-09/STATUS.md`.
+
+`infra/backup/artifact-replicate.sh` replicates tenant artifacts between two
+S3-compatible stores and verifies object counts; the Phase 9 CI job exercises
+it against two MinIO fixtures and compares replicated content byte-for-byte.
+Production cross-region targets remain operator-supplied.

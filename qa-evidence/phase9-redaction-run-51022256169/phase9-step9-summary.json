@@ -1,0 +1,5 @@
+{
+  "phase": 9, "step": 9, "run_id": "51022256169", "commit": "d818bcb",
+  "conclusion": "success", "jobs": ["control-plane suite", "worker suite", "gateway redaction tests"],
+  "runner": "ubuntu-24.04-arm"
+}

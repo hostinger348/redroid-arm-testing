@@ -1,6 +1,6 @@
 # Phase 9 — Security hardening, subscription and production readiness
 
-**Current status (2026-12-22): Steps 1–8 complete; Step 9 verified locally, CI pending.**
+**Current status (2026-12-22): Steps 1–9 complete; Step 10 verified locally, CI pending.**
 Baseline: Phase 8 Steps 1–10 software and lab acceptance complete, final ARM64
 run `50776365217` (commit `d054335`, 2026-12-21). Product/lab mirrors verified
 in sync at Phase 9 start (content-identical; line-ending differences only).
@@ -362,9 +362,34 @@ handler message/attr/WithAttrs redaction), `TestWorkerLoggerRedactsSecrets`,
 and `infra/gateway/fleet/test_redact.py` (executed in CI; no local Python).
 The Phase 9 workflow now also runs the worker suite and the gateway tests.
 
-### Step 9 verification (2026-12-22)
+### Step 9 verification and completion (2026-12-22)
 
-Local: both module suites green (control-plane httpapi 59.508s + logredact;
-worker agent suite), vet clean on both. CI gate pending.
+**Step 9 verified complete** on [ARM64 run 51022256169](https://github.com/hostinger348/redroid-arm-testing/actions/runs/51022256169),
+tested commit `d818bcb`. The control-plane suite, worker suite and gateway
+redaction tests all passed on `ubuntu-24.04-arm`. Local both-module suites
+passed (control-plane httpapi 59.508s; worker agent). Evidence:
+`qa-evidence/phase9-redaction-run-51022256169/`.
 
-Steps 1–8 complete. Step 9 CI gate pending.
+## Step 10 — Backup and recovery (2026-12-22)
+
+`infra/backup/postgres/`: `archive-wal.sh` (continuous WAL archiving with
+verification), `nightly-dump.sh` (custom-format dump + SHA-256 sidecar, 14
+generations), `restore-drill.sh` (hash check, disposable `*_drill` restore,
+schema/table verification, elapsed RTO sample). `infra/backup/artifact-replicate.sh`
+replicates tenant artifacts between S3-compatible stores with count
+verification; the new CI `artifact-replication` job runs it against two MinIO
+fixtures and compares content byte-for-byte.
+
+### Step 10 verification (2026-12-22)
+
+**Local drill executed on the portable PostgreSQL 17.6 cluster:** WAL
+archiving enabled and verified (1 segment archived); nightly dump 140,220
+bytes with valid SHA-256; restore into disposable `zelodroid_drill` completed
+in **5 seconds** at schema version 24 with 43 tables; drill database dropped.
+Evidence: `qa-evidence/phase9-backup-drill-20261222/`. The dev database was
+subsequently migrated to schema 26. CI replication gate pending.
+
+Production cross-region targets and RTO/RPO windows remain operator-supplied;
+the 5-second lab sample is not a production claim.
+
+Steps 1–9 complete. Step 10 CI gate pending.

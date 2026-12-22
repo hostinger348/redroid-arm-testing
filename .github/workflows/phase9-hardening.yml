@@ -50,3 +50,56 @@ jobs:
         run: |
           set -euo pipefail
           python3 infra/gateway/fleet/test_redact.py
+  artifact-replication:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    services:
+      minio-source:
+        image: minio/minio:latest
+        env:
+          MINIO_ROOT_USER: srcaccess
+          MINIO_ROOT_PASSWORD: srcsecret123
+        ports:
+          - 9000:9000
+        options: >-
+          --health-cmd "mc ready local || curl -sf http://localhost:9000/minio/health/live"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+        command: server /data
+      minio-replica:
+        image: minio/minio:latest
+        env:
+          MINIO_ROOT_USER: dstaccess
+          MINIO_ROOT_PASSWORD: dstsecret123
+        ports:
+          - 9001:9000
+        options: >-
+          --health-cmd "mc ready local || curl -sf http://localhost:9000/minio/health/live"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+        command: server /data
+    steps:
+      - uses: actions/checkout@v4
+      - name: Seed source artifacts and replicate
+        env:
+          AWS_ACCESS_KEY_ID: srcaccess
+          AWS_SECRET_ACCESS_KEY: srcsecret123
+          AWS_DEFAULT_REGION: us-east-1
+          SRC_ACCESS_KEY: srcaccess
+          SRC_SECRET_KEY: srcsecret123
+          DST_ACCESS_KEY: dstaccess
+          DST_SECRET_KEY: dstsecret123
+        run: |
+          set -euo pipefail
+          aws --endpoint-url http://127.0.0.1:9000 s3 mb s3://zelodroid-artifacts
+          aws --endpoint-url http://127.0.0.1:9001 s3 mb s3://zelodroid-artifacts-replica
+          echo "tenant-a report payload" > report.json
+          echo "tenant-a junit payload" > junit.xml
+          aws --endpoint-url http://127.0.0.1:9000 s3 cp report.json s3://zelodroid-artifacts/tenant-a/report.json
+          aws --endpoint-url http://127.0.0.1:9000 s3 cp junit.xml s3://zelodroid-artifacts/tenant-a/junit.xml
+          bash infra/backup/artifact-replicate.sh http://127.0.0.1:9000 zelodroid-artifacts http://127.0.0.1:9001 zelodroid-artifacts-replica
+          AWS_ACCESS_KEY_ID=dstaccess AWS_SECRET_ACCESS_KEY=dstsecret123 \
+            aws --endpoint-url http://127.0.0.1:9001 s3 cp s3://zelodroid-artifacts-replica/tenant-a/report.json replica-report.json
+          cmp report.json replica-report.json
