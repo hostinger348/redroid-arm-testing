@@ -1,6 +1,6 @@
 import { fetch as nativeFetch } from '@tauri-apps/plugin-http'
 
-const origin = 'http://127.0.0.1:8080'
+import { controlPlaneOrigin } from './endpoint'
 
 export type WorkerEnrollment = {
   id: string
@@ -34,7 +34,7 @@ export type WorkerEnrollmentErrorCode =
   | 'http_error'
 
 const messages: Record<WorkerEnrollmentErrorCode, string> = {
-  network: 'Could not reach the local control plane at 127.0.0.1:8080.',
+  network: `Could not reach the control plane at ${controlPlaneOrigin()}.`,
   unauthenticated: 'This session is no longer authorized. Sign in again.',
   admin_entitlement_required: 'The administrator console requires a current zelodroid-admin activation.',
   invalid_request: 'The enrollment request was rejected by the control plane.',
@@ -156,7 +156,7 @@ export function workersAPI(
   async function call(path: string, token: string, init: { method: string; body?: unknown }): Promise<Response> {
     let response: Response
     try {
-      response = await transport(`${origin}${path}`, {
+      response = await transport(`${controlPlaneOrigin()}${path}`, {
         method: init.method,
         headers: {
           Authorization: `Bearer ${token}`,

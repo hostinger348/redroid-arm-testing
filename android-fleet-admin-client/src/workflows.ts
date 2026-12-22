@@ -1,3 +1,4 @@
+import { controlPlaneOrigin } from './endpoint'
 import { fetch as nativeFetch } from '@tauri-apps/plugin-http'
 
 export type WorkflowSession = { id: string; profile_id: string; state: string; evidence_mode: string; fleet_state?: string; attempt_number?: number }
@@ -6,7 +7,7 @@ export type WorkflowArtifact = { id: string; session_id?: string; name: string; 
 
 export function workflowAPI(token: string, certificate: string) {
   async function request(path: string, method = 'GET', body?: unknown) {
-    const response = await nativeFetch(`http://127.0.0.1:8080/v1${path}`, {
+    const response = await nativeFetch(`${controlPlaneOrigin()}/v1${path}`, {
       method,
       headers: {
         Authorization: `Bearer ${token}`, 'X-ZeloDroid-Activation': certificate,

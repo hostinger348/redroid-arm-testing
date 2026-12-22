@@ -1,4 +1,4 @@
-const httpOrigin = 'http://127.0.0.1:8080'
+import { controlPlaneOrigin } from './endpoint'
 
 // A screen frame is now one PNG returned by the control plane's frame endpoint;
 // the worker captures it with adb screencap. isJPEGFrame stays exported because
@@ -50,7 +50,7 @@ function headers(options: ScreenInputOptions): Record<string, string> {
 // sendScreenInput forwards one tap/swipe/text/key action through the control
 // plane to the worker that holds the device lease.
 export async function sendScreenInput(options: ScreenInputOptions, input: ScreenInput): Promise<void> {
-  const response = await fetch(`${httpOrigin}/v1/devices/${encodeURIComponent(options.deviceID)}/input`, {
+  const response = await fetch(`${controlPlaneOrigin()}/v1/devices/${encodeURIComponent(options.deviceID)}/input`, {
     method: 'POST',
     headers: { ...headers(options), 'Content-Type': 'application/json' },
     body: JSON.stringify(input),
@@ -78,7 +78,7 @@ export function connectScreenStream(options: ScreenStreamOptions): ScreenStream 
     if (closed) return
     try {
       const response = await fetch(
-        `${httpOrigin}/v1/devices/${encodeURIComponent(options.deviceID)}/screen/frame`,
+        `${controlPlaneOrigin()}/v1/devices/${encodeURIComponent(options.deviceID)}/screen/frame`,
         { headers: headers(options) },
       )
       if (!response.ok) {

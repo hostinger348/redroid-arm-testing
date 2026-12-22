@@ -1,7 +1,7 @@
 import WebSocket from '@tauri-apps/plugin-websocket'
 import type { Message } from '@tauri-apps/plugin-websocket'
 
-const streamOrigin = 'ws://127.0.0.1:8080'
+import { streamOrigin } from './endpoint'
 const streamPath = '/v1/events/stream'
 
 // One durable, tenant-scoped event row from /v1/events/stream, replayed by
@@ -148,7 +148,7 @@ export function subscribeEventStream(
     const source = ++generation
     // Starting at zero also covers disconnects before the first event, and the
     // snapshot/subscribe race. Never persist this cursor across tenant sessions.
-    const url = `${streamOrigin}${streamPath}?since=${lastSeq}`
+    const url = `${streamOrigin()}${streamPath}?since=${lastSeq}`
     const next = await WebSocket.connect(url, {
       headers: {
         Authorization: `Bearer ${token}`,

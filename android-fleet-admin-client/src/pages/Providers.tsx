@@ -1,3 +1,4 @@
+import { controlPlaneOrigin } from '../endpoint'
 import { useCallback, useEffect, useState } from 'react'
 import { fetch as nativeFetch } from '@tauri-apps/plugin-http'
 import { formatTimestamp } from '../format'
@@ -7,7 +8,7 @@ type Connection = { repository: string; workflow: string; ref: string; enabled: 
 type ProviderSession = { id: string; profile_id: string; status: string; run_id: number | null; repository: string; accepted_at: string | null; warning_at: string | null; expires_at: string | null; usage_minutes: number; checkpoint_id: string | null; last_error: string | null; cancel_requested: boolean }
 
 async function request(path: string, token: string, activationHeader: string, certificate: string, body?: unknown) {
-  const response = await nativeFetch(`http://127.0.0.1:8080/v1/${path}`, {
+  const response = await nativeFetch(`${controlPlaneOrigin()}/v1/${path}`, {
     method: body === undefined ? 'GET' : 'POST',
     headers: { Authorization: `Bearer ${token}`, [activationHeader]: certificate,
       ...(body === undefined ? {} : { 'Content-Type': 'application/json', 'Idempotency-Key': crypto.randomUUID() }) },

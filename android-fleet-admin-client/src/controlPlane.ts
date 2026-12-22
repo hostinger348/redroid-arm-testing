@@ -1,6 +1,6 @@
 import { fetch as nativeFetch } from '@tauri-apps/plugin-http'
 
-const origin = 'http://127.0.0.1:8080'
+import { controlPlaneOrigin } from './endpoint'
 
 export type Role = 'admin' | 'tester' | 'viewer'
 export type UserSession = {
@@ -72,7 +72,7 @@ export function controlPlane(transport: typeof nativeFetch = nativeFetch): Sessi
   async function request(path: string, method: 'GET' | 'POST', token?: string, certificate?: string, body?: unknown) {
     let response: Response
     try {
-      response = await transport(`${origin}${path}`, {
+      response = await transport(`${controlPlaneOrigin()}${path}`, {
         method,
         headers: {
           Accept: 'application/json',
@@ -87,7 +87,7 @@ export function controlPlane(transport: typeof nativeFetch = nativeFetch): Sessi
         signal: AbortSignal.timeout(8000),
       })
     } catch {
-      throw new SessionError('Could not reach the local control plane at 127.0.0.1:8080.')
+      throw new SessionError(`Could not reach the control plane at ${controlPlaneOrigin()}.`)
     }
     if (response.status === 401 || response.status === 403) {
       throw new SessionError('This session has expired, been revoked, or no longer has tenant access.', true)

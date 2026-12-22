@@ -1,3 +1,4 @@
+import { controlPlaneOrigin } from '../endpoint'
 import { useCallback, useEffect, useState } from 'react'
 import { fetch as nativeFetch } from '@tauri-apps/plugin-http'
 import { formatTimestamp } from '../format'
@@ -22,7 +23,7 @@ export function PolicyCenter({ token, adminCertificate }: { token: string; admin
   const [showDraft, setShowDraft] = useState(false)
 
   const request = useCallback(async (path = '', body?: unknown) => {
-    const response = await nativeFetch(`http://127.0.0.1:8080/v1/policies${path}`, {
+    const response = await nativeFetch(`${controlPlaneOrigin()}/v1/policies${path}`, {
       method: body === undefined ? 'GET' : 'POST',
       headers: { Authorization: `Bearer ${token}`, 'X-ZeloDroid-Admin-Activation': adminCertificate,
         ...(body === undefined ? {} : { 'Content-Type': 'application/json', 'Idempotency-Key': crypto.randomUUID() }) },

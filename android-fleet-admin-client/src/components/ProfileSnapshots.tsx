@@ -1,3 +1,4 @@
+import { controlPlaneOrigin } from '../endpoint'
 import { useCallback, useEffect, useState } from 'react'
 import { fetch as nativeFetch } from '@tauri-apps/plugin-http'
 import type { DeviceState } from '../devices'
@@ -12,7 +13,7 @@ export function ProfileSnapshots({ id, token, certificate, state, canWrite }: Pr
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const request = useCallback(async (suffix = '', method = 'GET') => {
-    const response = await nativeFetch(`http://127.0.0.1:8080/v1/devices/${encodeURIComponent(id)}/snapshots${suffix}`, {
+    const response = await nativeFetch(`${controlPlaneOrigin()}/v1/devices/${encodeURIComponent(id)}/snapshots${suffix}`, {
       method, headers: { Authorization: `Bearer ${token}`, 'X-ZeloDroid-Activation': certificate },
       maxRedirections: 0, connectTimeout: 5000, cache: 'no-store', signal: AbortSignal.timeout(30_000),
     })

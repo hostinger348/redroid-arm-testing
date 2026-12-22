@@ -1,7 +1,7 @@
 import { fetch as nativeFetch } from '@tauri-apps/plugin-http'
 import { clientVersion } from './version'
 
-const origin = 'http://127.0.0.1:8080'
+import { controlPlaneOrigin } from './endpoint'
 
 export const clientProduct = 'zelodroid-client'
 export const adminProduct = 'zelodroid-admin'
@@ -96,7 +96,7 @@ const messages: Record<ActivationErrorCode, string> = {
   secure_storage_unavailable: 'The Windows-protected activation state could not be accessed. Restart the app and try again.',
   backend_unavailable: 'The local control plane is unavailable. Start it and retry.',
   rate_limited: 'Too many activation attempts. Wait a minute and try again.',
-  network: 'Could not reach the local control plane at 127.0.0.1:8080.',
+  network: `Could not reach the control plane at ${controlPlaneOrigin()}.`,
   invalid_response: 'The control plane returned an unexpected activation response.',
   http_error: 'The activation service rejected the request.',
 }
@@ -322,7 +322,7 @@ export function activationAPI(transport: ActivationTransport = nativeFetch, prod
   async function challenge(): Promise<Challenge> {
     let response: Response
     try {
-      response = await transport(`${origin}/v1/activation/challenge`, {
+      response = await transport(`${controlPlaneOrigin()}/v1/activation/challenge`, {
         method: 'POST',
         headers: { Accept: 'application/json' },
         cache: 'no-store',
@@ -340,7 +340,7 @@ export function activationAPI(transport: ActivationTransport = nativeFetch, prod
   async function post(path: '/v1/activation/submit' | '/v1/activation/verify', body: unknown): Promise<Response> {
     let response: Response
     try {
-      response = await transport(`${origin}${path}`, {
+      response = await transport(`${controlPlaneOrigin()}${path}`, {
         method: 'POST',
         headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
         body: JSON.stringify(body),

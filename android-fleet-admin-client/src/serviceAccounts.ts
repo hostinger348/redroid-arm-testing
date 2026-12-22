@@ -1,6 +1,6 @@
 import { fetch as nativeFetch } from '@tauri-apps/plugin-http'
 
-const origin = 'http://127.0.0.1:8080'
+import { controlPlaneOrigin } from './endpoint'
 
 // The five canonical authorization scopes the control plane accepts for a
 // service account (Fleet Engineering Addendum Part 7.5).
@@ -62,7 +62,7 @@ export type ServiceAccountErrorCode =
   | 'http_error'
 
 const messages: Record<ServiceAccountErrorCode, string> = {
-  network: 'Could not reach the local control plane at 127.0.0.1:8080.',
+  network: `Could not reach the control plane at ${controlPlaneOrigin()}.`,
   unauthenticated: 'This session is no longer authorized. Sign in again.',
   forbidden: 'This role is not allowed to manage service accounts.',
   admin_entitlement_required: 'The administrator console requires a current zelodroid-admin activation.',
@@ -221,7 +221,7 @@ export function serviceAccountsAPI(
   async function call(path: string, token: string, init: { method: string; body?: unknown }): Promise<Response> {
     let response: Response
     try {
-      response = await transport(`${origin}${path}`, {
+      response = await transport(`${controlPlaneOrigin()}${path}`, {
         method: init.method,
         headers: {
           Authorization: `Bearer ${token}`,

@@ -1,3 +1,4 @@
+import { controlPlaneOrigin } from './endpoint'
 import { fetch as nativeFetch } from '@tauri-apps/plugin-http'
 
 export type CustomApp = {
@@ -31,7 +32,7 @@ type Command = { command_id: string; state: string; error?: string }
 
 export function appsAPI(token: string, certificate: string, transport = nativeFetch) {
   async function request<T>(path: string, method = 'GET', body?: BodyInit, contentType?: string): Promise<T> {
-    const response = await transport(`http://127.0.0.1:8080/v1${path}`, {
+    const response = await transport(`${controlPlaneOrigin()}/v1${path}`, {
       method,
       headers: {
         Authorization: `Bearer ${token}`,

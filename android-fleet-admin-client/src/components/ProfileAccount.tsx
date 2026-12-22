@@ -1,3 +1,4 @@
+import { controlPlaneOrigin } from '../endpoint'
 import { useEffect, useState } from 'react'
 import { fetch as nativeFetch } from '@tauri-apps/plugin-http'
 
@@ -12,7 +13,7 @@ export function ProfileAccount({ id, token, certificate, canWrite }: Props) {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   async function call(method = 'GET', body?: unknown) {
-    const response = await nativeFetch(`http://127.0.0.1:8080/v1/devices/${encodeURIComponent(id)}/account`, {
+    const response = await nativeFetch(`${controlPlaneOrigin()}/v1/devices/${encodeURIComponent(id)}/account`, {
       method, headers: { Authorization: `Bearer ${token}`, 'X-ZeloDroid-Activation': certificate, ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
       body: body === undefined ? undefined : JSON.stringify(body), cache: 'no-store', maxRedirections: 0, signal: AbortSignal.timeout(8000),
     })

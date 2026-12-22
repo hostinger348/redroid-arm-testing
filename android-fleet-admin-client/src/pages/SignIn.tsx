@@ -1,4 +1,5 @@
-import type { FormEvent } from 'react'
+import { useState, type FormEvent } from 'react'
+import { controlPlaneOrigin, setControlPlaneOrigin } from '../endpoint'
 
 type SignInProps = {
   connect: (value: string) => void
@@ -9,6 +10,21 @@ type SignInProps = {
 }
 
 export function SignIn({ connect, signIn, configured, checking, message }: SignInProps) {
+  const [endpoint, setEndpoint] = useState(controlPlaneOrigin())
+  const [endpointNote, setEndpointNote] = useState('')
+
+  function saveEndpoint(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const value = String(new FormData(event.currentTarget).get('endpoint') ?? '')
+    try {
+      setControlPlaneOrigin(value)
+      setEndpoint(controlPlaneOrigin())
+      setEndpointNote(value.trim() ? 'Endpoint saved. Sign in again to use it.' : 'Endpoint reset to the local control plane.')
+    } catch (error) {
+      setEndpointNote(error instanceof Error ? error.message : 'Invalid endpoint.')
+    }
+  }
+
   function submitPassword(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = event.currentTarget
@@ -47,6 +63,16 @@ export function SignIn({ connect, signIn, configured, checking, message }: SignI
             {!configured && <p className="muted" role="status">Firebase sign-in is not configured on this build.</p>}
             <p className="muted">Operator sign-in uses Firebase Authentication. Administrator sign-in requires a current authenticator code once MFA enforcement is enabled. Sessions are memory-only.</p>
           </form>
+          <details>
+            <summary>Control plane endpoint</summary>
+            <form onSubmit={saveEndpoint} autoComplete="off">
+              <label htmlFor="endpoint">Control plane origin (self-hosted default or approved hosted plane)</label>
+              <input id="endpoint" name="endpoint" defaultValue={endpoint} placeholder="http://127.0.0.1:8080" maxLength={200} />
+              <button type="submit">Save endpoint</button>
+              <p className="muted">Current: {endpoint}. Leave empty to reset to the local control plane.</p>
+              {endpointNote && <p className="muted" role="status">{endpointNote}</p>}
+            </form>
+          </details>
           {import.meta.env.DEV && (
             <details>
               <summary>Development token sign-in</summary>

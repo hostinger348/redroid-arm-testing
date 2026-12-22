@@ -1,6 +1,6 @@
 import { fetch as nativeFetch } from '@tauri-apps/plugin-http'
 
-const origin = 'http://127.0.0.1:8080'
+import { controlPlaneOrigin } from './endpoint'
 
 // The control plane owns the device state machine. These are the exact state
 // values it returns from /v1/devices and /v1/devices/{id}/state.
@@ -95,7 +95,7 @@ export type DeviceErrorCode =
   | 'http_error'
 
 const messages: Record<DeviceErrorCode, string> = {
-  network: 'Could not reach the local control plane at 127.0.0.1:8080.',
+  network: `Could not reach the control plane at ${controlPlaneOrigin()}.`,
   unauthenticated: 'This session is no longer authorized. Sign in again.',
   forbidden: 'This role is not allowed to manage devices.',
   activation_required: 'Client activation is no longer valid for this session. Revalidate activation before continuing.',
@@ -339,7 +339,7 @@ export function devicesAPI(transport: DeviceTransport = nativeFetch, certificate
   ): Promise<Response> {
     let response: Response
     try {
-      response = await transport(`${origin}${path}`, {
+      response = await transport(`${controlPlaneOrigin()}${path}`, {
         method: init.method,
         headers: {
           Authorization: `Bearer ${token}`,

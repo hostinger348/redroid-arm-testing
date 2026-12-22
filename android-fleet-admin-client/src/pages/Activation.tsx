@@ -132,7 +132,8 @@ export function Activation({ clientVersion, initialMessage, activate, onContinue
         </p>
       </div>
       <p className="muted">
-        This development build requires the local control plane at 127.0.0.1:8080. An unreachable
+        The client targets the control plane endpoint configured on the sign-in screen
+        (default http://127.0.0.1:8080 for a self-hosted control plane). An unreachable
         control plane is reported separately from an invalid key.
       </p>
     </section>
