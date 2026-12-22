@@ -454,3 +454,37 @@ redeploy approved; TOTP enrollment "abhi".
   enrollment completes when the owner scans and confirms (pending).
 - Legal/retention/operator values locked above; privacy-page publication and
   MFA enforcement remain Step 11 cutover actions.
+- **Enrollment completed by owner** in the browser panel: `users.totp_enabled`
+  = true for the owner UID. Recovery codes were shown once in the panel.
+- **MFA-aware connect:** `connectControlPlane(user, mfaCode?)` sends
+  `mfa_code`; Security and Issuance connect forms accept an optional
+  authenticator code so cutover enforcement does not break the web flow
+  (97/97 web tests; deployed).
+
+Verification (Step 9): rc tag `v0.1.0-rc.1` (commit 050c021) triggered all
+three pipelines, all **success**: acceptance run `51110996726`
+(load + snapshots), release run `51110996929` (regression + chaos +
+artifacts), Windows run `51110997395`. Tag artifact checksums 5/5 OK and
+`zelodroid-api` carries `v0.1.0-rc.1`. Evidence:
+`qa-evidence/phase10-step9-rc-v0.1.0-rc.1/`.
+
+**Step 9 complete.** Next: Step 10, incident runbook and tabletop drill.
+
+## Step 10 — incident-response runbook and tabletop drill (2026-12-22)
+
+- `docs/phase-10/INCIDENT-RUNBOOK.md`: P0/P1/P2 classification (zero-leak =
+  P0 + deployment freeze), detection via provisioned Grafana alerts
+  (`ZeloDroidIdentityLeakP0`, `ZeloDroidSLOErrorBudgetBreached`,
+  `ZeloDroidDeploymentFrozen`), escalation, recovery procedures (API/ngrok
+  restart, restore drill, replication, policy rollback, re-enrollment,
+  credential rotation), post-incident recording.
+- `docs/phase-10/TABLETOP-20261222.md`: four scenarios; scenario 1 executed
+  live — ngrok stopped 17:57:14, public 404 while internal target up
+  (detection gap proven), restarted, public 200 at 17:58:34 (**80s**).
+- Gap closed: hourly scheduled task `ZeloDroidUptimeProbe` writes public
+  `/health` samples to `logs/uptime-probe.log` (404 then 200 captured).
+  Remaining accepted gaps: hourly cadence, solo on-call, offsite artifact
+  store operator-supplied.
+- Ops/doc step: verification is the live drill + probe evidence; no CI gate.
+
+**Step 10 complete.** Next: Step 11, production cutover and release.
