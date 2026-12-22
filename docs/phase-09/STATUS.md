@@ -1,0 +1,124 @@
+# Phase 9 — Security hardening, subscription and production readiness
+
+**Current status (2026-12-22): Step 1 scope lock complete; Step 2 in progress.**
+Baseline: Phase 8 Steps 1–10 software and lab acceptance complete, final ARM64
+run `50776365217` (commit `d054335`, 2026-12-21). Product/lab mirrors verified
+in sync at Phase 9 start (content-identical; line-ending differences only).
+
+Delivery order follows the Coding Guide Phase 9 (Security Hardening), extended
+with the Product Plan Section 17 Phase 9 subscription deliverables per owner
+decision. Fleet Engineering Addendum Part 9 and Product Plan Section 14 are the
+security contracts.
+
+## Owner decisions (locked 2026-12-22, conversation record)
+
+1. **Subscription plans:** selectable durations (7 days / 30 days / 3 months,
+   extendable) on the license request form; manual admin approval/activation;
+   license key delivered on the customer dashboard. Email delivery deferred
+   (Firebase Spark has no Cloud Functions); a free email service may be added
+   later. No automatic billing/checkout.
+2. **Web-based issuance:** owner license issuance moves from the local issuer
+   CLI to the web portal owner console, calling the control-plane Phase 3
+   native license API through the public endpoint. Signing keys stay
+   server-side in the control plane, never in the browser. The local issuer
+   remains the historical authority for previously issued grants; no live
+   cutover of existing grants. Tradeoff accepted: the owner PC and control
+   plane must be running for issuance.
+3. **Admin MFA:** authenticator-app (TOTP) style, implemented in the control
+   plane (Spark cannot do SMS/OTP).
+4. **Secrets:** pluggable secret-management layer; default provider = local
+   key-file (DPAPI + ACL-restricted files). Infisical/Vault/cloud KMS may plug
+   in later without code changes. No truly free cloud KMS exists; Cloudflare
+   Secrets Store is Workers-only.
+5. **Public connectivity (verified 2026-12-22):** control plane reachable at
+   `https://perky-hatchling-smoked.ngrok-free.dev` (ngrok free static domain,
+   permanent) → PC:8080. Web portal stays at `zelodroid.web.app` (Firebase).
+   Cloudflare account/workers.dev/named-tunnel setup is built but blocked on a
+   domain (cfargotunnel.com DNS requires a zone); kept as a future option.
+   R2 skipped (payment method required); artifacts stay on local S3/MinIO.
+
+## Locked 13 steps
+
+Each step requires: local verification (PostgreSQL-backed control-plane Go
+suite, worker Go suite where touched, Windows typecheck + vitest where
+touched), product/lab mirror hash parity, and an ARM64 lab acceptance gate
+before the next step begins. Pair audits follow the Phase 8 pattern.
+
+1. **Scope lock and baseline audit** — this document; decisions recorded;
+   baseline and mirror parity verified. No CI gate (documentation step).
+2. **RBAC hardening** — endpoint-by-endpoint audit of role/scope enforcement
+   (`admin`, `tester`, `viewer`, `service_account`); every route declares its
+   required role/scopes; regression matrix proves non-admin denial on
+   admin-only endpoints and tenant isolation on every resource route.
+3. **Rate-limit hardening** — tenant, device and service-account-key scopes;
+   standard `X-RateLimit-*` headers and `Retry-After`; over-limit rejection
+   regressions. Distributed limiter remains a deployment decision (recorded).
+4. **Pluggable secret management** — provider interface wrapping key storage;
+   default local key-file provider; service-account key and proxy-credential
+   encryption at rest through the provider; rotation contract; no secrets in
+   logs/artifacts.
+5. **Audit completeness and immutability** — every create/destroy/session/
+   license/policy/migration/restore action produces an append-only audit row;
+   trigger-level immutability regression; coverage matrix against Part 9.3.
+6. **Subscription and web issuance** — plan catalog (7d/30d/3mo) on the
+   request form; owner console issues/suspends/revokes through the control
+   plane API (Firebase auth → JWT, admin + owner entitlement, MFA-gated once
+   Step 7 lands); customer dashboard shows the key and expiry; staging E2E.
+7. **Admin TOTP MFA** — enrollment (secret + recovery codes), verification at
+   admin sign-in and on sensitive admin mutations; Spark-compatible design;
+   bypass-resistant regressions.
+8. **Grafana dashboards and Prometheus deployment config** — dashboard JSON
+   for platform health/SLO/P0 from the existing metrics; scrape/alert config
+   verified against a lab Prometheus fixture.
+9. **Log rotation and collection-time redaction** — redaction before
+   persistence/export (credentials, tokens, keys, proxy auth); rotation
+   policy; redaction test suite including worker and gateway logs.
+10. **Backup and recovery** — PostgreSQL continuous WAL archiving + nightly
+    full dumps; restore drill within RTO; tenant-artifact backup and
+    cross-region replication exercised with lab fixtures (production
+    replication targets remain operator-supplied).
+11. **Penetration-testing checklist** — Part 9.6 six areas (container escape,
+    credential leakage, network isolation bypass, tenant isolation, auth
+    bypass, supply chain) executed in the lab/staging environment; findings
+    recorded.
+12. **Remediation** — every finding fixed or explicitly owner-accepted with a
+    tracked plan; focused regressions per fix.
+13. **Final acceptance and close-out audit** — full ARM64 regression + Phase 9
+    acceptance workflow green; final contract audit; evidence archived;
+    STATUS close-out. Production claims remain limited to lab evidence.
+
+## Dependencies and recorded deferrals
+
+- Phase 8 completion (verified) is the entry gate.
+- Operator-deferred from Phase 8 remain deferred: physical multi-host, real
+  network/geo provider, production image/template publication, live provider
+  rollout, 7-day/monthly production SLO windows, bulk snapshot-transfer
+  latency exception.
+- Owner-supplied inputs still open: real keybox (Play Integrity), 57 publisher
+  APK binaries, legal/contact/retention values, production servers/provider.
+- Phase 9 lab acceptance does not require these inputs; production deployment
+  (Phase 10) does.
+- Email key delivery, distributed rate limiting, cloud KMS and custom domain
+  are recorded future options, not Phase 9 blockers.
+
+## Verification workflow
+
+Product tree edits → local suites → mirror changed files into the lab repo
+(`hostinger348/redroid-arm-testing`, branch `phase9-hardening`) → hash parity
+check → push triggers `phase9-hardening.yml` (ARM64) plus prior-phase
+regression → evidence under `qa-evidence/phase9-*-run-<runID>/` → this ledger
+updated with run IDs and observed results. No number is claimed without a
+run ID or local evidence file.
+
+## Step 1 — scope lock (2026-12-22)
+
+- Decisions above recorded from the owner conversation; no values invented.
+- Baseline re-verified: Phase 8 final summary JSON matches STATUS numbers
+  (99.43% success, 50/50 restores, 1000 chaos sessions, 0 leaks).
+- Mirror spot-check at start: `api.go`, `jwt.go`, `audit.go`, worker `go.mod`
+  content-identical between product and lab.
+- Local stack brought up for Phase 9 work: PostgreSQL 17.6 (port 55432, dev DB
+  migrated 16→24), control-plane API on 8080, public health 200 through the
+  permanent ngrok URL.
+
+Step 1 complete. Next: Step 2 RBAC hardening audit.
