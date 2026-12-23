@@ -4,6 +4,24 @@ All notable changes to the ZeloDroid platform are recorded here with the
 evidence that verified them. Run IDs refer to
 `hostinger348/redroid-arm-testing` GitHub Actions unless stated otherwise.
 
+## [0.1.3] - 2026-12-23 (owner-portable admin activation)
+
+### Changed
+- The configured license owner may activate `zelodroid-admin` from any
+  browser/machine; the binding moves at activation time and is audited
+  (`license.admin_rebind`). Client and non-owner admin licenses remain
+  strictly machine-bound. Owner decision after owner objection to the
+  earlier single-browser binding.
+- Web admin activation proof message includes the pinned client version
+  (`web-0.1.2`), matching the control-plane proof contract.
+
+### Verified
+- Gates: release `51357033880`, Windows `51357034597`, acceptance
+  `51357033993` (one-hour load re-run because runtime changed; success).
+- Deployed binary SHA-256
+  `b04dd988c03ad82235f2f56a864bb311ff59e0084f0fc9f0ba73f455354f7276`;
+  `/health` v0.1.3 / 3473ae7; public probe 200.
+
 ## [0.1.2] - 2026-12-23 (desktop release + customer distribution)
 
 ### Added

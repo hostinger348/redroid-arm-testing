@@ -658,3 +658,25 @@ CI: df21e9b gates green (hardening 51162435912, release 51162435473, Windows
 (51162435869) — intermittent boot flake, also failed on unrelated commits
 (7754d80, c2ae170) and passed on others; not a Phase 10 gate; rerun denied
 (PAT lacks admin rights), recorded as-is.
+
+## Owner-portable admin activation (owner decision 2026-12-23, tag v0.1.3)
+
+Owner objection: "owner apna browser kahi bhi change kar sakta hai; owner ko
+msla nahi hona chahiye" — accepted as policy. The earlier strict
+machine-binding on admin web activation was a design error for the owner
+role. New policy: the configured license owner (`ZELODROID_LICENSE_OWNER_UID`)
+may activate `zelodroid-admin` from any machine/browser; the binding moves at
+activation time and is audited as `license.admin_rebind`. Owner identity +
+TOTP + one-time admin key remain required. Client licenses and non-owner
+admin licenses stay strictly machine-bound. Regression:
+`owner_admin_rebind_test.go` (rebind + audit + strict cases); full suite green.
+Also fixed mid-flow audit commit (recordRebind writes inside the activation
+transaction; the activation commits once at its end).
+Tag **v0.1.3** (`3473ae7`) gates green: release `51357033880`, Windows
+`51357034597`, acceptance `51357033993` — acceptance re-ran the one-hour load
+(correct: control-plane runtime changed since v0.1.0 acceptance, so reuse did
+not apply); load + snapshots success. Deployed 2026-12-23T15:36:43Z: kit
+checksums 4/4, binary SHA-256
+`b04dd988c03ad82235f2f56a864bb311ff59e0084f0fc9f0ba73f455354f7276`,
+`/health` = v0.1.3 / 3473ae7, public probe 200. Owner can now activate admin
+from any browser with `owner-admin-activation-key.txt`.
