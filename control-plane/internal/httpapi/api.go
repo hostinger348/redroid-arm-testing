@@ -73,6 +73,7 @@ func New(cfg config.Config, pool *pgxpool.Pool, logger *slog.Logger, issuer *aut
 		started:  time.Now().UTC(),
 		now:      func() time.Time { return time.Now().UTC() },
 	}
+	api.licenses.OwnerUID = cfg.LicenseOwnerUID
 	api.backups = backup.NewService(pool, api.workers, cfg.LeaseTTL)
 	api.backups.SetPolicyResolver(api.profiles.AttachEnvironmentPolicy)
 	if cfg.SecretsKeyFile != "" {

@@ -148,10 +148,23 @@ func (r *Repository) Activate(ctx context.Context, issuer *auth.Issuer, input Ac
 		return Activation{}, ErrMachineUnpinned
 	}
 	if item.MachineID != machineID(raw) {
-		if item.MachineBindingID != nil {
+		if r.OwnerUID != "" && item.Product == ProductAdmin && item.CustomerFirebaseUID == r.OwnerUID {
+			// The configured owner may activate admin from any browser/machine;
+			// the binding moves and the move is audited.
+			item, err = scanLicense(tx.QueryRow(ctx, `
+				UPDATE licenses SET approved_machine_key = $2, machine_binding_id = NULL, machine_transferred = true
+				WHERE id = $1 RETURNING `+licenseColumns, item.ID, raw))
+			if err != nil {
+				return Activation{}, err
+			}
+			if err := r.recordRebind(ctx, tx, entry, item); err != nil {
+				return Activation{}, err
+			}
+		} else if item.MachineBindingID != nil {
 			return Activation{}, ErrMachineLimit
+		} else {
+			return Activation{}, ErrMachineMismatch
 		}
-		return Activation{}, ErrMachineMismatch
 	}
 	if err := requireActiveCustomer(ctx, tx, item); err != nil {
 		return Activation{}, err
@@ -184,6 +197,21 @@ func (r *Repository) Activate(ctx context.Context, issuer *auth.Issuer, input Ac
 		return Activation{}, err
 	}
 	return Activation{License: item, Certificate: cert}, nil
+}
+
+// recordRebind writes the owner admin rebind audit row inside the activation
+// transaction without committing it (the activation commits at its end).
+func (r *Repository) recordRebind(ctx context.Context, tx pgx.Tx, entry audit.Entry, item License) error {
+	entry.TenantID = &item.TenantID
+	entry.Action = "license.admin_rebind"
+	entry.TargetType = "license"
+	entry.TargetID = item.ID.String()
+	entry.StatusCode = http.StatusOK
+	entry.Metadata = map[string]any{
+		"product": item.Product, "environment": item.Environment,
+		"reason": "Owner admin activation moved to a new machine.",
+	}
+	return audit.NewRecorder(r.pool).Record(db.WithTransaction(ctx, tx), entry)
 }
 
 // VerifyActivation requires a valid certificate, fresh proof of key possession and

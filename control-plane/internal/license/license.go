@@ -41,6 +41,11 @@ type License struct {
 // Repository reads licenses for one tenant.
 type Repository struct {
 	pool *pgxpool.Pool
+	// OwnerUID, when set, allows the configured license owner to move an
+	// admin activation between machines at activation time (owner identity +
+	// TOTP + one-time key already authenticate the owner). Client licenses
+	// remain strictly machine-bound.
+	OwnerUID string
 }
 
 // NewRepository creates the license repository.
