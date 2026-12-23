@@ -38,6 +38,19 @@ and offsite encryption per KEY-CUSTODY.md and D6 (RPO 24h / RTO 1h proposed).
 Windows file logs have no rotation yet (audit gap 15); apply a size/age-based
 rotation task at Step 7/8 ops hardening.
 
+## Restart after PC reboot (services do not auto-start)
+
+```powershell
+$R = "$env:LOCALAPPDATA\ZeloDroid"
+& "$R\tools\pgsql-17.6\bin\pg_ctl.exe" -D "$R\pgdata\control-plane" -l "$R\pgdata\control-plane-postgres.log" start
+powershell -ExecutionPolicy Bypass -File "$R\tools\start-zelodroid-api.ps1"
+powershell -ExecutionPolicy Bypass -File "$R\tools\start-zelodroid-observability.ps1"
+Start-Process "$R\tools\ngrok.exe" -ArgumentList "http","8080","--domain=perky-hatchling-smoked.ngrok-free.dev","--log=stdout" -WindowStyle Hidden
+```
+
+Verify: local `/health`, public `/health` = 200, Prometheus `/-/ready`,
+Grafana `/api/health`, `logs/uptime-probe.log`.
+
 ## Deploy procedure (D1: owner-PC production, manual gate)
 
 The release pipeline (`phase10-release.yml`) runs the full regression and then

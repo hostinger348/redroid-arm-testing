@@ -627,3 +627,34 @@ web tests 98/98. End-to-end verified: live zip downloaded, hash matched,
 extracted exe hash matched; page renders with both download links in the
 signed-in browser. Evidence:
 `qa-evidence/phase10-customer-download-v0.1.2/`.
+
+## Admin activation fix + bootstrap (2026-12-23, owner report: "This client release is not enabled for activation")
+
+Root causes found and fixed:
+
+1. Pinned `ZELODROID_ACTIVATION_VERSIONS` rejected web activation because the
+   portal sent no `client_version`. Portal now sends `web-0.1.2`; launcher pins
+   `0.1.2,web-0.1.2` (desktop + portal).
+2. Web admin activation generated an ephemeral browser key per session, which
+   can never match a license bound at issue time. Browser machine key is now
+   persistent (non-extractable P-256 in IndexedDB `zelodroid-machine`); the
+   issuance page displays the public key; regression asserts the pinned
+   version and a valid 65-byte machine key (web tests 99/99).
+3. No `zelodroid-admin` license existed for the owner (only a client license),
+   and HTTP issuance requires an already-activated admin. New operator tool
+   `cmd/license-bootstrap` creates the first native license bound to a
+   supplied machine public key; one-time key written to a secrets file, never
+   printed. Executed: license `4065ae3b-dc5c-406e-88b7-8d94af01ab23`
+   (zelodroid-admin, staging, expires 2027-12-23), bound to the owner browser
+   profile key; key at `secrets\owner-admin-activation-key.txt`. Audit actor
+   type fixed to `system` (commit `930f4cb`).
+4. Laptop shutdown had stopped all local services; restarted PostgreSQL
+   (cluster dir `pgdata\control-plane`), API, ngrok, observability; all health
+   checks and public probe 200 afterwards. Recorded: local services do not
+   auto-start on boot — owner must run the launchers (or add logon tasks).
+
+CI: df21e9b gates green (hardening 51162435912, release 51162435473, Windows
+51162435567). Legacy Phase 6 workflow failed at "Boot the golden image"
+(51162435869) — intermittent boot flake, also failed on unrelated commits
+(7754d80, c2ae170) and passed on others; not a Phase 10 gate; rerun denied
+(PAT lacks admin rights), recorded as-is.
