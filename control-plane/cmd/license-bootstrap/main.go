@@ -82,7 +82,7 @@ func run() error {
 		Reason:              *reason,
 		MachinePublicKey:    *machineKey,
 	}, audit.Entry{
-		ActorType: "operator", ActorID: "license-bootstrap", Action: "license.issued",
+		ActorType: "system", ActorID: "license-bootstrap", Action: "license.issued",
 		TargetType: "license", RequestID: uuid.NewString(), IP: netip.MustParseAddr("127.0.0.1"),
 		UserAgent: "license-bootstrap", StatusCode: 201,
 		Metadata:  map[string]any{"bootstrap": true},
