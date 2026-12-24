@@ -814,3 +814,32 @@ changed." and the customer panel tracking step never advanced.
 - Follow-up for owner: reload the portal; revoke the undelivered `7699cd45`
   license (its key was shown once and never stored) and reissue + deliver
   under v0.1.7 — delivery now advances the request to approved.
+
+## Windows client Firebase sign-in v0.1.8 (owner report 2026-12-24)
+
+Owner report: Windows app activated but the next screen shows "Firebase
+sign-in is not configured on this build."
+
+- Evidence: `firebaseAuth.ts` reads `import.meta.env.VITE_FIREBASE_API_KEY`;
+  the key only lived in the gitignored `.env.local` (present in product and
+  lab working trees, absent from CI checkout). The Windows workflow's NSIS
+  build step never set the variable, so every published installer shipped
+  with password sign-in disabled ("not configured").
+- Fix: `phase10-windows.yml` build step now passes the public Firebase Web
+  API key (`VITE_FIREBASE_API_KEY`) — same value the web portal ships;
+  confirmed in the run log env (`51549756339`).
+- Version alignment v0.1.8 (`bb18983`; desktop manifests + web web-0.1.8);
+  gates: release `51549756306`, Windows `51549756339` success;
+  snapshot-acceptance passed; one-hour load cancelled per owner standing
+  skip directive (`51549756258`). Web tests 101/101.
+- Deployed 2026-12-24T09:06Z: kit 4/4; API binary SHA-256
+  `b7f6aaebe61e3f260208925417f4df7937cfa1d0a374cc872073fad332f0b074` (old kept
+  as `zelodroid-api.pre-v0.1.8.exe`); launcher pins add 0.1.8/web-0.1.8;
+  `/health` v0.1.8 / `bb18983` local + public 200. Web: `/download` 0.1.8
+  zip (3,633,329 bytes; zip `738f404a...`, exe `f9fae75c...`), deployed;
+  live zip + extracted exe hashes match.
+- Owner follow-up: install the 0.1.8 installer (old app can stay), activate
+  (same license key re-activates on the same machine), then sign in with
+  the portal email/password. Default endpoint `http://127.0.0.1:8080`
+  works on this PC; other machines need the public origin on the sign-in
+  screen. Customer role `tester` needs no TOTP in the desktop.

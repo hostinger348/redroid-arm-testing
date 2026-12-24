@@ -4,6 +4,35 @@ All notable changes to the ZeloDroid platform are recorded here with the
 evidence that verified them. Run IDs refer to
 `hostinger348/redroid-arm-testing` GitHub Actions unless stated otherwise.
 
+## [0.1.8] - 2026-12-24 (Windows client Firebase sign-in configured, deployed)
+
+### Fixed
+- The installed Windows client showed "Firebase sign-in is not configured
+  on this build." after activation: `VITE_FIREBASE_API_KEY` only lived in
+  the gitignored `.env.local`, so the CI NSIS build never received it. The
+  Windows workflow now passes the public Firebase Web API key (the same
+  value the web portal ships) to `npm run tauri build`; confirmed in the
+  build-step env of the run.
+
+### Changed
+- Version alignment: web package and activation client identifier
+  (`web-0.1.8`), desktop manifests and installer (0.1.8), API kit v0.1.8.
+  Launcher pins keep 0.1.2-0.1.7 / web-0.1.2-web-0.1.7 as grace.
+- Portal `/download` publishes the 0.1.8 installer zip with dual SHA-256
+  (zip `738f404ada0857b7297e209d7ce0bdea845bbc1fb852e45510ae2d0efe032673`,
+  inner exe `f9fae75cfff9490166161aec336db295549bdf192d36c1a6b8a0c1694c589cd1`).
+
+### Verified
+- Gates on tag `v0.1.8` (`bb18983`): release `51549756306` and Windows
+  `51549756339` success (build log shows `VITE_FIREBASE_API_KEY` in the
+  build step env); snapshot-acceptance passed; owner-directed skip of the
+  one-hour load window (run `51549756258` cancelled). Web tests 101/101.
+- Deployed 2026-12-24T09:06Z: API binary SHA-256
+  `b7f6aaebe61e3f260208925417f4df7937cfa1d0a374cc872073fad332f0b074`
+  (kit checksums 4/4); `/health` v0.1.8 / `bb18983` local and public 200;
+  live zip + extracted exe hashes match published checksums; deployed
+  bundle carries `web-0.1.8` and the new checksum.
+
 ## [0.1.7] - 2026-12-24 (delivery re-auth + tracking advance, deployed)
 
 ### Fixed
