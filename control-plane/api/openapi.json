@@ -266,6 +266,16 @@
           "409": { "$ref": "#/components/responses/Error" }
         } }
     },
+    "/v1/customers": {
+      "post": { "tags": ["Licenses"], "summary": "Provision an approved portal customer into the tenant (active tester membership)", "operationId": "provisionCustomer", "security": [{ "bearerAuth": [] }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ProvisionCustomerInput" } } } },
+        "responses": {
+          "201": { "description": "Provisioned customer membership", "content": { "application/json": { "schema": { "type": "object", "required": ["customer"], "properties": { "customer": { "$ref": "#/components/schemas/Customer" } }, "additionalProperties": false } } } },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" }
+        } }
+    },
     "/v1/devices": {
       "get": { "tags": ["Devices"], "summary": "List tenant devices (Android profiles)", "operationId": "listDevices", "security": [{ "bearerAuth": [] }],
         "parameters": [
@@ -614,6 +624,8 @@
       "Issued": { "type": "object", "required": ["license", "key"], "properties": { "license": { "$ref": "#/components/schemas/License" }, "key": { "type": "string", "description": "one-time activation key" } }, "additionalProperties": false },
       "StatusInput": { "type": "object", "required": ["expected_revision", "reason"], "properties": { "expected_revision": { "type": "integer" }, "reason": { "type": "string", "minLength": 10, "maxLength": 500 } }, "additionalProperties": false },
       "TransferInput": { "allOf": [ { "$ref": "#/components/schemas/StatusInput" }, { "type": "object", "required": ["machine_public_key"], "properties": { "machine_public_key": { "type": "string" } }, "additionalProperties": false } ] },
+      "ProvisionCustomerInput": { "type": "object", "required": ["firebase_uid"], "properties": { "firebase_uid": { "type": "string", "maxLength": 128 } }, "additionalProperties": false },
+      "Customer": { "type": "object", "required": ["firebase_uid", "user_id", "role", "status"], "properties": { "firebase_uid": { "type": "string" }, "user_id": { "type": "string", "format": "uuid" }, "role": { "type": "string", "enum": ["admin", "tester", "viewer"] }, "status": { "type": "string", "enum": ["active", "disabled"] } }, "additionalProperties": false },
       "Device": { "type": "object", "required": ["id", "tenant_id", "name", "state", "execution_backend", "identity", "created_at", "updated_at"], "properties": {
         "id": { "type": "string", "format": "uuid" }, "tenant_id": { "type": "string", "format": "uuid" }, "name": { "type": "string" }, "state": { "type": "string", "enum": ["provisioning", "stopped", "starting", "running", "stopping", "failed", "destroyed"] },
         "android_version": { "type": "integer" }, "execution_backend": { "type": "string", "enum": ["redroid-arm", "docker-android"] }, "identity": { "type": "object", "additionalProperties": true }, "purpose": { "type": "string" }, "capabilities": { "type": "array", "items": { "type": "string" } },

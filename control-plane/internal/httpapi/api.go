@@ -244,6 +244,7 @@ func (a *API) Router() http.Handler {
 			r.With(a.requireHumanAdmin, a.requireAdminEntitlement, a.requireAdminFactor, a.idempotency).Post("/licenses/{id}/suspend", a.changeLicenseStatus("suspended"))
 			r.With(a.requireHumanAdmin, a.requireAdminEntitlement, a.requireAdminFactor, a.idempotency).Post("/licenses/{id}/revoke", a.changeLicenseStatus("revoked"))
 			r.With(a.requireHumanAdmin, a.requireAdminEntitlement, a.requireLicenseOwner, a.requireAdminFactor, a.idempotency).Post("/licenses/{id}/machine-transfer", a.transferMachine)
+			r.With(a.requireHumanAdmin, a.requireAdminEntitlement, a.requireAdminFactor, a.idempotency).Post("/customers", a.provisionCustomer)
 
 			r.Group(func(r chi.Router) {
 				r.Use(a.limitDevice, a.requireClientEntitlement)
