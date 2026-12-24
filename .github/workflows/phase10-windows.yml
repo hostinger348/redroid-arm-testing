@@ -31,6 +31,11 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - name: Build Windows installer (NSIS)
         working-directory: android-fleet-admin-client
+        env:
+          # Public Firebase Web API key (the same value the web portal ships).
+          # .env.local is gitignored, so the CI build must receive it here or
+          # the installed client shows "Firebase sign-in is not configured".
+          VITE_FIREBASE_API_KEY: AIzaSyDBowhXp3Fzz9AE32yjVCWvqGqZt4Bq25I
         run: npm run tauri build
       - name: Sign installer (only when a certificate is supplied; D5 unsigned exception otherwise)
         if: env.WINDOWS_CERT_BASE64 != ''
