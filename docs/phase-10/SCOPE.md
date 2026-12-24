@@ -745,3 +745,39 @@ licensing backend could not complete the request."
   `aec6d127-0a68-421d-8334-4f52be2faa54`) after issuance returned 404
   `customer_not_found` — the portal has no flow to add customer memberships
   yet (product gap; next feature candidate).
+
+## Portal customer provisioning v0.1.6 (owner: "han sab thek kr do", 2026-12-24)
+
+After the v0.1.5 deploy the owner hit the next gap live: issuing a license
+for a request-inbox customer answered 404 `customer_not_found` because the
+control plane only issues for active tenant members and the portal had no
+flow to add memberships (the first customer was provisioned by operator
+SQL). Owner asked to make everything doable from the web app.
+
+- New admin endpoint `POST /v1/customers` (requireHumanAdmin +
+  requireAdminEntitlement + requireAdminFactor + idempotency): upserts the
+  Firebase UID into `users` + an active `tester` membership in the caller's
+  tenant; existing memberships keep their role (only status re-activated);
+  audit row `customer.provisioned` (actor user); `api/openapi.json` updated
+  (the drift test caught the missing spec entry — added `/v1/customers` +
+  ProvisionCustomerInput/Customer schemas).
+- Web: `provisionCustomerWeb` client call; issuance page step 3 gains
+  "Provision customer access" (plus a `customer_not_found` hint on issue);
+  `controlPlaneApi.test.ts` +1 test (web 100/100). Feature commit `b729a67`.
+- Regression `TestOwnerProvisionCustomerThenIssueLicense`: 404 before
+  provisioning → provision 201 → issue 201; idempotent re-provision; admin
+  role preserved; invalid UID 400; tester 403; audit count 2. Control-plane
+  suite green locally (httpapi 63.4s after the spec fix).
+- Gates on tag `v0.1.6` (`5c1e3ff`): release `51515057826` success, Windows
+  `51515057790` success; acceptance run `51515057839`: snapshot-acceptance
+  passed, one-hour load cancelled per the owner's standing skip directive
+  (recorded exception).
+- Deployed 2026-12-24T05:22Z: kit checksums 4/4; API binary SHA-256
+  `637d0476124b1553624e8f95bd264cf2765329f02266f8add901dfd30d189644` (old
+  kept as `zelodroid-api.pre-v0.1.6.exe`); launcher pins add
+  0.1.6/web-0.1.6; `/health` v0.1.6 / `5c1e3ff` local + public 200, DB ok
+  schema 26. `POST /v1/customers` smoke: 401 unauthenticated (route live).
+  Web: `/download` 0.1.6 zip (3,631,581 bytes; zip `028aa0e1...`, exe
+  `78166e50...`), old 0.1.5 files removed, typecheck + 100/100 tests,
+  deployed; live zip + extracted exe hashes match; deployed chunk carries
+  "Provision customer access", `/v1/customers` and `web-0.1.6`.

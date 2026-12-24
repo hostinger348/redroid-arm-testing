@@ -4,6 +4,41 @@ All notable changes to the ZeloDroid platform are recorded here with the
 evidence that verified them. Run IDs refer to
 `hostinger348/redroid-arm-testing` GitHub Actions unless stated otherwise.
 
+## [0.1.6] - 2026-12-24 (portal customer provisioning, deployed)
+
+### Added
+- Owner console "Provision customer access": `POST /v1/customers` (human
+  admin + admin activation + MFA factor + idempotency) adds a request-inbox
+  customer to the owner's tenant as an active `tester` membership so the
+  portal can issue their license without operator SQL. Issuance answered
+  404 `customer_not_found` for customers unknown to the control plane;
+  existing memberships keep their role and are only re-activated. Audit row
+  `customer.provisioned`; OpenAPI updated; HTTP regression
+  `TestOwnerProvisionCustomerThenIssueLicense` covers 404 before
+  provisioning, 201 after, idempotent re-provision, role preservation,
+  invalid input and non-admin refusal. Web issuance page gains the
+  "Provision customer access" step and a `customer_not_found` hint.
+
+### Changed
+- Version alignment: web package and activation client identifier
+  (`web-0.1.6`), desktop manifests and installer (0.1.6), API kit v0.1.6.
+  Launcher pins keep 0.1.2-0.1.5 / web-0.1.2-web-0.1.5 as grace.
+- Portal `/download` publishes the 0.1.6 installer zip with dual SHA-256
+  (zip `028aa0e18d729437d4563b808448f2e63d32c4206d7a1fbc4125024e8a6bf477`,
+  inner exe `78166e50e117a20df1a4a24b8745c961884fe100d3adf37f56980b0b739d5aeb`).
+
+### Verified
+- Gates on tag `v0.1.6` (`5c1e3ff`): release `51515057826` and Windows
+  `51515057790` success; `snapshot-acceptance` passed; **owner directed
+  skipping the one-hour load window again** (run `51515057839` cancelled,
+  recorded exception). Control-plane suite green locally (httpapi 63.4s);
+  web typecheck + 100/100 tests.
+- Deployed 2026-12-24T05:22Z: API binary SHA-256
+  `637d0476124b1553624e8f95bd264cf2765329f02266f8add901dfd30d189644`
+  (kit checksums 4/4); `/health` v0.1.6 / `5c1e3ff` local and public 200;
+  live zip + extracted exe hashes match published checksums; deployed
+  bundle carries the provisioning UI and `web-0.1.6`.
+
 ## [0.1.5] - 2026-12-24 (owner admin rebind hotfix, deployed)
 
 ### Fixed
