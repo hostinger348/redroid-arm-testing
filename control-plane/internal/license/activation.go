@@ -202,6 +202,9 @@ func (r *Repository) Activate(ctx context.Context, issuer *auth.Issuer, input Ac
 // recordRebind writes the owner admin rebind audit row inside the activation
 // transaction without committing it (the activation commits at its end).
 func (r *Repository) recordRebind(ctx context.Context, tx pgx.Tx, entry audit.Entry, item License) error {
+	// The HTTP handler entry carries no actor until the activation record; the
+	// recorder rejects an empty actor type, so this row sets its own.
+	entry.ActorType, entry.ActorID = "system", item.MachineID
 	entry.TenantID = &item.TenantID
 	entry.Action = "license.admin_rebind"
 	entry.TargetType = "license"

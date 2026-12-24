@@ -3,6 +3,7 @@ package httpapi_test
 import (
 	"context"
 	"encoding/json"
+	"net/http"
 	"testing"
 	"time"
 
@@ -80,5 +81,64 @@ func TestOwnerAdminActivationRebindsAcrossMachines(t *testing.T) {
 	client := issue(license.ProductClient, "rebind-owner")
 	if err := activate(client, license.ProductClient, newTestMachine(t)); err == nil {
 		t.Fatal("owner client license must stay machine-bound")
+	}
+}
+
+// The same rebind must work through the HTTP handler: it builds the audit
+// entry without an actor, so the rebind row has to set its own.
+func TestOwnerAdminActivationRebindsAcrossMachinesOverHTTP(t *testing.T) {
+	e := setupEnvironment(t)
+	e.seedIdentity(t, "machine-owner", "admin") // the test environment's LicenseOwnerUID
+	ctx := context.Background()
+	var tenantID uuid.UUID
+	if err := e.pool.QueryRow(ctx, `
+		SELECT m.tenant_id FROM memberships m JOIN users u ON u.id = m.user_id
+		WHERE u.firebase_uid = $1 LIMIT 1`, "machine-owner").Scan(&tenantID); err != nil {
+		t.Fatal(err)
+	}
+	first, second := newTestMachine(t), newTestMachine(t)
+	issued, err := license.NewRepository(e.pool).Issue(ctx, tenantID, license.IssueInput{
+		CustomerFirebaseUID: "machine-owner", Product: license.ProductAdmin, Environment: "staging",
+		ExpiresAt: time.Now().Add(time.Hour).UTC(), Reason: "Owner admin HTTP rebind regression",
+		Limits:           json.RawMessage(`{"allowedServerCount":1,"allowedWorkerCount":1,"policyManagement":true,"backupRestore":true,"githubProvider":false}`),
+		MachinePublicKey: first.encoded(),
+	}, audit.Entry{ActorType: "system", ActorID: "test", RequestID: "rebind-http-test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	activate := func(m testMachine) httpResult {
+		t.Helper()
+		response := e.request(t, http.MethodPost, "/v1/activation/challenge", "", nil, nil)
+		requireStatus(t, response, 201)
+		var challenge license.Challenge
+		if err := json.Unmarshal(response.Body, &challenge); err != nil {
+			t.Fatal(err)
+		}
+		proof := m.proof(t, challenge.ID, "activate:"+license.ProductAdmin, issued.Key)
+		return e.request(t, http.MethodPost, "/v1/activation/submit", "", license.ActivateInput{
+			Key: issued.Key, Product: license.ProductAdmin, MachineProof: proof,
+		}, nil)
+	}
+	requireStatus(t, activate(first), 200)
+	rebound := activate(second)
+	requireStatus(t, rebound, 200)
+	var result license.Activation
+	if err := json.Unmarshal(rebound.Body, &result); err != nil || result.Certificate == "" {
+		t.Fatalf("rebind response missing certificate: %v", err)
+	}
+	var actorType, actorID string
+	if err := e.pool.QueryRow(ctx, `
+		SELECT actor_type, actor_id FROM audit_entries
+		WHERE action = 'license.admin_rebind' AND target_id = $1`, issued.License.ID.String()).Scan(&actorType, &actorID); err != nil {
+		t.Fatalf("rebind audit row missing: %v", err)
+	}
+	if actorType != "system" || actorID != result.License.MachineID {
+		t.Fatalf("rebind audit actor = %s/%s, want system/%s", actorType, actorID, result.License.MachineID)
+	}
+	var activated int
+	if err := e.pool.QueryRow(ctx, `
+		SELECT count(*) FROM audit_entries WHERE action = 'license.activated' AND target_id = $1`,
+		issued.License.ID.String()).Scan(&activated); err != nil || activated != 2 {
+		t.Fatalf("activation audit count = %d, err = %v", activated, err)
 	}
 }
