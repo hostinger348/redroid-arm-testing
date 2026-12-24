@@ -692,3 +692,56 @@ CHANGELOG). Deployed 2026-12-24T04:14:52Z: API binary SHA-256
 `f61a5e75264c069126692df96f7f1ca6bf091d48699849e9841f6c59aba991f8`,
 `/health` v0.1.4 / eb35860, public 200; live zip + extracted exe hashes
 verified against published checksums. Web tests 99/99; deployed.
+
+## Owner admin rebind hotfix v0.1.5 (owner report 2026-12-24, deployed same day)
+
+Owner report (screenshot): "Activate admin for this session" answered "The
+licensing backend could not complete the request."
+
+- **Evidence:** ngrok request history shows `POST /v1/activation/submit`
+  503 at 09:04:50 and 09:04:56 +05 on the deployed v0.1.4 binary (challenge
+  201, auth exchange 200). Captured request bodies confirm the submitted
+  key matches `secrets\owner-admin-activation-key.txt`; the browser key
+  (machine id `12c92a5e...`) differs from the bootstrap-bound key
+  (`e7840a4f...`), so activation entered the v0.1.3 owner-rebind branch.
+- **Root cause:** the HTTP handler builds the audit entry without an actor
+  (the activation record sets `system` only at the end of `Activate`);
+  `recordRebind` runs before that, and the audit recorder rejects an empty
+  actor type (`invalid audit actor type`), so `Activate` returned an
+  unexpected error and `activationError` mapped it to 503
+  `backend_unavailable`. The repo-level rebind test passed a hand-built
+  entry with an actor, so the HTTP path was never exercised.
+- **Reproduced then fixed:** new HTTP-level regression
+  `TestOwnerAdminActivationRebindsAcrossMachinesOverHTTP` failed
+  "status = 503, want 200" on the unfixed tree, passes after
+  `recordRebind` sets `entry.ActorType, entry.ActorID = "system",
+  item.MachineID`. Commit `7e1fc8d` (fix + test); `e8e28a7` (v0.1.5
+  alignment: web `web-0.1.5`, desktop 0.1.5); tag `v0.1.5`. Full
+  control-plane suite green locally (httpapi 79.5s; vet clean).
+- **Gates:** release `51509289235`, Windows `51509289143`, hardening
+  `51509289315` success (`phase6` `51509289203` failed at the known
+  intermittent golden-image boot flake — not a gate). Acceptance plan ran
+  the full path (control-plane changed); `snapshot-acceptance` passed;
+  **owner directed skipping the one-hour load window** ("1 ghnta wala jo
+  test ha usko skip kro ... agr isseu hwa to baad ma kr lo ga") — run
+  `51509289113` cancelled, recorded exception, re-run if issues arise.
+- **Deployed 2026-12-24T04:52:45Z:** kit `zelodroid-release-windows-v0.1.5`
+  checksums 4/4; `zelodroid-api.exe` SHA-256
+  `d5aa6f09c8102f3f7706ca582bbf4601f9746a4df96becd79a2cc014b65909ba`
+  (old binary kept as `zelodroid-api.pre-v0.1.5.exe`); launcher pins now
+  `0.1.2,0.1.3,0.1.4,0.1.5,web-0.1.2,web-0.1.3,web-0.1.4,web-0.1.5`;
+  `/health` v0.1.5 / `e8e28a7` local + public 200, DB ok schema 26. No new
+  migrations. Web: `/download` switched to the 0.1.5 zip (3,633,437 bytes;
+  zip `14ef9878...`, inner exe `7ed64c8a...`), old 0.1.4 files removed,
+  typecheck + 99/99 tests, deployed; live zip + extracted exe hashes match.
+- **Operator SQL (production DB):** (1) admin license `4065ae3b`
+  `approved_machine_key` set to the owner's current browser key (rollback
+  values in `logs/admin-rebind-unblock-rollback.txt`) because the broken
+  v0.1.4 binary could not rebind; owner then activated via the portal at
+  09:30:02 and 09:34:10 +05 (200), binding
+  `cb3ad33e-ee43-4c49-baa4-8e4f936b0015`, audit `license.activated` present.
+  (2) Customer `OreII1x0qmRckqrGPo5SoIiR6302` provisioned in tenant
+  `zelodroid-owner` (users row + `tester` membership, user
+  `aec6d127-0a68-421d-8334-4f52be2faa54`) after issuance returned 404
+  `customer_not_found` — the portal has no flow to add customer memberships
+  yet (product gap; next feature candidate).

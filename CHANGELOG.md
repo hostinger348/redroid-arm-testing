@@ -4,6 +4,53 @@ All notable changes to the ZeloDroid platform are recorded here with the
 evidence that verified them. Run IDs refer to
 `hostinger348/redroid-arm-testing` GitHub Actions unless stated otherwise.
 
+## [0.1.5] - 2026-12-24 (owner admin rebind hotfix, deployed)
+
+### Fixed
+- Owner admin activation over HTTP no longer fails with 503
+  `backend_unavailable` ("The licensing backend could not complete the
+  request."). The handler-built audit entry carries no actor until the
+  activation record; the `license.admin_rebind` row (written earlier on the
+  owner-rebind path added in v0.1.3) was rejected by the audit recorder
+  (`invalid audit actor type`) and rolled the activation back. The rebind
+  row now sets the same `system` actor the activation row uses. New
+  HTTP-level regression `TestOwnerAdminActivationRebindsAcrossMachinesOverHTTP`
+  activates the owner admin license from two machines through
+  `/v1/activation/challenge` + `/submit` (failed 503 before the fix).
+
+### Changed
+- Version alignment: web package and activation client identifier
+  (`web-0.1.5`), desktop manifests and installer (0.1.5), API kit v0.1.5.
+  Launcher pins keep 0.1.2-0.1.4 / web-0.1.2-web-0.1.4 as grace.
+- Portal `/download` publishes the 0.1.5 installer zip with dual SHA-256
+  (zip `14ef9878f2f1b01586b04b3cd12f93fbdcca8b7ca8541a3459173ff5754a7ca6`,
+  inner exe `7ed64c8a1bf0656abdea692fd29b3afc74cb34e6d44d7a61a464790843d0b150`).
+
+### Verified
+- Gates on tag `v0.1.5` (`e8e28a7`): release `51509289235`, Windows
+  `51509289143`, phase9 hardening `51509289315` all success.
+  `snapshot-acceptance` passed; **owner directed skipping the one-hour load
+  window for this hotfix** (run `51509289113` cancelled; recorded exception —
+  `phase6` run `51509289203` failed at the known intermittent golden-image
+  boot flake, not a gate). Full control-plane suite green locally (httpapi
+  79.5s) and in CI.
+- Deployed 2026-12-24T04:52:45Z: API binary SHA-256
+  `d5aa6f09c8102f3f7706ca582bbf4601f9746a4df96becd79a2cc014b65909ba`
+  (kit checksums 4/4); `/health` v0.1.5 / `e8e28a7` local and public 200;
+  web tests 99/99; live zip + extracted exe hashes match published checksums.
+
+### Operations (owner-PC production, operator SQL)
+- Owner `zelodroid-admin` license `4065ae3b` activation: the owner's current
+  browser key (machine id `12c92a5e...`) was set as `approved_machine_key`
+  (old key saved to `logs/admin-rebind-unblock-rollback.txt`) to unblock the
+  broken v0.1.4 rebind path; owner activated from the portal at 09:30:02 and
+  09:34:10 +05 (200), binding `cb3ad33e-ee43-4c49-baa4-8e4f936b0015`, audited
+  `license.activated`.
+- Customer `OreII1x0qmRckqrGPo5SoIiR6302` provisioned in tenant
+  `zelodroid-owner` (users row + `tester` membership) after issuance returned
+  404 `customer_not_found`; the portal has no flow to add customer
+  memberships yet (product gap noted).
+
 ## [0.1.4] - 2026-12-24 (version alignment release)
 
 ### Changed
