@@ -4,6 +4,25 @@ All notable changes to the ZeloDroid platform are recorded here with the
 evidence that verified them. Run IDs refer to
 `hostinger348/redroid-arm-testing` GitHub Actions unless stated otherwise.
 
+## [0.1.4] - 2026-12-24 (version alignment release)
+
+### Changed
+- All components on one version: web package + activation client identifier
+  (`web-0.1.4`), desktop manifests and installer (0.1.4), API kit v0.1.4.
+  Launcher pins keep `0.1.2/0.1.3/web-0.1.2/web-0.1.3` as grace for already
+  installed clients.
+- Portal `/download` publishes the 0.1.4 installer zip with dual SHA-256
+  (zip `42d65dcd92abdb3b61d77356ba405e4b383382dd81deb97e09f525eff00480cd`,
+  inner exe `70fc443c0f55d317569fb7e7ab7998987ecf7c974a40dfacf2622530ecf00962`).
+
+### Verified
+- Gates: release `51505528290`, Windows `51505528326`, acceptance
+  `51505528310` (reuse — runtime unchanged). Web tests 99/99.
+- Deployed API binary SHA-256
+  `f61a5e75264c069126692df96f7f1ca6bf091d48699849e9841f6c59aba991f8`;
+  `/health` v0.1.4 / eb35860; public 200; live zip download + extracted exe
+  hashes match published checksums.
+
 ## [0.1.3] - 2026-12-23 (owner-portable admin activation)
 
 ### Changed

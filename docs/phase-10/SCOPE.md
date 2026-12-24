@@ -680,3 +680,15 @@ checksums 4/4, binary SHA-256
 `b04dd988c03ad82235f2f56a864bb311ff59e0084f0fc9f0ba73f455354f7276`,
 `/health` = v0.1.3 / 3473ae7, public probe 200. Owner can now activate admin
 from any browser with `owner-admin-activation-key.txt`.
+
+## Version alignment release v0.1.4 (owner: "align kro sab", 2026-12-24)
+
+All components on one version (0.1.4): web package + `webClientVersion`,
+desktop manifests + published installer, API kit. Grace pins retain
+0.1.2/0.1.3 identifiers for installed clients. Gates: release `51505528290`,
+Windows `51505528326`, acceptance `51505528310` (reuse applied — runtime
+unchanged). `/download` now serves the 0.1.4 zip (dual SHA-256 recorded in
+CHANGELOG). Deployed 2026-12-24T04:14:52Z: API binary SHA-256
+`f61a5e75264c069126692df96f7f1ca6bf091d48699849e9841f6c59aba991f8`,
+`/health` v0.1.4 / eb35860, public 200; live zip + extracted exe hashes
+verified against published checksums. Web tests 99/99; deployed.
