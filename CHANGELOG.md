@@ -4,6 +4,48 @@ All notable changes to the ZeloDroid platform are recorded here with the
 evidence that verified them. Run IDs refer to
 `hostinger348/redroid-arm-testing` GitHub Actions unless stated otherwise.
 
+## [0.1.7] - 2026-12-24 (delivery re-auth + tracking advance, deployed)
+
+### Fixed
+- Owner-console key delivery no longer ends in "Access denied. Your portal
+  permissions may have changed.": Firestore rules require an owner write
+  within 15 minutes of a real sign-in (`auth_time`), which token refreshes
+  do not move. Delivery now checks sign-in age up front and offers an
+  in-place "Confirm with Google & deliver" (reauthenticate popup, no page
+  reload — the one-time key stays on screen); a 403 falls into the same
+  prompt instead of the generic error.
+- Customer portal tracking now advances on delivery: a delivered key also
+  marks the request approved when it is still pending/contacted (same
+  reviewedBy + review-event trail the inbox writes; the inbox remains the
+  manual fallback). The issued product is captured at issue time so
+  delivery cannot use a later-changed product selection.
+
+### Changed
+- Version alignment: web package and activation client identifier
+  (`web-0.1.7`), desktop manifests and installer (0.1.7), API kit v0.1.7.
+  Launcher pins keep 0.1.2-0.1.6 / web-0.1.2-web-0.1.6 as grace.
+- Portal `/download` publishes the 0.1.7 installer zip with dual SHA-256
+  (zip `7386c007a4dce8dcdf05ec9c1996b6e66a6f328d3c3cf24c87c34414b45ee8ba`,
+  inner exe `4d96b214942ca3698310032bffa53ca53ae6d3e8a6cf13bd3561db46e3503f35`).
+
+### Verified
+- Gates on tag `v0.1.7` (`caa026a`): release `51520335278` and Windows
+  `51520335120` success; `snapshot-acceptance` passed; owner-directed skip
+  of the one-hour load window (run `51520334904` cancelled, recorded
+  exception). Web typecheck + 101/101 tests (new `hasRecentSignIn` test).
+- Deployed 2026-12-24T05:57Z: API binary SHA-256
+  `4d8eacab7d061a05e027740191e6ed236dca5c1148dbc72bff82405b2459c822`
+  (kit checksums 4/4); `/health` v0.1.7 / `caa026a` local and public 200;
+  live zip + extracted exe hashes match; deployed bundle carries
+  "Confirm with Google & deliver", `web-0.1.7` and the new checksums.
+
+### Operations note (2026-12-24)
+- License `7699cd45-ad13-4555-8935-908f09444dce` (issued 10:36 +05 for
+  customer `OreII1x0...`) could not be delivered (403, stale sign-in); the
+  shown-once key was never stored. Owner instructed to revoke it and
+  reissue under v0.1.7. Request `OreII1x0...` stays `pending` until the next
+  delivery advances it (or the inbox updates it).
+
 ## [0.1.6] - 2026-12-24 (portal customer provisioning, deployed)
 
 ### Added

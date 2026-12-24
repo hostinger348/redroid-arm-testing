@@ -781,3 +781,36 @@ SQL). Owner asked to make everything doable from the web app.
   `78166e50...`), old 0.1.5 files removed, typecheck + 100/100 tests,
   deployed; live zip + extracted exe hashes match; deployed chunk carries
   "Provision customer access", `/v1/customers` and `web-0.1.6`.
+
+## Delivery re-auth + tracking advance v0.1.7 (owner report 2026-12-24)
+
+Owner report: after issuing license `7699cd45-ad13-4555-8935-908f09444dce`
+the deliver button answered "Access denied. Your portal permissions may have
+changed." and the customer panel tracking step never advanced.
+
+- Evidence: Firestore `license_keys` was empty; `license_requests/OreII1x0...`
+  status still `pending`; the delivery write is gated by the rules
+  `recentOwner()` = sign-in (`auth_time`) within 15 minutes. Token refreshes
+  do not move auth_time, so any session older than 15 minutes gets 403.
+- Fix (web): `hasRecentSignIn` checks `authTime` before delivery; a stale
+  session shows an in-place "Confirm with Google & deliver" button
+  (`reauthenticateWithPopup`; no reload — the one-time key stays on screen);
+  a 403 flips to the same prompt; Google popup errors via `ownerGoogleError`.
+  After a successful delivery the request is marked approved when
+  pending/contacted (same `reviewRequest` review-event trail the inbox uses;
+  the inbox stays the manual fallback). Issued product captured at issue
+  time. Tests: `licenseStore.test.ts` +1 (window boundaries); web 101/101.
+- Gates on tag `v0.1.7` (`caa026a`): release `51520335278`, Windows
+  `51520335120` success; snapshot-acceptance passed; one-hour load cancelled
+  per the owner's standing skip directive (run `51520334904`).
+- Deployed 2026-12-24T05:57Z: kit 4/4; API binary SHA-256
+  `4d8eacab7d061a05e027740191e6ed236dca5c1148dbc72bff82405b2459c822` (old kept
+  as `zelodroid-api.pre-v0.1.7.exe`); launcher pins add 0.1.7/web-0.1.7;
+  `/health` v0.1.7 / `caa026a` local + public 200, DB ok schema 26. Web:
+  `/download` 0.1.7 zip (3,634,608 bytes; zip `7386c007...`, exe
+  `4d96b214...`), old 0.1.6 files removed, typecheck + 101/101 tests,
+  deployed; live zip + extracted exe hashes match; deployed bundle carries
+  "Confirm with Google & deliver", `web-0.1.7` and the checksums.
+- Follow-up for owner: reload the portal; revoke the undelivered `7699cd45`
+  license (its key was shown once and never stored) and reissue + deliver
+  under v0.1.7 — delivery now advances the request to approved.
