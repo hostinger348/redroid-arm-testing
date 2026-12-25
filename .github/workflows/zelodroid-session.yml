@@ -1,0 +1,51 @@
+# ZeloDroid temporary device workflow. Managed by ZeloDroid; do not edit.
+#
+# ZeloDroid starts this workflow when someone in your team asks for a temporary
+# Android device. It runs one Android device on a GitHub-hosted ARM64 runner,
+# connects it to your ZeloDroid account for up to 15 minutes, saves an
+# encrypted checkpoint and ends. The device is destroyed with the runner.
+#
+# GitHub's terms for Actions apply to your account:
+# https://docs.github.com/en/site-policy/github-terms/github-terms-for-additional-products-and-features
+#
+# No ZeloDroid secret is stored in this repository. The runner proves its
+# identity with a short-lived token that GitHub signs for this run.
+name: ZeloDroid temporary device
+run-name: ZeloDroid session ${{ inputs.session_id }}
+on:
+  workflow_dispatch:
+    inputs:
+      session_id:
+        description: ZeloDroid session ID
+        required: true
+        type: string
+permissions:
+  id-token: write
+jobs:
+  device:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 25
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Run the temporary Android device
+        env:
+          ZELODROID_PROVIDER_SESSION_ID: ${{ inputs.session_id }}
+          ZELODROID_WORKER_URL: 'https://rhuzy-39-37-157-119.run.pinggy-free.link:34113'
+          ZELODROID_WORKER_CA_BASE64: 'LS0tLS1CRUdJTiBDRVJUSUZJQ0FURS0tLS0tCk1JSUVDRENDQW5DZ0F3SUJBZ0lRQ3YrNWx5NjVIaEd0UFVteXpsMFU3REFOQmdrcWhraUc5dzBCQVFzRkFEQWUKTVJ3d0dnWURWUVFERXhOYVpXeHZSSEp2YVdRZ1YyOXlhMlZ5SUVOQk1CNFhEVEkyTVRJeU5UQTNOVEUxTmxvWApEVE0yTVRJeU1qQTROVEUxTmxvd0hqRWNNQm9HQTFVRUF4TVRXbVZzYjBSeWIybGtJRmR2Y210bGNpQkRRVENDCkFhSXdEUVlKS29aSWh2Y05BUUVCQlFBRGdnR1BBRENDQVlvQ2dnR0JBS1dsNHc4RGF3SWRsNFJGMU5ndDcyeUUKRER3ZHFSb2ZjRjc2U243SnlTUC9YUXhNMTl5amRTak5MbEsveDhjMjVRU245T2o1T2ozc1UveVY3K0pvQURIMAp2N3BTNmZXbmFMcUxVTUJhWHlLTkQxM21HNHF6K1lLREI0VDc4NWJ5ZDN3RmEwSWpSbndlUFE0UkZIdzUxQkp2CjFyNDczSTFzQ0VnWGFYWnJnS1JhM2doQWtscnVzRlNiNzFsU2dLcnBNMzVnY1pVMUhYYU94Z1ErOVFNTDcrRDYKQ3ZjSVYwT2FYVksxUzNoTElBVm9NMm0vT2wwVHlwY1dDVjdWMHFsdjlwZEJ4ZWNEcVBDQUcvaWx2bTFBR1FCWApqOURVQm5STFZrZStaL2dmRTlDMjE2T09aNUVyWWE1MGVPQUhSekxBd3ZBNURENU1VdHpDbmJKRE14aWJncW5oCmRYZ2M5M3EydCs1RmpSSWs4VnJFbEd4NXQ3QW84YitUTnFtQnJRL3hZWlgvZUh6QzZrWjhSRXhOTHhhWmVsdm0KM24wUXUzc090Q0RjUnhHVFVMQ2dKZi8weXBZM2VKNUVuaDFTRFpyUFJ5UloyNmRBWk0zdDY4bWlFWk9pZXFlcgpiSzF5b1pRS0dkUXZrTm1jWEY4cW9tVXRuYUd5c3puQmJHbWhKZkdmU1FJREFRQUJvMEl3UURBT0JnTlZIUThCCkFmOEVCQU1DQVlZd0R3WURWUjBUQVFIL0JBVXdBd0VCL3pBZEJnTlZIUTRFRmdRVW5UZS9oRkJrRVo0V1pnZ0wKK1JtMlJ3R05sVkV3RFFZSktvWklodmNOQVFFTEJRQURnZ0dCQUNhay8xTmRmN3lYcGRyVWVOdEY5R1hJRmhCMgpWZVg0S1NXRUw1TXZpTmRqY3c4VUpXMnNybldxNXN0RHkxTm5mczZHRUVMTnJjcWlKT2xudHNPMXJyUTVlRlR2CjhwcUtIaUZ5cHp1VG5ZMmM2L3NvNXh2NWx3azI0eE8wbDdRaHg5SE5HTURNYThHbStROXJlWStDdTdjS2tWZXIKTG1WRDF3UzZKNXBVelBCRnNhUTJUbnJDemN1MUR3UkRhWGlocTZWWThmbHZsUkxKb1d2bzg4alovai9qejlCSgpDZjkxSEJGTWlTVE81VW5DMWhYOGJhakFzYXk0b2dSd1hFZnNEb1VlMVEvNWZIc3hvWUNCaWRITEdCTlFrY1NzCmxRbkNQZXBDZmo5akdoMkw0bUJ0Y1VhaEF3WE9YeE5POUFDY0N6THlyQnd2LzZSbCtUVVJadlNFZi8zank5b3EKeXBRWTJOOHRUNFM2Znl3MHE2ZWZFNTJIUXFlbXNwVTBhYkFqYUFMU1pmTkp5U2xmdVQ0eVh5N1Rjc2Y4V1NocwpxWFZ6SFRVV21md1JuVFdkZ1lZK2ZuZkRRSWhTb3J2VFpINjVSQTdyeUdwV1JFSFhYdytYWk1CaHdhSnFVZ0djClpoVjhBeGw3WW1ITURJWFM5Z2JPelhtNUd0Uk9HKzI2QU9jMGdBPT0KLS0tLS1FTkQgQ0VSVElGSUNBVEUtLS0tLQo='
+          ZELODROID_PROVIDER_IMAGE: 'docker.io/redroid/redroid@sha256:a6c464bbedcf1dcb67dbf91f329fbb19bee5b50631f0ca6bda6ed7c41b0e64e2'
+          ZELODROID_BUNDLE_URL: 'https://raw.githubusercontent.com/hostinger348/redroid-arm-testing/b6f038ce67543a2643e1c3ffd77f2a7a13e065e0/zelodroid-runtime-bundle.tar.gz'
+          ZELODROID_BUNDLE_SHA256: 'ec188c07c7e8c99ed71ca9ab5c1d773f85bbb65a49e6e6e65dbe7234cef45ab0'
+        run: |
+          set -euo pipefail
+          bundle="$RUNNER_TEMP/zelodroid"
+          mkdir -p "$bundle"
+          curl --silent --show-error --fail --location --proto '=https' --max-time 300 "$ZELODROID_BUNDLE_URL" -o "$bundle.tar.gz"
+          printf '%s  %s\n' "$ZELODROID_BUNDLE_SHA256" "$bundle.tar.gz" | sha256sum --check --status
+          tar -xzf "$bundle.tar.gz" -C "$bundle"
+          bash "$bundle/github-session.sh"
