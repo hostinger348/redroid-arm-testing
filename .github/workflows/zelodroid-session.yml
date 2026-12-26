@@ -3,7 +3,7 @@
 # ZeloDroid starts this workflow when someone in your team asks for a temporary
 # Android device. It runs one Android device on a GitHub-hosted ARM64 runner,
 # connects it to your ZeloDroid account for up to 15 minutes, saves an
-# encrypted checkpoint and ends. The device is destroyed with the runner.
+# encrypted checkpoint if you asked for one, and ends. The device is destroyed with the runner.
 #
 # GitHub's terms for Actions apply to your account:
 # https://docs.github.com/en/site-policy/github-terms/github-terms-for-additional-products-and-features
@@ -17,6 +17,10 @@ on:
     inputs:
       session_id:
         description: ZeloDroid session ID
+        required: true
+        type: string
+      server_url:
+        description: Address of your ZeloDroid server for this session
         required: true
         type: string
 permissions:
@@ -36,16 +40,21 @@ jobs:
       - name: Run the temporary Android device
         env:
           ZELODROID_PROVIDER_SESSION_ID: ${{ inputs.session_id }}
-          ZELODROID_WORKER_URL: 'https://gctbi-39-37-157-119.run.pinggy-free.link:38579'
-          ZELODROID_WORKER_CA_BASE64: 'LS0tLS1CRUdJTiBDRVJUSUZJQ0FURS0tLS0tCk1JSUVDVENDQW5HZ0F3SUJBZ0lSQUsxYUdyN3R2ZFM2bzVJN3FuN3M1cXd3RFFZSktvWklodmNOQVFFTEJRQXcKSGpFY01Cb0dBMVVFQXhNVFdtVnNiMFJ5YjJsa0lGZHZjbXRsY2lCRFFUQWVGdzB5TmpFeU1qVXdPREEwTXpCYQpGdzB6TmpFeU1qSXdPVEEwTXpCYU1CNHhIREFhQmdOVkJBTVRFMXBsYkc5RWNtOXBaQ0JYYjNKclpYSWdRMEV3CmdnR2lNQTBHQ1NxR1NJYjNEUUVCQVFVQUE0SUJqd0F3Z2dHS0FvSUJnUUNyYmRXU0ltaDYwaEZJSHZ0dWRWOVQKc0Z4N2FzWUpYYzk4TzdmQVl0ajZBK3I2eE5oT2xHTGdzM21aWEZ2aTdrUDBLWGxLN2VTMXFnci8rNmU2bmRDUgpFRVpIYW10bVlVTkFSYkVFWE0zQW94SjlhOXNIV3lJTy8zdGpSakVtdENzQnJDbkZIbHhPRGZIeVJoTjVKdjFGCjZxbFhOVVdGS0g1R25OOWdVUndqSHo4SWpCdmFHTWxOVnFRVVFrd25FS3hPeUN6dUwvZTVVS3JZbjFaZmRIS1YKc1pNcFN5WXRoSTEyRGdwVlVnQ1I5V2VTdWRnRDJIK2RTQWM3Q21hZkwwYzlMNXVwL05uaVFPaXlYRlZ1aDdTZApWS25Jc2ozMi9NMUhPd1lzazNIak5RemVhRGJyMDh2dHVFaWVpcUU1cTVLWHRqbjRNeEFuOG1QamRtZkVGQnI3Ckh4NzJDdmVKWlpXOFF5dUhsNDJabEE4ajJzdUhtOXNKdjVSTEoyaDgrTDFaZE5CanVmRFNYOFpRVndkZEhQdkwKK0JzUFlvQnZjTm5rWHZLaUlqcjdycHBIR0x0VStGUUlUN2tDTnBCRW43UC9POFIzbnpKa290YW5Nb3R0WWRiUgplYVlSZjdUM1kvTWJFMUNUNjBzYWoxaG5ESzJ4d0VTQStTekYyVDkxVXBFQ0F3RUFBYU5DTUVBd0RnWURWUjBQCkFRSC9CQVFEQWdHR01BOEdBMVVkRXdFQi93UUZNQU1CQWY4d0hRWURWUjBPQkJZRUZObHVRYTlVOG5rQVFwb0QKYm5SRC9oaGtMYytxTUEwR0NTcUdTSWIzRFFFQkN3VUFBNElCZ1FBUThYa0tsSklaenM3QTduMTIrdFd3QXl3aAp1K2tUZGpLdkZ4cVhNdDRZdWI2c25RMzlDZy8weTg3VzZoRVN3QnVjRGJpU0ZkTjJFMkJnS2UrODNscE9xSzk2CmFiWnVGRElYenR6WXFGdExYYnJBR05URUNldFlwRzdwZ2pjTEp5Rk12THhJcjBhdVJZakZqbmtaSlgzblZSTUcKUW53Wnc0VFU4Nk9UbVJaYytzS2FLUU8reCtXNVRzOFRqZCt4K0MvRmxsTEhFZnNYRlJRYUQ4RHo2eXEveUx1RQpqN1hoYm1LQ1FBMDNoNXZQWndKQ0tKQkUvRVZaaXdvOG4yK2FtL3FwVXM2TVd6VVJQZmdmWmEybFVDbE9pdkNKCm8vbXN1OHhWZzIrcmZ0aWN0QzBjdTVKNWhJRm1aNE5pTmlBZ1dpR3dBdjlJUmpZbmdDQXpjRWFWbmRiYXlpdjcKT0RWKzUveEFQRk42WGZjSFhBYmNzdDJXNWxYWG9UNC8zOVZKQXpOM0tBTGZ6ckJyVThzL2c4c3I4N2hKc0ZzcwphK21hMi9wTEwwQzJ5WUl6MmtLMU9ZT1NCQWVCSU9wVGdwUEVCL3lHbXpxeHNtd3lrMnp3cFgzNEpJR056SXpKCmloSGs3bm53OVkrVVJYeE5kcVNnWm5RQXdVRGdXbkluVkpKbEhrMD0KLS0tLS1FTkQgQ0VSVElGSUNBVEUtLS0tLQo='
+          ZELODROID_WORKER_URL: ${{ inputs.server_url }}
+          ZELODROID_WORKER_CA_BASE64: 'LS0tLS1CRUdJTiBDRVJUSUZJQ0FURS0tLS0tCk1JSUVDRENDQW5DZ0F3SUJBZ0lRTFZQMGtiYWpuZnZiY0V3OFRjYU5vVEFOQmdrcWhraUc5dzBCQVFzRkFEQWUKTVJ3d0dnWURWUVFERXhOYVpXeHZSSEp2YVdRZ1YyOXlhMlZ5SUVOQk1CNFhEVEkyTVRJeU1qRXpNalV6T1ZvWApEVE0yTVRJeE9URTBNalV6T1Zvd0hqRWNNQm9HQTFVRUF4TVRXbVZzYjBSeWIybGtJRmR2Y210bGNpQkRRVENDCkFhSXdEUVlKS29aSWh2Y05BUUVCQlFBRGdnR1BBRENDQVlvQ2dnR0JBTnhYMjVXaGo3VG9FeVNpWERxeFBNM24KTTJ0NW1mdzMzREYyYTZaNlJ3ZEk2NzBya1NSSlRJT2JZTEZVZEpROExVbGdHWitNQW4wSWRxdng1UnQ4cjR4NAorWlR5Z051L1QrNlB6RTUvTFEyUnF1S1g2OEI2MVhFTHc4RnBUeGo1RTlxNXpPWm9JVVRKSmJNMW9FNk13amNLCndLZUFIQjAyZUFqbTk5cExmNkp1Y3laOGs5OGQwNlBlSzh4TFp2NWIrL3NGZUtyaFZXZmtaYWNGY0VpRVMzWGUKUjA0cG1ya3JIVWRYWU5PdHcraEJLTHRkZnFOL3V1REhsd1l0MldXMEovcFVqcnVtMUhhZmtVQUZETUdwVXQvNwpiZVI2YVFwZ2VKbjFNeG4zNGZoRk81WWdRcjhOSEQxNWdkU1JKNm1WaG5pcnpqQzFRcStmV1Mxc2FHWnp6b2lRCkhJc3J1MVZFcjVyNWJ5eGhwbm1mZ00wTzdCRlpxUXpWbjNvU0Nnc21PMStnbXRPbjBCZWpoUit1T2Zsam04b3oKcUp3VmVzZG03K0hCWXFHVG00OTJXdVpkTnRWMk9tTEpScWQrdkRMMEdhU0FRSzhKRkRBTkdHOGN2b0ZnM2tpZApQSGhMUStsY2U0MStmMGZhZzZsVFY5c3ZwTlRkOUNRTDFzLzd5bk1mc1FJREFRQUJvMEl3UURBT0JnTlZIUThCCkFmOEVCQU1DQVlZd0R3WURWUjBUQVFIL0JBVXdBd0VCL3pBZEJnTlZIUTRFRmdRVTVHWUxFRFM5TGpnQkpmZlEKTFFjVXFsZ3g5UFl3RFFZSktvWklodmNOQVFFTEJRQURnZ0dCQUJnYTZnK2dhQk5xd25RWmJKSTJqcmhkYUpzWgo0bUtEZTdSUjdNZUJJNVUrNDRjQjkrQm9iR0Z3ekhsRHQ2Y1RSaktwZFowVmJVZG55VzJDSFlUQThEYVZCR1RpCkJVdUMyR2lwWkVuVzJvZGNHUzd5TlY2dmQvSjNtNzZTeGVERFQyV21Tb296YWlaNHVtU1RDQm1RNzgweDVUU2sKb0JOZ1pQL3Q0Y0FKYktSR1gxRFhhYkZLTk9hQlkxbVVjUzRQMzVLM1kzTzR0YzlmRk8wZkZ4Q3lXenRPaC9teAp0NEs3U2ZyYTF5b1R4YjJXanR5REZtbWQ3ZW95R284NU5yQ1ZlL1BDRVEwNXNLNlBqMmlqODdoNW11UDlrQlhYCnM3VnZwR2xyUlYycldnNmE3cExnSlhQM2wrODN2UTIzOXpLS3RjREdjZi9GaGNEaGtTZUFNcG93N1lNdFRXeUIKbzhtSnVFZnhJNWpLKyt6L2Rab05zbkk4bVBoZloxYmR6Ymt3cmpZSElMSHdLS1JGOGZOck5keXFYRWdDNE1TcgpZUFpDL1NReVlLU1ZRand4VjNzUTdhTjd4MGJLam1vTTU4UzdwVWpKSXlnT250aXpEVzY3QU0wN3JQY0hJWkcvCmRVQUJkb3dTNGp4c2wraTJod3RwekRwdDlzOEZucnZ3NXdIc1F3PT0KLS0tLS1FTkQgQ0VSVElGSUNBVEUtLS0tLQo='
           ZELODROID_PROVIDER_IMAGE: 'docker.io/redroid/redroid@sha256:a6c464bbedcf1dcb67dbf91f329fbb19bee5b50631f0ca6bda6ed7c41b0e64e2'
-          ZELODROID_BUNDLE_URL: 'https://raw.githubusercontent.com/hostinger348/redroid-arm-testing/575dad5acf648bebecf73f1b22bc24d030f78db7/zelodroid-runtime-bundle.tar.gz'
-          ZELODROID_BUNDLE_SHA256: 'ec188c07c7e8c99ed71ca9ab5c1d773f85bbb65a49e6e6e65dbe7234cef45ab0'
+          ZELODROID_BUNDLE_URL: ''
+          ZELODROID_BUNDLE_SHA256: '38f82ef56287c51c13796048c16f2b1dae097107b7f1453c2d3b423a0afbeea7'
         run: |
           set -euo pipefail
           bundle="$RUNNER_TEMP/zelodroid"
           mkdir -p "$bundle"
-          curl --silent --show-error --fail --location --proto '=https' --max-time 300 "$ZELODROID_BUNDLE_URL" -o "$bundle.tar.gz"
+          if [[ -n $ZELODROID_BUNDLE_URL ]]; then
+            curl --silent --show-error --fail --location --proto '=https' --retry 3 --max-time 300 "$ZELODROID_BUNDLE_URL" -o "$bundle.tar.gz"
+          else
+            printf '%s' "$ZELODROID_WORKER_CA_BASE64" | base64 --decode > "$bundle-ca.pem"
+            curl --silent --show-error --fail --proto '=https' --retry 3 --max-time 300 --cacert "$bundle-ca.pem" "$ZELODROID_WORKER_URL/v1/runtime/bundle" -o "$bundle.tar.gz"
+          fi
           printf '%s  %s\n' "$ZELODROID_BUNDLE_SHA256" "$bundle.tar.gz" | sha256sum --check --status
           tar -xzf "$bundle.tar.gz" -C "$bundle"
           bash "$bundle/github-session.sh"
