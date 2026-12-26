@@ -47,7 +47,7 @@ jobs:
           ZELODROID_PROVIDER_TEMPLATE_URL: 'https://github.com/zelodroid/zelodroid-android-images/releases/download/android-14-golden-v2/zelodroid-data-template-android-14.tar'
           ZELODROID_PROVIDER_TEMPLATE_SHA256: 'a37887fdc4e39ddf716f7fda9b80ffd02945abe6e04676ca39b5323d8d71b268'
           ZELODROID_BUNDLE_URL: ''
-          ZELODROID_BUNDLE_SHA256: 'f907f325c578b10977ac5ba697da24226ede936094fcf45cb4bd69e8131f2160'
+          ZELODROID_BUNDLE_SHA256: '587de3d83dc09957a2a0f4947c1daeddddc397ed8d604095a6a7b51fc99b271e'
         run: |
           set -euo pipefail
           bundle="$RUNNER_TEMP/zelodroid"
