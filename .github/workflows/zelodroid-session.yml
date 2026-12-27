@@ -30,13 +30,6 @@ jobs:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 25
     steps:
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '21'
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '20'
       - name: Restore the prepared Android data template
         id: template-cache
         if: ${{ 'a37887fdc4e39ddf716f7fda9b80ffd02945abe6e04676ca39b5323d8d71b268' != '' }}
@@ -55,7 +48,7 @@ jobs:
           ZELODROID_PROVIDER_TEMPLATE_SHA256: 'a37887fdc4e39ddf716f7fda9b80ffd02945abe6e04676ca39b5323d8d71b268'
           ZELODROID_PROVIDER_TEMPLATE_CACHE: ~/.cache/zelodroid/zelodroid-data-template-android-14.tar
           ZELODROID_BUNDLE_URL: ''
-          ZELODROID_BUNDLE_SHA256: '56e68813c5dfb52d8aa2b4283783b6931be1be2b1ede843deb778ceef29c4cbb'
+          ZELODROID_BUNDLE_SHA256: '493921ddf18bcbb4ea3c420d7e499fa61b1fdf3e3ecc3f11b41590e008f0a792'
         run: |
           set -euo pipefail
           bundle="$RUNNER_TEMP/zelodroid"
