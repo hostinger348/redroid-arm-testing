@@ -1,0 +1,49 @@
+# ZeloDroid prepare workflow. Managed by ZeloDroid; do not edit.
+#
+# ZeloDroid runs this workflow when someone in your team asks to prepare the
+# Android data template. It downloads the approved template once into this
+# repository's GitHub Actions cache and ends. No device is created and no
+# ZeloDroid secret is stored in this repository.
+#
+# GitHub's terms for Actions apply to your account:
+# https://docs.github.com/en/site-policy/github-terms/github-terms-for-additional-products-and-features
+name: ZeloDroid prepare
+run-name: ZeloDroid prepare
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  prepare:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    steps:
+      - name: Check for a prepared template
+        id: cached
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.cache/zelodroid/zelodroid-data-template-android-14.tar
+          key: zelodroid-template-a37887fdc4e39ddf
+          lookup-only: true
+      - name: Download the approved Android data template
+        if: steps.cached.outputs.cache-hit != 'true'
+        env:
+          ZELODROID_PROVIDER_TEMPLATE_URL: 'https://github.com/zelodroid/zelodroid-android-images/releases/download/android-14-golden-v2/zelodroid-data-template-android-14.tar'
+          ZELODROID_PROVIDER_TEMPLATE_SHA256: 'a37887fdc4e39ddf716f7fda9b80ffd02945abe6e04676ca39b5323d8d71b268'
+        run: |
+          set -euo pipefail
+          if [[ -z $ZELODROID_PROVIDER_TEMPLATE_URL || -z $ZELODROID_PROVIDER_TEMPLATE_SHA256 ]]; then
+            echo "No Android data template is published." >&2
+            exit 1
+          fi
+          mkdir -p ~/.cache/zelodroid
+          curl --silent --show-error --fail --location --proto '=https' --retry 3 --max-time 900 "$ZELODROID_PROVIDER_TEMPLATE_URL" -o ~/.cache/zelodroid/zelodroid-data-template-android-14.tar
+          printf '%s  %s\n' "$ZELODROID_PROVIDER_TEMPLATE_SHA256" ~/.cache/zelodroid/zelodroid-data-template-android-14.tar | sha256sum --check -
+      - name: Remember the template for the next devices
+        if: steps.cached.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.cache/zelodroid/zelodroid-data-template-android-14.tar
+          key: zelodroid-template-a37887fdc4e39ddf
+      - name: Summary
+        run: echo "The ZeloDroid Android data template is ready for this repository." >> "$GITHUB_STEP_SUMMARY"
