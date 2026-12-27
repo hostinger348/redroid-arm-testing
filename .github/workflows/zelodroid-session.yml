@@ -37,6 +37,13 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
+      - name: Restore the prepared Android data template
+        id: template-cache
+        if: ${{ 'a37887fdc4e39ddf716f7fda9b80ffd02945abe6e04676ca39b5323d8d71b268' != '' }}
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.cache/zelodroid/zelodroid-data-template-android-14.tar
+          key: zelodroid-template-a37887fdc4e39ddf
       - name: Run the temporary Android device
         env:
           ZELODROID_PROVIDER_SESSION_ID: ${{ inputs.session_id }}
@@ -46,8 +53,9 @@ jobs:
           ZELODROID_PROVIDER_IMAGE: 'ghcr.io/zelodroid/zelodroid-android-images@sha256:1734269fd01ea0e0888b8d57a4c9c624de8ec4dbcbe5f6f9e63d30ed29d7bd1b'
           ZELODROID_PROVIDER_TEMPLATE_URL: 'https://github.com/zelodroid/zelodroid-android-images/releases/download/android-14-golden-v2/zelodroid-data-template-android-14.tar'
           ZELODROID_PROVIDER_TEMPLATE_SHA256: 'a37887fdc4e39ddf716f7fda9b80ffd02945abe6e04676ca39b5323d8d71b268'
+          ZELODROID_PROVIDER_TEMPLATE_CACHE: ~/.cache/zelodroid/zelodroid-data-template-android-14.tar
           ZELODROID_BUNDLE_URL: ''
-          ZELODROID_BUNDLE_SHA256: '8fedb9f5495f83411cc6b1726d319a55950a46837f8448f80e11635bd5e3fedd'
+          ZELODROID_BUNDLE_SHA256: '56e68813c5dfb52d8aa2b4283783b6931be1be2b1ede843deb778ceef29c4cbb'
         run: |
           set -euo pipefail
           bundle="$RUNNER_TEMP/zelodroid"
