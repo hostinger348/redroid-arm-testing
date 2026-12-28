@@ -23,13 +23,13 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ~/.cache/zelodroid/zelodroid-data-template-android-14.tar
-          key: zelodroid-template-a37887fdc4e39ddf
+          key: zelodroid-template-de70546dfa16535f
           lookup-only: true
       - name: Download the approved Android data template
         if: steps.cached.outputs.cache-hit != 'true'
         env:
-          ZELODROID_PROVIDER_TEMPLATE_URL: 'https://github.com/zelodroid/zelodroid-android-images/releases/download/android-14-golden-v2/zelodroid-data-template-android-14.tar'
-          ZELODROID_PROVIDER_TEMPLATE_SHA256: 'a37887fdc4e39ddf716f7fda9b80ffd02945abe6e04676ca39b5323d8d71b268'
+          ZELODROID_PROVIDER_TEMPLATE_URL: 'https://github.com/zelodroid/zelodroid-android-images/releases/download/android-14-golden-v3/zelodroid-data-template-android-14.tar'
+          ZELODROID_PROVIDER_TEMPLATE_SHA256: 'de70546dfa16535faf9057e513f26842d2261dea1fb983e4854d70708790193e'
         run: |
           set -euo pipefail
           if [[ -z $ZELODROID_PROVIDER_TEMPLATE_URL || -z $ZELODROID_PROVIDER_TEMPLATE_SHA256 ]]; then
@@ -44,18 +44,18 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: ~/.cache/zelodroid/zelodroid-data-template-android-14.tar
-          key: zelodroid-template-a37887fdc4e39ddf
+          key: zelodroid-template-de70546dfa16535f
       - name: Check for a prepared image
         id: image-cached
         uses: actions/cache/restore@v4
         with:
           path: ~/.cache/zelodroid/device-image.tar.zst
-          key: zelodroid-image-1734269fd01ea0e0
+          key: zelodroid-image-bad54fd0500f6cbc
           lookup-only: true
       - name: Download and save the Android 14 image
         if: steps.image-cached.outputs.cache-hit != 'true'
         env:
-          ZELODROID_PROVIDER_IMAGE: 'ghcr.io/zelodroid/zelodroid-android-images@sha256:1734269fd01ea0e0888b8d57a4c9c624de8ec4dbcbe5f6f9e63d30ed29d7bd1b'
+          ZELODROID_PROVIDER_IMAGE: 'ghcr.io/zelodroid/zelodroid-android-images@sha256:bad54fd0500f6cbc160123f6c5c9523bc700816f8216cd74cf12f440cf7638de'
         run: |
           set -euo pipefail
           if [[ -z $ZELODROID_PROVIDER_IMAGE ]]; then
@@ -74,6 +74,6 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: ~/.cache/zelodroid/device-image.tar.zst
-          key: zelodroid-image-1734269fd01ea0e0
+          key: zelodroid-image-bad54fd0500f6cbc
       - name: Summary
         run: echo "The ZeloDroid Android 14 image and data template are ready for this repository." >> "$GITHUB_STEP_SUMMARY"
