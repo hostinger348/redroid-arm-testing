@@ -56,7 +56,7 @@ jobs:
           ZELODROID_PROVIDER_TEMPLATE_SHA256: 'de70546dfa16535faf9057e513f26842d2261dea1fb983e4854d70708790193e'
           ZELODROID_PROVIDER_TEMPLATE_CACHE: ~/.cache/zelodroid/zelodroid-data-template-android-14.tar
           ZELODROID_BUNDLE_URL: ''
-          ZELODROID_BUNDLE_SHA256: 'db3c91ea2b870d6a61702ab4581ff2cda3de68bb38db6e690319759d0a8f52a1'
+          ZELODROID_BUNDLE_SHA256: '6ef151ad0958910395c6de622959fbee36d14b6c6806ff1ee796e034975ac07e'
         run: |
           set -euo pipefail
           bundle="$RUNNER_TEMP/zelodroid"
