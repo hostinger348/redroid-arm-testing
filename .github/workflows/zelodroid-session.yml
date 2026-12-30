@@ -58,7 +58,7 @@ jobs:
           ZELODROID_PROVIDER_TEMPLATE_SHA256: 'de70546dfa16535faf9057e513f26842d2261dea1fb983e4854d70708790193e'
           ZELODROID_PROVIDER_TEMPLATE_CACHE: ~/.cache/zelodroid/zelodroid-data-template-android-14.tar
           ZELODROID_BUNDLE_URL: ''
-          ZELODROID_BUNDLE_SHA256: '5605becdbcb7ca68efd22fa49028e0bd278feebebe76550d96bf558db11725f4'
+          ZELODROID_BUNDLE_SHA256: 'cd6ff32e1cdbcf5bea305428ad1756585929f32377aa6219779da3808c01c798'
           ZELODROID_SNAPSHOT_GITHUB_REPO: ${{ github.repository }}
           ZELODROID_SNAPSHOT_GITHUB_TOKEN: ${{ github.token }}
         run: |
@@ -66,10 +66,10 @@ jobs:
           bundle="$RUNNER_TEMP/zelodroid"
           mkdir -p "$bundle"
           if [[ -n $ZELODROID_BUNDLE_URL ]]; then
-            curl --silent --show-error --fail --location --proto '=https' --retry 3 --max-time 300 "$ZELODROID_BUNDLE_URL" -o "$bundle.tar.gz"
+            curl --silent --show-error --fail --location --proto '=https' --retry 3 --retry-all-errors --retry-delay 2 --max-time 300 "$ZELODROID_BUNDLE_URL" -o "$bundle.tar.gz"
           else
             printf '%s' "$ZELODROID_WORKER_CA_BASE64" | base64 --decode > "$bundle-ca.pem"
-            curl --silent --show-error --fail --proto '=https' --retry 3 --max-time 300 --cacert "$bundle-ca.pem" "$ZELODROID_WORKER_URL/v1/runtime/bundle" -o "$bundle.tar.gz"
+            curl --silent --show-error --fail --proto '=https' --retry 3 --retry-all-errors --retry-delay 2 --max-time 300 --cacert "$bundle-ca.pem" "$ZELODROID_WORKER_URL/v1/runtime/bundle" -o "$bundle.tar.gz"
           fi
           printf '%s  %s\n' "$ZELODROID_BUNDLE_SHA256" "$bundle.tar.gz" | sha256sum --check --status
           tar -xzf "$bundle.tar.gz" -C "$bundle"
