@@ -58,7 +58,7 @@ jobs:
           ZELODROID_PROVIDER_TEMPLATE_SHA256: 'de70546dfa16535faf9057e513f26842d2261dea1fb983e4854d70708790193e'
           ZELODROID_PROVIDER_TEMPLATE_CACHE: ~/.cache/zelodroid/zelodroid-data-template-android-14.tar
           ZELODROID_BUNDLE_URL: ''
-          ZELODROID_BUNDLE_SHA256: '300dec366e0bac66ce88b01032f0d62a9eb1a254732fc70545efda31ad4ec190'
+          ZELODROID_BUNDLE_SHA256: '5605becdbcb7ca68efd22fa49028e0bd278feebebe76550d96bf558db11725f4'
           ZELODROID_SNAPSHOT_GITHUB_REPO: ${{ github.repository }}
           ZELODROID_SNAPSHOT_GITHUB_TOKEN: ${{ github.token }}
         run: |
