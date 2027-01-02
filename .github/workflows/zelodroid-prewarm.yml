@@ -50,12 +50,12 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ~/.cache/zelodroid/device-image.tar.zst
-          key: zelodroid-image-bad54fd0500f6cbc
+          key: zelodroid-image-b1b2fcf60640be0f
           lookup-only: true
       - name: Download and save the Android 14 image
         if: steps.image-cached.outputs.cache-hit != 'true'
         env:
-          ZELODROID_PROVIDER_IMAGE: 'ghcr.io/zelodroid/zelodroid-android-images@sha256:bad54fd0500f6cbc160123f6c5c9523bc700816f8216cd74cf12f440cf7638de'
+          ZELODROID_PROVIDER_IMAGE: 'ghcr.io/zelodroid/zelodroid-android-images@sha256:b1b2fcf60640be0f8b480abc8ad28991326d3802088ff7379161320636b3cdb6'
         run: |
           set -euo pipefail
           if [[ -z $ZELODROID_PROVIDER_IMAGE ]]; then
@@ -74,6 +74,6 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: ~/.cache/zelodroid/device-image.tar.zst
-          key: zelodroid-image-bad54fd0500f6cbc
+          key: zelodroid-image-b1b2fcf60640be0f
       - name: Summary
         run: echo "The ZeloDroid Android 14 image and data template are ready for this repository." >> "$GITHUB_STEP_SUMMARY"
